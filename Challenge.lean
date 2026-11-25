@@ -16,14 +16,15 @@ A canonical text is a JSON text (RFC 8259, as `Rfc8259.read?` reads it, a number
 exponent as the exact decimal it spells, a `Decimal`, in normal form by construction:
 `Decimal.Normal`) that writing what it holds gives back. A value's text is `write` of its parts: in
 strings, escapes for `"`, `\`, control characters and line separators (`mustEscape`) and no others,
-an integer in decimal, a decimal laid out by `Decimal.text`, keys as they come. Every valid value's
-text is JSON that holds that value, and no text holds a control character (below U+0020, or U+007F
-to U+009F) or a line or paragraph separator (U+2028, U+2029). Reading takes bytes in a spelling
-(`Spelling.Spells`): `.canonical` takes exactly the UTF-8 encodings of canonical texts, and `.any`
-those of JSON texts, holding what RFC 8259 reads in them; either takes only values no deeper than a
-given bound, and reads a byte at a time (`Reader`), so a text can arrive in pieces. JSON Lines is
-texts each ended by a line feed, read line by line in either spelling. Typed decoding reads the
-canonical text of a value that the type writes and reads back as itself, so for a type whose
+an integer in decimal, a decimal laid out by `Decimal.text`, keys as they come. That text is JSON
+exactly when no table in the value repeats a key (`Value.Distinct`), and holds the value with every
+table's members sorted by key (`Value.sorted`); no text holds a control character (below U+0020, or
+U+007F to U+009F) or a line or paragraph separator (U+2028, U+2029). Reading takes bytes in a
+spelling (`Spelling.Spells`): `.canonical` takes exactly the UTF-8 encodings of canonical texts, and
+`.any` those of JSON texts, holding what RFC 8259 reads in them; either takes only values no deeper
+than a given bound, and reads a byte at a time (`Reader`), so a text can arrive in pieces. JSON
+Lines is texts each ended by a line feed, read line by line in either spelling. Typed decoding reads
+the canonical text of a value that the type writes and reads back as itself, so for a type whose
 instances are lawful (`LawfulValue`: they read back what they write, as valid values) it reads
 exactly what typed encoding writes. Each of the library's instances writes the value its codec law
 states and reads exactly what that law states: a scalar the value it writes, and a container (an
@@ -188,7 +189,7 @@ theorem read_streams (sp : Spelling) (maxDepth : Nat) (b : ByteArray) :
     Value.read sp maxDepth b = (b.foldl Reader.step (Reader.start sp maxDepth)).finish := by
   sorry
 
-theorem read_render (v : Value) (h : v.Valid) : Rfc8259.read? v.render = some v := by
+theorem read_render_sorted (v w : Value) : Rfc8259.read? v.render = some w ↔ v.Distinct ∧ w = v.sorted := by
   sorry
 
 theorem render_no_control (v : Value) :
@@ -402,8 +403,8 @@ theorem lawful_examples : LawfulValue Example.Point ∧ LawfulValue Example.Shap
         Value.readLines .canonical maxDepth b = .ok (as.map toValue) ∧ ∀ a ∈ as, fromValue? (toValue a) = .ok a := by
   sorry
 
-@[kills read_render] theorem read_render_rejects_constant :
-    ¬ ∀ (v : Value), v.Valid → Rfc8259.read? ((fun (_ : Value) => "x") v) = some v := by
+@[kills read_render_sorted] theorem read_render_sorted_rejects_null :
+    ¬ ∀ (v w : Value), Rfc8259.read? ((fun (_ : Value) => "null") v) = some w ↔ v.Distinct ∧ w = v.sorted := by
   sorry
 
 @[kills render_no_control] theorem render_no_control_rejects_newline :

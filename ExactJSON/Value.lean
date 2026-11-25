@@ -86,6 +86,42 @@ mutual
 
 end
 
+mutual
+
+@[expose] def Value.isDistinct : Value → Bool
+  | .array ⟨items⟩ => itemsDistinct items
+  | .table ⟨members⟩ => decide ((members.map (·.1)).Nodup) && membersDistinct members
+  | _ => true
+
+@[expose] def itemsDistinct : List Value → Bool
+  | [] => true
+  | v :: rest => v.isDistinct && itemsDistinct rest
+
+@[expose] def membersDistinct : List (String × Value) → Bool
+  | [] => true
+  | (_, v) :: rest => v.isDistinct && membersDistinct rest
+
+end
+
+abbrev Value.Distinct (v : Value) : Prop := v.isDistinct = true
+
+mutual
+
+@[expose] def Value.sorted : Value → Value
+  | .array ⟨items⟩ => .array ⟨itemsSorted items⟩
+  | .table ⟨members⟩ => .table ⟨(membersSorted members).mergeSort fun a b => decide (a.1 ≤ b.1)⟩
+  | v => v
+
+@[expose] def itemsSorted : List Value → List Value
+  | [] => []
+  | v :: rest => v.sorted :: itemsSorted rest
+
+@[expose] def membersSorted : List (String × Value) → List (String × Value)
+  | [] => []
+  | (k, v) :: rest => (k, v.sorted) :: membersSorted rest
+
+end
+
 inductive Spelling where
   | canonical
   | any

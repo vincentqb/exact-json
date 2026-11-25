@@ -83,6 +83,10 @@ def errorOf {α : Type} (e : Except String α) : String :=
 #guard spelled "{\"b\":1,\"a\":2}" "{\"a\":2,\"b\":1}"
 #guard check "{\"a\":1,\"a\":2}" == "at character 7: a key repeats"
 #guard check "{\"a\":null}" == "ok"
+#guard Rfc8259.read? (Value.table #[("b", .array #[.table #[("d", .null), ("c", .integer 1)]]), ("a", .null)]).render ==
+  some (.table #[("a", .null), ("b", .array #[.table #[("c", .integer 1), ("d", .null)]])])
+#guard Rfc8259.read? (Value.array #[.table #[("k", .null), ("j", .null), ("k", .integer 2)]]).render == none
+#guard !(Value.array #[.table #[("k", .null), ("j", .null), ("k", .integer 2)]]).isDistinct
 
 #guard ["", "{", "[1,]", "[,1]", "{\"a\":1,}", "1.", ".5", "-", "1e", "+1", "tru", "nul",
   "[1 2]", "{}x", "'a'", "{1:2}", "NaN", "Infinity", "\"\\x\"", "0x10", "1_000"].all

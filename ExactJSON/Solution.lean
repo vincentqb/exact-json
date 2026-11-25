@@ -21,8 +21,9 @@ theorem render_no_control (v : Value) :
     ∀ c ∈ v.render.toList, 0x20 ≤ c.toNat ∧ ¬(0x7F ≤ c.toNat ∧ c.toNat ≤ 0x9F) ∧ c.toNat ≠ 0x2028 ∧ c.toNat ≠ 0x2029 :=
   printable_render v
 
-theorem read_render (v : Value) (h : v.Valid) : Rfc8259.read? v.render = some v :=
-  spec_read_render v h
+theorem read_render_sorted (v w : Value) : Rfc8259.read? v.render = some w ↔ v.Distinct ∧ w = v.sorted := by
+  rw [spec_read_render_sorted]
+  cases h : v.isDistinct <;> simp [Value.Distinct, h, eq_comm]
 
 theorem render_composes (v : Value) : v.render = write v :=
   Value.render_eq_write v
@@ -39,12 +40,13 @@ theorem render_no_control_rejects_newline :
   intro h
   exact absurd (h .null '\n' (by decide)) (by decide)
 
-theorem read_render_rejects_constant :
-    ¬ ∀ (v : Value), v.Valid → Rfc8259.read? ((fun (_ : Value) => "x") v) = some v := by
+theorem read_render_sorted_rejects_null :
+    ¬ ∀ (v w : Value), Rfc8259.read? ((fun (_ : Value) => "null") v) = some w ↔ v.Distinct ∧ w = v.sorted := by
   intro h
-  have hx : Rfc8259.read? "x" = none := by rfl
-  have := h .null rfl
-  rw [hx] at this
+  have hn : Rfc8259.read? "null" = some .null := by rfl
+  have := (h (.boolean true) (.boolean true)).mpr ⟨rfl, rfl⟩
+  change Rfc8259.read? "null" = _ at this
+  rw [hn] at this
   cases this
 
 theorem render_no_control_applies : ∃ (v : Value), ∃ (c : Char), c ∈ v.render.toList :=
