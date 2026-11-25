@@ -1,6 +1,7 @@
 module
 
 public import ExactJSON.Canonical
+public import ExactJSON.Render
 public import ExactJSON.Rfc8259Reader
 public import ExactJSON.Scanner
 
@@ -205,7 +206,7 @@ def numberChar (c : Char) : Bool := c.isDigit || c == '.' || c == 'e' || c == 'E
 
 def numFinal (n : Num) : Option Value :=
   match Rfc8259.numberValue n.token.reverse with
-  | .ok v => if (write v).toList = n.token.reverse then some v else none
+  | .ok v => if v.render.toList = n.token.reverse then some v else none
   | .error _ => none
 
 inductive NumOut where

@@ -3,6 +3,7 @@ module
 public import ExactJSON.CanonScanner
 public import ExactJSON.DecimalText
 public import ExactJSON.Normalize
+public import ExactJSON.Write
 
 public section
 
@@ -512,7 +513,7 @@ private theorem numFinal_of_write {n : Num} {v : Value} (hw : (write v).toList =
     · exact numberValue_text d
   unfold numFinal
   rw [← hw, hn]
-  simp
+  simp [Value.render_eq_write]
 
 private def nrun (n : Num) : List Char → Option Num
   | [] => some n
@@ -1519,7 +1520,7 @@ private theorem numFinal_write {n : Num} {v : Value} (h : numFinal n = some v) :
   · split at h
     · rename_i he
       cases h
-      exact he
+      rwa [← Value.render_eq_write]
     · cases h
   · cases h
 
