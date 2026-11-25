@@ -381,8 +381,7 @@ private theorem fromValue_dateTime (w : Value) (d : DateTime) :
         exact Option.some.inj this
   | _ => simp [fromValue?, typeMismatch]
 
-theorem codec_dateTime (d : DateTime) :
-    toValue d = .string d.text ∧ ∀ w : Value, fromValue? w = .ok d ↔ w = .string d.text :=
+theorem codec_dateTime : ExactCodec (fun d : DateTime => Value.string d.text) := fun d =>
   ⟨congrArg Value.string (dateTime_text d), fun w => fromValue_dateTime w d⟩
 
 private theorem fromValue_localDate (w : Value) (d : LocalDate) :
@@ -397,8 +396,7 @@ private theorem fromValue_localDate (w : Value) (d : LocalDate) :
   | error e => simp [bind, Except.bind]
   | ok dt => cases dt <;> simp [bind, Except.bind, pure, Except.pure, typeMismatch]
 
-theorem codec_localDate (d : LocalDate) :
-    toValue d = .string d.text ∧ ∀ w : Value, fromValue? w = .ok d ↔ w = .string d.text :=
+theorem codec_localDate : ExactCodec (fun d : LocalDate => Value.string d.text) := fun d =>
   ⟨congrArg Value.string (localDate_text d), fun w => (fromValue_localDate w d).trans (fromValue_dateTime w (.localDate d))⟩
 
 private theorem fromValue_localTime (w : Value) (t : LocalTime) :
@@ -413,8 +411,7 @@ private theorem fromValue_localTime (w : Value) (t : LocalTime) :
   | error e => simp [bind, Except.bind]
   | ok dt => cases dt <;> simp [bind, Except.bind, pure, Except.pure, typeMismatch]
 
-theorem codec_localTime (t : LocalTime) :
-    toValue t = .string t.text ∧ ∀ w : Value, fromValue? w = .ok t ↔ w = .string t.text :=
+theorem codec_localTime : ExactCodec (fun t : LocalTime => Value.string t.text) := fun t =>
   ⟨congrArg Value.string (localTime_text t), fun w => (fromValue_localTime w t).trans (fromValue_dateTime w (.localTime t))⟩
 
 private theorem fromValue_localDateTime (w : Value) (dt : LocalDateTime) :
@@ -429,8 +426,7 @@ private theorem fromValue_localDateTime (w : Value) (dt : LocalDateTime) :
   | error e => simp [bind, Except.bind]
   | ok d => cases d <;> simp [bind, Except.bind, pure, Except.pure, typeMismatch]
 
-theorem codec_localDateTime (dt : LocalDateTime) :
-    toValue dt = .string dt.text ∧ ∀ w : Value, fromValue? w = .ok dt ↔ w = .string dt.text :=
+theorem codec_localDateTime : ExactCodec (fun dt : LocalDateTime => Value.string dt.text) := fun dt =>
   ⟨congrArg Value.string (localDateTime_text dt), fun w => (fromValue_localDateTime w dt).trans (fromValue_dateTime w (.localDateTime dt))⟩
 
 private theorem fromValue_offsetDateTime (w : Value) (dt : OffsetDateTime) :
@@ -445,8 +441,7 @@ private theorem fromValue_offsetDateTime (w : Value) (dt : OffsetDateTime) :
   | error e => simp [bind, Except.bind]
   | ok d => cases d <;> simp [bind, Except.bind, pure, Except.pure, typeMismatch]
 
-theorem codec_offsetDateTime (dt : OffsetDateTime) :
-    toValue dt = .string dt.text ∧ ∀ w : Value, fromValue? w = .ok dt ↔ w = .string dt.text :=
+theorem codec_offsetDateTime : ExactCodec (fun dt : OffsetDateTime => Value.string dt.text) := fun dt =>
   ⟨congrArg Value.string (offsetDateTime_text dt), fun w => (fromValue_offsetDateTime w dt).trans (fromValue_dateTime w (.offsetDateTime dt))⟩
 
 theorem dateTime_parse_rejects_none :
@@ -455,32 +450,27 @@ theorem dateTime_parse_rejects_none :
   cases (h (DateTime.localDate default).text (.localDate default)).mpr rfl
 
 theorem codec_localDate_rejects_null :
-    ¬ ∀ (d : LocalDate), @toValue LocalDate ⟨fun _ => .null⟩ d = .string d.text ∧
-      ∀ w : Value, @fromValue? LocalDate ⟨fun _ => .error ""⟩ w = .ok d ↔ w = .string d.text := by
+    ¬ @ExactCodec LocalDate ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun d : LocalDate => Value.string d.text) := by
   intro h
   nomatch (h default).1
 
 theorem codec_localTime_rejects_null :
-    ¬ ∀ (t : LocalTime), @toValue LocalTime ⟨fun _ => .null⟩ t = .string t.text ∧
-      ∀ w : Value, @fromValue? LocalTime ⟨fun _ => .error ""⟩ w = .ok t ↔ w = .string t.text := by
+    ¬ @ExactCodec LocalTime ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun t : LocalTime => Value.string t.text) := by
   intro h
   nomatch (h default).1
 
 theorem codec_localDateTime_rejects_null :
-    ¬ ∀ (dt : LocalDateTime), @toValue LocalDateTime ⟨fun _ => .null⟩ dt = .string dt.text ∧
-      ∀ w : Value, @fromValue? LocalDateTime ⟨fun _ => .error ""⟩ w = .ok dt ↔ w = .string dt.text := by
+    ¬ @ExactCodec LocalDateTime ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun dt : LocalDateTime => Value.string dt.text) := by
   intro h
   nomatch (h default).1
 
 theorem codec_offsetDateTime_rejects_null :
-    ¬ ∀ (dt : OffsetDateTime), @toValue OffsetDateTime ⟨fun _ => .null⟩ dt = .string dt.text ∧
-      ∀ w : Value, @fromValue? OffsetDateTime ⟨fun _ => .error ""⟩ w = .ok dt ↔ w = .string dt.text := by
+    ¬ @ExactCodec OffsetDateTime ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun dt : OffsetDateTime => Value.string dt.text) := by
   intro h
   nomatch (h default).1
 
 theorem codec_dateTime_rejects_null :
-    ¬ ∀ (d : DateTime), @toValue DateTime ⟨fun _ => .null⟩ d = .string d.text ∧
-      ∀ w : Value, @fromValue? DateTime ⟨fun _ => .error ""⟩ w = .ok d ↔ w = .string d.text := by
+    ¬ @ExactCodec DateTime ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun d : DateTime => Value.string d.text) := by
   intro h
   nomatch (h default).1
 

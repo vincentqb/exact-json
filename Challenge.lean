@@ -33,12 +33,12 @@ the tests measure). JSON Lines is texts each ended by a line feed, read line by 
 spelling. Typed decoding reads the canonical text of a value that the type writes and reads back as
 itself, so for a type whose instances are lawful (`LawfulValue`: they read back what they write, as
 valid values) it reads exactly what typed encoding writes. Each of the library's instances writes
-the value its codec law states and reads exactly what that law states: a scalar the value it writes,
-and a container (an array, a list, a pair, an option, a dictionary `Std.ExtTreeMap String α` with
-its keys increasing) the values whose parts its parts read; a finite float is written as the
-shortest decimal that reads back as it, the nearest of those, ties to an even last digit; derived
-instances write the shapes their examples state, and are lawful; and dates and times are written in
-one RFC 3339 form each and read in that form only.
+the value its codec law states and reads exactly what that law states: a scalar the value it writes
+(`ExactCodec`), and a container (an array, a list, a pair, an option, a dictionary
+`Std.ExtTreeMap String α` with its keys increasing) the values whose parts its parts read; a finite
+float is written as the shortest decimal that reads back as it, the nearest of those, ties to an
+even last digit; derived instances write the shapes their examples state, and are lawful; and dates
+and times are written in one RFC 3339 form each and read in that form only.
 -/
 
 namespace ExactJSON
@@ -221,60 +221,46 @@ theorem decode_eq {α : Type u} [ToValue α] [FromValue α] (maxDepth : Nat) (b 
 theorem render_composes (v : Value) : v.render = write v := by
   sorry
 
-theorem codec_string (s : String) :
-    toValue s = (.string s : Value) ∧ ∀ w : Value, fromValue? w = .ok s ↔ w = (.string s : Value) := by
+theorem codec_string : ExactCodec Value.string := by
   sorry
 
-theorem codec_bool (b : Bool) :
-    toValue b = (.boolean b : Value) ∧ ∀ w : Value, fromValue? w = .ok b ↔ w = (.boolean b : Value) := by
+theorem codec_bool : ExactCodec Value.boolean := by
   sorry
 
-theorem codec_int (n : Int) :
-    toValue n = (.integer n : Value) ∧ ∀ w : Value, fromValue? w = .ok n ↔ w = (.integer n : Value) := by
+theorem codec_int : ExactCodec Value.integer := by
   sorry
 
-theorem codec_nat (n : Nat) :
-    toValue n = (.integer n : Value) ∧ ∀ w : Value, fromValue? w = .ok n ↔ w = (.integer n : Value) := by
+theorem codec_nat : ExactCodec (fun n : Nat => Value.integer n) := by
   sorry
 
-theorem codec_uInt8 (n : UInt8) :
-    toValue n = (.integer n.toNat : Value) ∧ ∀ w : Value, fromValue? w = .ok n ↔ w = (.integer n.toNat : Value) := by
+theorem codec_uInt8 : ExactCodec (fun n : UInt8 => Value.integer n.toNat) := by
   sorry
 
-theorem codec_uInt16 (n : UInt16) :
-    toValue n = (.integer n.toNat : Value) ∧ ∀ w : Value, fromValue? w = .ok n ↔ w = (.integer n.toNat : Value) := by
+theorem codec_uInt16 : ExactCodec (fun n : UInt16 => Value.integer n.toNat) := by
   sorry
 
-theorem codec_uInt32 (n : UInt32) :
-    toValue n = (.integer n.toNat : Value) ∧ ∀ w : Value, fromValue? w = .ok n ↔ w = (.integer n.toNat : Value) := by
+theorem codec_uInt32 : ExactCodec (fun n : UInt32 => Value.integer n.toNat) := by
   sorry
 
-theorem codec_uInt64 (n : UInt64) :
-    toValue n = (.integer n.toNat : Value) ∧ ∀ w : Value, fromValue? w = .ok n ↔ w = (.integer n.toNat : Value) := by
+theorem codec_uInt64 : ExactCodec (fun n : UInt64 => Value.integer n.toNat) := by
   sorry
 
-theorem codec_int8 (n : Int8) :
-    toValue n = (.integer n.toInt : Value) ∧ ∀ w : Value, fromValue? w = .ok n ↔ w = (.integer n.toInt : Value) := by
+theorem codec_int8 : ExactCodec (fun n : Int8 => Value.integer n.toInt) := by
   sorry
 
-theorem codec_int16 (n : Int16) :
-    toValue n = (.integer n.toInt : Value) ∧ ∀ w : Value, fromValue? w = .ok n ↔ w = (.integer n.toInt : Value) := by
+theorem codec_int16 : ExactCodec (fun n : Int16 => Value.integer n.toInt) := by
   sorry
 
-theorem codec_int32 (n : Int32) :
-    toValue n = (.integer n.toInt : Value) ∧ ∀ w : Value, fromValue? w = .ok n ↔ w = (.integer n.toInt : Value) := by
+theorem codec_int32 : ExactCodec (fun n : Int32 => Value.integer n.toInt) := by
   sorry
 
-theorem codec_int64 (n : Int64) :
-    toValue n = (.integer n.toInt : Value) ∧ ∀ w : Value, fromValue? w = .ok n ↔ w = (.integer n.toInt : Value) := by
+theorem codec_int64 : ExactCodec (fun n : Int64 => Value.integer n.toInt) := by
   sorry
 
-theorem codec_decimal (d : Decimal) :
-    toValue d = (.decimal d : Value) ∧ ∀ w : Value, fromValue? w = .ok d ↔ w = (.decimal d : Value) := by
+theorem codec_decimal : ExactCodec Value.decimal := by
   sorry
 
-theorem codec_char (c : Char) :
-    toValue c = (.string (String.singleton c) : Value) ∧ ∀ w : Value, fromValue? w = .ok c ↔ w = (.string (String.singleton c) : Value) := by
+theorem codec_char : ExactCodec (fun c : Char => Value.string (String.singleton c)) := by
   sorry
 
 theorem codec_float (x : Float) :
@@ -334,24 +320,19 @@ theorem decodeLines_eq {α : Type u} [ToValue α] [FromValue α] (maxDepth : Nat
 theorem dateTime_parse (s : String) (d : DateTime) : DateTime.parse? s = some d ↔ d.text = s := by
   sorry
 
-theorem codec_localDate (d : LocalDate) :
-    toValue d = .string d.text ∧ ∀ w : Value, fromValue? w = .ok d ↔ w = .string d.text := by
+theorem codec_localDate : ExactCodec (fun d : LocalDate => Value.string d.text) := by
   sorry
 
-theorem codec_localTime (t : LocalTime) :
-    toValue t = .string t.text ∧ ∀ w : Value, fromValue? w = .ok t ↔ w = .string t.text := by
+theorem codec_localTime : ExactCodec (fun t : LocalTime => Value.string t.text) := by
   sorry
 
-theorem codec_localDateTime (dt : LocalDateTime) :
-    toValue dt = .string dt.text ∧ ∀ w : Value, fromValue? w = .ok dt ↔ w = .string dt.text := by
+theorem codec_localDateTime : ExactCodec (fun dt : LocalDateTime => Value.string dt.text) := by
   sorry
 
-theorem codec_offsetDateTime (dt : OffsetDateTime) :
-    toValue dt = .string dt.text ∧ ∀ w : Value, fromValue? w = .ok dt ↔ w = .string dt.text := by
+theorem codec_offsetDateTime : ExactCodec (fun dt : OffsetDateTime => Value.string dt.text) := by
   sorry
 
-theorem codec_dateTime (d : DateTime) :
-    toValue d = .string d.text ∧ ∀ w : Value, fromValue? w = .ok d ↔ w = .string d.text := by
+theorem codec_dateTime : ExactCodec (fun d : DateTime => Value.string d.text) := by
   sorry
 
 theorem codec_point (p : Example.Point) :
@@ -446,73 +427,59 @@ theorem lawful_examples : LawfulValue Example.Point ∧ LawfulValue Example.Shap
   sorry
 
 @[kills codec_string] theorem codec_string_rejects_null :
-    ¬ ∀ (s : String), @toValue String ⟨fun _ => .null⟩ s = (.string s : Value) ∧
-      ∀ w : Value, @fromValue? String ⟨fun _ => .error ""⟩ w = .ok s ↔ w = (.string s : Value) := by
+    ¬ @ExactCodec String ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ Value.string := by
   sorry
 
 @[kills codec_bool] theorem codec_bool_rejects_null :
-    ¬ ∀ (b : Bool), @toValue Bool ⟨fun _ => .null⟩ b = (.boolean b : Value) ∧
-      ∀ w : Value, @fromValue? Bool ⟨fun _ => .error ""⟩ w = .ok b ↔ w = (.boolean b : Value) := by
+    ¬ @ExactCodec Bool ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ Value.boolean := by
   sorry
 
 @[kills codec_int] theorem codec_int_rejects_null :
-    ¬ ∀ (n : Int), @toValue Int ⟨fun _ => .null⟩ n = (.integer n : Value) ∧
-      ∀ w : Value, @fromValue? Int ⟨fun _ => .error ""⟩ w = .ok n ↔ w = (.integer n : Value) := by
+    ¬ @ExactCodec Int ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ Value.integer := by
   sorry
 
 @[kills codec_nat] theorem codec_nat_rejects_null :
-    ¬ ∀ (n : Nat), @toValue Nat ⟨fun _ => .null⟩ n = (.integer n : Value) ∧
-      ∀ w : Value, @fromValue? Nat ⟨fun _ => .error ""⟩ w = .ok n ↔ w = (.integer n : Value) := by
+    ¬ @ExactCodec Nat ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun n : Nat => Value.integer n) := by
   sorry
 
 @[kills codec_uInt8] theorem codec_uInt8_rejects_null :
-    ¬ ∀ (n : UInt8), @toValue UInt8 ⟨fun _ => .null⟩ n = (.integer n.toNat : Value) ∧
-      ∀ w : Value, @fromValue? UInt8 ⟨fun _ => .error ""⟩ w = .ok n ↔ w = (.integer n.toNat : Value) := by
+    ¬ @ExactCodec UInt8 ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun n : UInt8 => Value.integer n.toNat) := by
   sorry
 
 @[kills codec_uInt16] theorem codec_uInt16_rejects_null :
-    ¬ ∀ (n : UInt16), @toValue UInt16 ⟨fun _ => .null⟩ n = (.integer n.toNat : Value) ∧
-      ∀ w : Value, @fromValue? UInt16 ⟨fun _ => .error ""⟩ w = .ok n ↔ w = (.integer n.toNat : Value) := by
+    ¬ @ExactCodec UInt16 ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun n : UInt16 => Value.integer n.toNat) := by
   sorry
 
 @[kills codec_uInt32] theorem codec_uInt32_rejects_null :
-    ¬ ∀ (n : UInt32), @toValue UInt32 ⟨fun _ => .null⟩ n = (.integer n.toNat : Value) ∧
-      ∀ w : Value, @fromValue? UInt32 ⟨fun _ => .error ""⟩ w = .ok n ↔ w = (.integer n.toNat : Value) := by
+    ¬ @ExactCodec UInt32 ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun n : UInt32 => Value.integer n.toNat) := by
   sorry
 
 @[kills codec_uInt64] theorem codec_uInt64_rejects_null :
-    ¬ ∀ (n : UInt64), @toValue UInt64 ⟨fun _ => .null⟩ n = (.integer n.toNat : Value) ∧
-      ∀ w : Value, @fromValue? UInt64 ⟨fun _ => .error ""⟩ w = .ok n ↔ w = (.integer n.toNat : Value) := by
+    ¬ @ExactCodec UInt64 ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun n : UInt64 => Value.integer n.toNat) := by
   sorry
 
 @[kills codec_int8] theorem codec_int8_rejects_null :
-    ¬ ∀ (n : Int8), @toValue Int8 ⟨fun _ => .null⟩ n = (.integer n.toInt : Value) ∧
-      ∀ w : Value, @fromValue? Int8 ⟨fun _ => .error ""⟩ w = .ok n ↔ w = (.integer n.toInt : Value) := by
+    ¬ @ExactCodec Int8 ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun n : Int8 => Value.integer n.toInt) := by
   sorry
 
 @[kills codec_int16] theorem codec_int16_rejects_null :
-    ¬ ∀ (n : Int16), @toValue Int16 ⟨fun _ => .null⟩ n = (.integer n.toInt : Value) ∧
-      ∀ w : Value, @fromValue? Int16 ⟨fun _ => .error ""⟩ w = .ok n ↔ w = (.integer n.toInt : Value) := by
+    ¬ @ExactCodec Int16 ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun n : Int16 => Value.integer n.toInt) := by
   sorry
 
 @[kills codec_int32] theorem codec_int32_rejects_null :
-    ¬ ∀ (n : Int32), @toValue Int32 ⟨fun _ => .null⟩ n = (.integer n.toInt : Value) ∧
-      ∀ w : Value, @fromValue? Int32 ⟨fun _ => .error ""⟩ w = .ok n ↔ w = (.integer n.toInt : Value) := by
+    ¬ @ExactCodec Int32 ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun n : Int32 => Value.integer n.toInt) := by
   sorry
 
 @[kills codec_int64] theorem codec_int64_rejects_null :
-    ¬ ∀ (n : Int64), @toValue Int64 ⟨fun _ => .null⟩ n = (.integer n.toInt : Value) ∧
-      ∀ w : Value, @fromValue? Int64 ⟨fun _ => .error ""⟩ w = .ok n ↔ w = (.integer n.toInt : Value) := by
+    ¬ @ExactCodec Int64 ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun n : Int64 => Value.integer n.toInt) := by
   sorry
 
 @[kills codec_decimal] theorem codec_decimal_rejects_null :
-    ¬ ∀ (d : Decimal), @toValue Decimal ⟨fun _ => .null⟩ d = (.decimal d : Value) ∧
-      ∀ w : Value, @fromValue? Decimal ⟨fun _ => .error ""⟩ w = .ok d ↔ w = (.decimal d : Value) := by
+    ¬ @ExactCodec Decimal ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ Value.decimal := by
   sorry
 
 @[kills codec_char] theorem codec_char_rejects_null :
-    ¬ ∀ (c : Char), @toValue Char ⟨fun _ => .null⟩ c = (.string (String.singleton c) : Value) ∧
-      ∀ w : Value, @fromValue? Char ⟨fun _ => .error ""⟩ w = .ok c ↔ w = (.string (String.singleton c) : Value) := by
+    ¬ @ExactCodec Char ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun c : Char => Value.string (String.singleton c)) := by
   sorry
 
 @[kills codec_float] theorem codec_float_rejects_null :
@@ -577,28 +544,23 @@ theorem lawful_examples : LawfulValue Example.Point ∧ LawfulValue Example.Shap
   sorry
 
 @[kills codec_localDate] theorem codec_localDate_rejects_null :
-    ¬ ∀ (d : LocalDate), @toValue LocalDate ⟨fun _ => .null⟩ d = .string d.text ∧
-      ∀ w : Value, @fromValue? LocalDate ⟨fun _ => .error ""⟩ w = .ok d ↔ w = .string d.text := by
+    ¬ @ExactCodec LocalDate ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun d : LocalDate => Value.string d.text) := by
   sorry
 
 @[kills codec_localTime] theorem codec_localTime_rejects_null :
-    ¬ ∀ (t : LocalTime), @toValue LocalTime ⟨fun _ => .null⟩ t = .string t.text ∧
-      ∀ w : Value, @fromValue? LocalTime ⟨fun _ => .error ""⟩ w = .ok t ↔ w = .string t.text := by
+    ¬ @ExactCodec LocalTime ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun t : LocalTime => Value.string t.text) := by
   sorry
 
 @[kills codec_localDateTime] theorem codec_localDateTime_rejects_null :
-    ¬ ∀ (dt : LocalDateTime), @toValue LocalDateTime ⟨fun _ => .null⟩ dt = .string dt.text ∧
-      ∀ w : Value, @fromValue? LocalDateTime ⟨fun _ => .error ""⟩ w = .ok dt ↔ w = .string dt.text := by
+    ¬ @ExactCodec LocalDateTime ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun dt : LocalDateTime => Value.string dt.text) := by
   sorry
 
 @[kills codec_offsetDateTime] theorem codec_offsetDateTime_rejects_null :
-    ¬ ∀ (dt : OffsetDateTime), @toValue OffsetDateTime ⟨fun _ => .null⟩ dt = .string dt.text ∧
-      ∀ w : Value, @fromValue? OffsetDateTime ⟨fun _ => .error ""⟩ w = .ok dt ↔ w = .string dt.text := by
+    ¬ @ExactCodec OffsetDateTime ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun dt : OffsetDateTime => Value.string dt.text) := by
   sorry
 
 @[kills codec_dateTime] theorem codec_dateTime_rejects_null :
-    ¬ ∀ (d : DateTime), @toValue DateTime ⟨fun _ => .null⟩ d = .string d.text ∧
-      ∀ w : Value, @fromValue? DateTime ⟨fun _ => .error ""⟩ w = .ok d ↔ w = .string d.text := by
+    ¬ @ExactCodec DateTime ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun d : DateTime => Value.string d.text) := by
   sorry
 
 @[kills codec_point] theorem codec_point_rejects_null :

@@ -126,28 +126,23 @@ private theorem fromValue_pair {α β : Type u} [FromValue α] [FromValue β] (x
       (do let a' ← withContext "[0]" (fromValue? x); let b' ← withContext "[1]" (fromValue? y); return (a', b')) :=
   rfl
 
-theorem codec_string (s : String) :
-    toValue s = (.string s : Value) ∧ ∀ w : Value, fromValue? w = .ok s ↔ w = (.string s : Value) := by
+theorem codec_string : ExactCodec Value.string := fun s => by
   refine ⟨rfl, fun w => ⟨fun h => ?_, fun h => by rw [h]; rfl⟩⟩
   cases w <;> cases h <;> rfl
 
-theorem codec_decimal (d : Decimal) :
-    toValue d = (.decimal d : Value) ∧ ∀ w : Value, fromValue? w = .ok d ↔ w = (.decimal d : Value) := by
+theorem codec_decimal : ExactCodec Value.decimal := fun d => by
   refine ⟨rfl, fun w => ⟨fun h => ?_, fun h => by rw [h]; rfl⟩⟩
   cases w <;> cases h <;> rfl
 
-theorem codec_bool (b : Bool) :
-    toValue b = (.boolean b : Value) ∧ ∀ w : Value, fromValue? w = .ok b ↔ w = (.boolean b : Value) := by
+theorem codec_bool : ExactCodec Value.boolean := fun b => by
   refine ⟨rfl, fun w => ⟨fun h => ?_, fun h => by rw [h]; rfl⟩⟩
   cases w <;> cases h <;> rfl
 
-theorem codec_int (n : Int) :
-    toValue n = (.integer n : Value) ∧ ∀ w : Value, fromValue? w = .ok n ↔ w = (.integer n : Value) := by
+theorem codec_int : ExactCodec Value.integer := fun n => by
   refine ⟨rfl, fun w => ⟨fun h => ?_, fun h => by rw [h]; rfl⟩⟩
   cases w <;> cases h <;> rfl
 
-theorem codec_nat (n : Nat) :
-    toValue n = (.integer n : Value) ∧ ∀ w : Value, fromValue? w = .ok n ↔ w = (.integer n : Value) := by
+theorem codec_nat : ExactCodec (fun n : Nat => Value.integer n) := fun n => by
   refine ⟨rfl, fun w => ⟨fun h => ?_, fun h => ?_⟩⟩
   · cases w with
     | integer m =>
@@ -165,52 +160,43 @@ theorem codec_nat (n : Nat) :
     · rfl
     · omega
 
-theorem codec_uInt8 (n : UInt8) :
-    toValue n = (.integer n.toNat : Value) ∧ ∀ w : Value, fromValue? w = .ok n ↔ w = (.integer n.toNat : Value) :=
+theorem codec_uInt8 : ExactCodec (fun n : UInt8 => Value.integer n.toNat) := fun n =>
   ⟨rfl, fun w => intInRange_map_eq_ok 0 (2 ^ 8 - 1) "UInt8" (·.toNat.toUInt8) (fun b => (b.toNat : Int))
     (fun m h0 h1 => by simp; omega) (fun b => by simp) (fun b => by have := b.toNat_lt; omega) w n⟩
 
-theorem codec_uInt16 (n : UInt16) :
-    toValue n = (.integer n.toNat : Value) ∧ ∀ w : Value, fromValue? w = .ok n ↔ w = (.integer n.toNat : Value) :=
+theorem codec_uInt16 : ExactCodec (fun n : UInt16 => Value.integer n.toNat) := fun n =>
   ⟨rfl, fun w => intInRange_map_eq_ok 0 (2 ^ 16 - 1) "UInt16" (·.toNat.toUInt16) (fun b => (b.toNat : Int))
     (fun m h0 h1 => by simp; omega) (fun b => by simp) (fun b => by have := b.toNat_lt; omega) w n⟩
 
-theorem codec_uInt32 (n : UInt32) :
-    toValue n = (.integer n.toNat : Value) ∧ ∀ w : Value, fromValue? w = .ok n ↔ w = (.integer n.toNat : Value) :=
+theorem codec_uInt32 : ExactCodec (fun n : UInt32 => Value.integer n.toNat) := fun n =>
   ⟨rfl, fun w => intInRange_map_eq_ok 0 (2 ^ 32 - 1) "UInt32" (·.toNat.toUInt32) (fun b => (b.toNat : Int))
     (fun m h0 h1 => by simp; omega) (fun b => by simp) (fun b => by have := b.toNat_lt; omega) w n⟩
 
-theorem codec_uInt64 (n : UInt64) :
-    toValue n = (.integer n.toNat : Value) ∧ ∀ w : Value, fromValue? w = .ok n ↔ w = (.integer n.toNat : Value) :=
+theorem codec_uInt64 : ExactCodec (fun n : UInt64 => Value.integer n.toNat) := fun n =>
   ⟨rfl, fun w => intInRange_map_eq_ok 0 (2 ^ 64 - 1) "UInt64" (·.toNat.toUInt64) (fun b => (b.toNat : Int))
     (fun m h0 h1 => by simp; omega) (fun b => by simp) (fun b => by have := b.toNat_lt; omega) w n⟩
 
-theorem codec_int8 (n : Int8) :
-    toValue n = (.integer n.toInt : Value) ∧ ∀ w : Value, fromValue? w = .ok n ↔ w = (.integer n.toInt : Value) :=
+theorem codec_int8 : ExactCodec (fun n : Int8 => Value.integer n.toInt) := fun n =>
   ⟨rfl, fun w => intInRange_map_eq_ok (-2 ^ 7) (2 ^ 7 - 1) "Int8" Int8.ofInt Int8.toInt
     (fun m h0 h1 => Int8.toInt_ofInt_of_le h0 (by omega)) Int8.ofInt_toInt
     (fun b => ⟨b.le_toInt, by have := b.toInt_lt; omega⟩) w n⟩
 
-theorem codec_int16 (n : Int16) :
-    toValue n = (.integer n.toInt : Value) ∧ ∀ w : Value, fromValue? w = .ok n ↔ w = (.integer n.toInt : Value) :=
+theorem codec_int16 : ExactCodec (fun n : Int16 => Value.integer n.toInt) := fun n =>
   ⟨rfl, fun w => intInRange_map_eq_ok (-2 ^ 15) (2 ^ 15 - 1) "Int16" Int16.ofInt Int16.toInt
     (fun m h0 h1 => Int16.toInt_ofInt_of_le h0 (by omega)) Int16.ofInt_toInt
     (fun b => ⟨b.le_toInt, by have := b.toInt_lt; omega⟩) w n⟩
 
-theorem codec_int32 (n : Int32) :
-    toValue n = (.integer n.toInt : Value) ∧ ∀ w : Value, fromValue? w = .ok n ↔ w = (.integer n.toInt : Value) :=
+theorem codec_int32 : ExactCodec (fun n : Int32 => Value.integer n.toInt) := fun n =>
   ⟨rfl, fun w => intInRange_map_eq_ok (-2 ^ 31) (2 ^ 31 - 1) "Int32" Int32.ofInt Int32.toInt
     (fun m h0 h1 => Int32.toInt_ofInt_of_le h0 (by omega)) Int32.ofInt_toInt
     (fun b => ⟨b.le_toInt, by have := b.toInt_lt; omega⟩) w n⟩
 
-theorem codec_int64 (n : Int64) :
-    toValue n = (.integer n.toInt : Value) ∧ ∀ w : Value, fromValue? w = .ok n ↔ w = (.integer n.toInt : Value) :=
+theorem codec_int64 : ExactCodec (fun n : Int64 => Value.integer n.toInt) := fun n =>
   ⟨rfl, fun w => intInRange_map_eq_ok (-2 ^ 63) (2 ^ 63 - 1) "Int64" Int64.ofInt Int64.toInt
     (fun m h0 h1 => Int64.toInt_ofInt_of_le h0 (by omega)) Int64.ofInt_toInt
     (fun b => ⟨b.le_toInt, by have := b.toInt_lt; omega⟩) w n⟩
 
-theorem codec_char (c : Char) :
-    toValue c = (.string (String.singleton c) : Value) ∧ ∀ w : Value, fromValue? w = .ok c ↔ w = (.string (String.singleton c) : Value) := by
+theorem codec_char : ExactCodec (fun c : Char => Value.string (String.singleton c)) := fun c => by
   refine ⟨rfl, fun w => ⟨fun h => ?_, fun h => ?_⟩⟩
   · cases w with
     | string s =>
@@ -463,86 +449,72 @@ theorem codec_extTreeMap {α : Type u} [ToValue α] [FromValue α] (m : Std.ExtT
     · rintro ⟨_, h, -⟩; cases h
 
 theorem codec_string_rejects_null :
-    ¬ ∀ (s : String), @toValue String ⟨fun _ => .null⟩ s = (.string s : Value) ∧
-      ∀ w : Value, @fromValue? String ⟨fun _ => .error ""⟩ w = .ok s ↔ w = (.string s : Value) := by
+    ¬ @ExactCodec String ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ Value.string := by
   intro h
   cases (h "").1
 
 theorem codec_decimal_rejects_null :
-    ¬ ∀ (d : Decimal), @toValue Decimal ⟨fun _ => .null⟩ d = (.decimal d : Value) ∧
-      ∀ w : Value, @fromValue? Decimal ⟨fun _ => .error ""⟩ w = .ok d ↔ w = (.decimal d : Value) := by
+    ¬ @ExactCodec Decimal ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ Value.decimal := by
   intro h
   cases (h default).1
 
 theorem codec_bool_rejects_null :
-    ¬ ∀ (b : Bool), @toValue Bool ⟨fun _ => .null⟩ b = (.boolean b : Value) ∧
-      ∀ w : Value, @fromValue? Bool ⟨fun _ => .error ""⟩ w = .ok b ↔ w = (.boolean b : Value) := by
+    ¬ @ExactCodec Bool ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ Value.boolean := by
   intro h
   cases (h true).1
 
 theorem codec_int_rejects_null :
-    ¬ ∀ (n : Int), @toValue Int ⟨fun _ => .null⟩ n = (.integer n : Value) ∧
-      ∀ w : Value, @fromValue? Int ⟨fun _ => .error ""⟩ w = .ok n ↔ w = (.integer n : Value) := by
+    ¬ @ExactCodec Int ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ Value.integer := by
   intro h
   cases (h 0).1
 
 theorem codec_nat_rejects_null :
-    ¬ ∀ (n : Nat), @toValue Nat ⟨fun _ => .null⟩ n = (.integer n : Value) ∧
-      ∀ w : Value, @fromValue? Nat ⟨fun _ => .error ""⟩ w = .ok n ↔ w = (.integer n : Value) := by
+    ¬ @ExactCodec Nat ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun n : Nat => Value.integer n) := by
   intro h
   cases (h 0).1
 
 theorem codec_uInt8_rejects_null :
-    ¬ ∀ (n : UInt8), @toValue UInt8 ⟨fun _ => .null⟩ n = (.integer n.toNat : Value) ∧
-      ∀ w : Value, @fromValue? UInt8 ⟨fun _ => .error ""⟩ w = .ok n ↔ w = (.integer n.toNat : Value) := by
+    ¬ @ExactCodec UInt8 ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun n : UInt8 => Value.integer n.toNat) := by
   intro h
   cases (h 0).1
 
 theorem codec_uInt16_rejects_null :
-    ¬ ∀ (n : UInt16), @toValue UInt16 ⟨fun _ => .null⟩ n = (.integer n.toNat : Value) ∧
-      ∀ w : Value, @fromValue? UInt16 ⟨fun _ => .error ""⟩ w = .ok n ↔ w = (.integer n.toNat : Value) := by
+    ¬ @ExactCodec UInt16 ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun n : UInt16 => Value.integer n.toNat) := by
   intro h
   cases (h 0).1
 
 theorem codec_uInt32_rejects_null :
-    ¬ ∀ (n : UInt32), @toValue UInt32 ⟨fun _ => .null⟩ n = (.integer n.toNat : Value) ∧
-      ∀ w : Value, @fromValue? UInt32 ⟨fun _ => .error ""⟩ w = .ok n ↔ w = (.integer n.toNat : Value) := by
+    ¬ @ExactCodec UInt32 ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun n : UInt32 => Value.integer n.toNat) := by
   intro h
   cases (h 0).1
 
 theorem codec_uInt64_rejects_null :
-    ¬ ∀ (n : UInt64), @toValue UInt64 ⟨fun _ => .null⟩ n = (.integer n.toNat : Value) ∧
-      ∀ w : Value, @fromValue? UInt64 ⟨fun _ => .error ""⟩ w = .ok n ↔ w = (.integer n.toNat : Value) := by
+    ¬ @ExactCodec UInt64 ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun n : UInt64 => Value.integer n.toNat) := by
   intro h
   cases (h 0).1
 
 theorem codec_int8_rejects_null :
-    ¬ ∀ (n : Int8), @toValue Int8 ⟨fun _ => .null⟩ n = (.integer n.toInt : Value) ∧
-      ∀ w : Value, @fromValue? Int8 ⟨fun _ => .error ""⟩ w = .ok n ↔ w = (.integer n.toInt : Value) := by
+    ¬ @ExactCodec Int8 ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun n : Int8 => Value.integer n.toInt) := by
   intro h
   cases (h 0).1
 
 theorem codec_int16_rejects_null :
-    ¬ ∀ (n : Int16), @toValue Int16 ⟨fun _ => .null⟩ n = (.integer n.toInt : Value) ∧
-      ∀ w : Value, @fromValue? Int16 ⟨fun _ => .error ""⟩ w = .ok n ↔ w = (.integer n.toInt : Value) := by
+    ¬ @ExactCodec Int16 ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun n : Int16 => Value.integer n.toInt) := by
   intro h
   cases (h 0).1
 
 theorem codec_int32_rejects_null :
-    ¬ ∀ (n : Int32), @toValue Int32 ⟨fun _ => .null⟩ n = (.integer n.toInt : Value) ∧
-      ∀ w : Value, @fromValue? Int32 ⟨fun _ => .error ""⟩ w = .ok n ↔ w = (.integer n.toInt : Value) := by
+    ¬ @ExactCodec Int32 ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun n : Int32 => Value.integer n.toInt) := by
   intro h
   cases (h 0).1
 
 theorem codec_int64_rejects_null :
-    ¬ ∀ (n : Int64), @toValue Int64 ⟨fun _ => .null⟩ n = (.integer n.toInt : Value) ∧
-      ∀ w : Value, @fromValue? Int64 ⟨fun _ => .error ""⟩ w = .ok n ↔ w = (.integer n.toInt : Value) := by
+    ¬ @ExactCodec Int64 ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun n : Int64 => Value.integer n.toInt) := by
   intro h
   cases (h 0).1
 
 theorem codec_char_rejects_null :
-    ¬ ∀ (c : Char), @toValue Char ⟨fun _ => .null⟩ c = (.string (String.singleton c) : Value) ∧
-      ∀ w : Value, @fromValue? Char ⟨fun _ => .error ""⟩ w = .ok c ↔ w = (.string (String.singleton c) : Value) := by
+    ¬ @ExactCodec Char ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun c : Char => Value.string (String.singleton c)) := by
   intro h
   cases (h 'a').1
 
