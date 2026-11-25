@@ -1,71 +1,54 @@
 module
 
 public import ExactJSON.Render
-public import ExactJSON.Rfc8259Reader
+public import ExactJSON.Utf8
+public import ExactJSON.Scanner
 
 @[expose] public section
 
 namespace ExactJSON
 
-structure Nesting where
-  inString : Bool := false
-  escaped : Bool := false
-  depth : Nat := 0
-  deepest : Nat := 0
-
-def Nesting.next (n : Nesting) (c : Char) : Nesting :=
-  if n.inString then
-    if n.escaped then { n with escaped := false }
-    else if c = '\\' then { n with escaped := true }
-    else if c = '"' then { n with inString := false }
-    else n
-  else if c = '"' then { n with inString := true }
-  else if c = '[' ∨ c = '{' then { n with depth := n.depth + 1, deepest := max n.deepest (n.depth + 1) }
-  else if c = ']' ∨ c = '}' then { n with depth := n.depth - 1 }
-  else n
-
-def nestingDepth (cs : List Char) : Nat := (cs.foldl Nesting.next {}).deepest
-
-def Value.readJson (s : String) : Except String Value :=
-  match Rfc8259.read s with
-  | .ok v => .ok v
-  | .error (message, rest) => .error s!"at character {s.length - rest.length}: {message}"
-
-def firstDifference : List Char → List Char → Nat → Nat
+def firstDifference {α : Type} [DecidableEq α] : List α → List α → Nat → Nat
   | a :: as, b :: bs, i => if a = b then firstDifference as bs (i + 1) else i
   | _, _, i => i
 
-def notCanonical (s canonical : String) : String :=
-  let i := firstDifference s.toList canonical.toList 0
-  let rest := canonical.toList.drop i
-  if rest.isEmpty then s!"at character {i}: not the canonical text, which ends here"
-  else s!"at character {i}: not the canonical text, which goes on with {repr (String.ofList (rest.take 40))}"
-
-def Value.read (sp : Spelling) (maxDepth : Nat) (b : ByteArray) : Except String Value :=
-  match String.fromUTF8? b with
-  | none => .error "not UTF-8"
-  | some s =>
-    if nestingDepth s.toList ≤ maxDepth then
-      match Value.readJson s with
-      | .error e => .error e
-      | .ok v =>
-        match sp with
-        | .any => .ok v
-        | .canonical => if v.render = s then .ok v else .error (notCanonical s v.render)
-    else .error s!"nested deeper than {maxDepth}"
-
 structure ReaderState where
   spelling : Spelling
-  maxDepth : Nat
+  offset : Nat
+  utf8 : Utf8.State
+  scan : Scan.State
   bytes : ByteArray
 
 abbrev Reader : Type := ReaderState
 
-def Reader.start (sp : Spelling) (maxDepth : Nat) : Reader := ⟨sp, maxDepth, .empty⟩
+def Reader.start (sp : Spelling) (maxDepth : Nat) : Reader := ⟨sp, 0, .idle, Scan.start maxDepth, .empty⟩
 
-def Reader.step (r : Reader) (x : UInt8) : Reader := ⟨r.spelling, r.maxDepth, r.bytes.push x⟩
+def Reader.step (r : Reader) (x : UInt8) : Except ReadError Reader :=
+  match Utf8.step r.utf8 x with
+  | none => .error ⟨r.offset, "not UTF-8"⟩
+  | some (u, none) =>
+    if (Scan.step r.scan '\u0080').isSome then .ok ⟨r.spelling, r.offset + 1, u, r.scan, r.bytes.push x⟩
+    else .error ⟨r.offset, "no JSON text goes on with this character"⟩
+  | some (u, some c) =>
+    match Scan.step r.scan c with
+    | some s => .ok ⟨r.spelling, r.offset + 1, u, s, r.bytes.push x⟩
+    | none => .error ⟨r.offset, "no JSON text goes on with this character"⟩
 
-def Reader.finish (r : Reader) : Except String Value := Value.read r.spelling r.maxDepth r.bytes
+def Reader.finish (r : Reader) : Except ReadError Value :=
+  match r.utf8, Scan.finish r.scan with
+  | .idle, some v =>
+    match r.spelling with
+    | .any => .ok v
+    | .canonical =>
+      let canonical := v.render.toUTF8
+      if canonical = r.bytes then .ok v
+      else .error ⟨firstDifference r.bytes.data.toList canonical.data.toList 0, "not the canonical text"⟩
+  | _, _ => .error ⟨r.offset, "the text ends early"⟩
+
+def Value.read (sp : Spelling) (maxDepth : Nat) (b : ByteArray) : Except ReadError Value :=
+  b.foldlM Reader.step (Reader.start sp maxDepth) >>= Reader.finish
+
+def ReadError.text (e : ReadError) : String := s!"at byte {e.offset}: {e.message}"
 
 def lineStep (st : Array ByteArray × ByteArray) (x : UInt8) : Array ByteArray × ByteArray :=
   if x = 10 then (st.1.push st.2, .empty) else (st.1, st.2.push x)
@@ -74,12 +57,12 @@ def splitLines (b : ByteArray) : Option (Array ByteArray) :=
   let st := b.foldl lineStep (#[], .empty)
   if st.2.size = 0 then some st.1 else none
 
-def readNumbered {α : Type} (read : ByteArray → Except String α) : Nat → List ByteArray → Except String (List α)
+def readNumbered {α : Type} (read : ByteArray → Except ReadError α) : Nat → List ByteArray → Except String (List α)
   | _, [] => .ok []
   | n, l :: ls =>
     match read l with
     | .ok v => (v :: ·) <$> readNumbered read (n + 1) ls
-    | .error e => .error s!"line {n}: {e}"
+    | .error e => .error s!"line {n}: {e.text}"
 
 def Value.readLines (sp : Spelling) (maxDepth : Nat) (b : ByteArray) : Except String (Array Value) :=
   match splitLines b with

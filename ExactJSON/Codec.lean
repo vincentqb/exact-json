@@ -164,7 +164,7 @@ def typed {α : Type u} [ToValue α] [FromValue α] (v : Value) : Except String 
 
 def decode {α : Type u} [ToValue α] [FromValue α] (maxDepth : Nat) (b : ByteArray) : Except String α :=
   match Value.read .canonical maxDepth b with
-  | .error e => .error e
+  | .error e => .error e.text
   | .ok v => typed v
 
 def encodeLines {α : Type u} [ToValue α] (as : Array α) : String :=

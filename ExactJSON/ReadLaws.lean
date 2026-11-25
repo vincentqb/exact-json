@@ -1,6 +1,6 @@
 module
 
-public import ExactJSON.Nesting
+public import ExactJSON.Read
 public import ExactJSON.SpecRender
 public import ExactJSON.Write
 public import ExactJSON.TextSound
@@ -10,73 +10,8 @@ public section
 
 namespace ExactJSON
 
-theorem fromUTF8?_eq_some {b : ByteArray} {s : String} : String.fromUTF8? b = some s ↔ b = s.toByteArray := by
-  unfold String.fromUTF8?
-  constructor
-  · intro h
-    split at h
-    · cases h
-      rfl
-    · cases h
-  · rintro rfl
-    rw [dite_eq_left s.isValidUTF8]
-    rfl
-
-theorem readJson_toOption (s : String) : (Value.readJson s).toOption = Rfc8259.read? s := by
-  unfold Value.readJson Rfc8259.read?
-  split <;> simp_all [Except.toOption]
-
-theorem readJson_ok {s : String} {v : Value} : Value.readJson s = .ok v ↔ Rfc8259.read? s = some v := by
-  rw [← readJson_toOption]
-  cases Value.readJson s <;> simp [Except.toOption]
-
 theorem Rfc8259.read?_iff_text (s : String) (v : Value) : Rfc8259.read? s = some v ↔ Rfc8259.Text s.toList v :=
   ⟨Rfc8259.read_sound s v, Rfc8259.read_complete s v⟩
-
-theorem read_spelling (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (v : Value) :
-    Value.read sp maxDepth b = .ok v ↔ sp.Spells b v ∧ v.depth ≤ maxDepth := by
-  unfold Value.read
-  constructor
-  · intro h
-    split at h
-    · cases h
-    · rename_i s hs
-      split at h
-      · rename_i hd
-        split at h
-        · cases h
-        · rename_i w hw
-          have hread := readJson_ok.mp hw
-          cases sp with
-          | any =>
-            cases h
-            exact ⟨⟨s, hs, (Rfc8259.read?_iff_text _ _).mp hread⟩, by rw [← nesting_read hread]; exact hd⟩
-          | canonical =>
-            simp only at h
-            split at h
-            · rename_i hr
-              cases h
-              refine ⟨⟨Rfc8259.read?_valid _ _ hread, ?_⟩, by rw [← nesting_read hread]; exact hd⟩
-              rw [fromUTF8?_eq_some.mp hs, ← hr, Value.render_eq_write]
-              rfl
-            · cases h
-      · cases h
-  · rintro ⟨hsp, hd⟩
-    cases sp with
-    | any =>
-      obtain ⟨s, hs, htext⟩ := hsp
-      have hread := (Rfc8259.read?_iff_text s v).mpr htext
-      simp only [hs]
-      rw [ite_eq_left (by rw [nesting_read hread]; exact hd), readJson_ok.mpr hread]
-    | canonical =>
-      obtain ⟨hvalid, hb⟩ := hsp
-      have hs : String.fromUTF8? b = some v.render := by
-        rw [fromUTF8?_eq_some, hb, Value.render_eq_write]
-        rfl
-      have hread := spec_read_render v hvalid
-      simp only [hs]
-      rw [ite_eq_left (by rw [nesting_read hread]; exact hd), readJson_ok.mpr hread]
-      simp
 
 theorem foldlM_loop {β : Type} (f : β → UInt8 → β) (as : ByteArray) (h : as.size ≤ as.size) :
     ∀ (i j : Nat) (acc : β), j + i = as.size →
@@ -105,23 +40,6 @@ theorem byteArray_foldl {β : Type} (f : β → UInt8 → β) (init : β) (b : B
   unfold ByteArray.foldl ByteArray.foldlM
   rw [dite_eq_left (Nat.le_refl _)]
   exact foldlM_loop f b _ b.size 0 init (by omega)
-
-theorem foldl_step (sp : Spelling) (d : Nat) :
-    ∀ (l : List UInt8) (arr : Array UInt8), l.foldl Reader.step (⟨sp, d, ⟨arr⟩⟩ : Reader) = ⟨sp, d, ⟨arr ++ l.toArray⟩⟩
-  | [], arr => by simp
-  | x :: l, arr => by
-    rw [List.foldl_cons]
-    show l.foldl Reader.step ⟨sp, d, ⟨arr.push x⟩⟩ = _
-    rw [foldl_step sp d l (arr.push x)]
-    simp
-
-theorem read_streams (sp : Spelling) (maxDepth : Nat) (b : ByteArray) :
-    Value.read sp maxDepth b = (b.foldl Reader.step (Reader.start sp maxDepth)).finish := by
-  rw [byteArray_foldl]
-  show _ = Reader.finish (b.data.toList.foldl Reader.step ⟨sp, maxDepth, ⟨#[]⟩⟩)
-  rw [foldl_step]
-  simp only [Array.toArray_toList, Array.empty_append]
-  rfl
 
 def framed (lines : List ByteArray) : List UInt8 := (lines.map fun l => l.data.toList ++ [10]).flatten
 
@@ -230,22 +148,24 @@ theorem splitLines_eq (b : ByteArray) (L : Array ByteArray) :
     rw [ite_eq_left (size_eq_zero.mpr hc)]
     simp
 
-theorem readNumbered_ok {α : Type} (read : ByteArray → Except String α) :
+theorem readNumbered_ok {α : Type} (read : ByteArray → Except ReadError α) :
     ∀ (n : Nat) (ls : List ByteArray) (vs : List α), readNumbered read n ls = .ok vs ↔ ls.mapM read = .ok vs
-  | _, [], vs => by simp only [readNumbered, List.mapM_nil]; exact Iff.rfl
+  | _, [], vs => by simp [readNumbered, pure, Except.pure]
   | n, l :: ls, vs => by
     simp only [readNumbered, List.mapM_cons]
     cases hl : read l with
     | error e => simp [bind, Except.bind]
     | ok v =>
-      simp only [bind, Except.bind, pure, Except.pure, Functor.map, Except.map]
       have ih := readNumbered_ok read (n + 1) ls
       cases h : readNumbered read (n + 1) ls with
       | error e =>
+        simp only [Functor.map, Except.map, bind, Except.bind, reduceCtorEq, false_iff]
         cases hm : ls.mapM read with
         | error e' => simp
         | ok ws => exact absurd ((ih ws).mpr hm) (by rw [h]; simp)
-      | ok ws => rw [(ih ws).mp h]
+      | ok ws =>
+        rw [(ih ws).mp h]
+        simp [Functor.map, Except.map, bind, Except.bind, pure, Except.pure]
 
 theorem readLines_framing (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (vs : Array Value) :
     Value.readLines sp maxDepth b = .ok vs ↔
@@ -270,23 +190,6 @@ theorem readLines_framing (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (vs :
     simp only
     rw [(readNumbered_ok _ 1 lines vs.toList).mpr hmap]
     simp [Functor.map, Except.map]
-
-theorem read_spelling_rejects_null :
-    ¬ ∀ (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (v : Value),
-      (fun (_ : Spelling) (_ : Nat) (_ : ByteArray) => (Except.ok Value.null : Except String Value)) sp maxDepth b =
-          .ok v ↔ sp.Spells b v ∧ v.depth ≤ maxDepth := by
-  intro h
-  have h1 := ((h .canonical 0 "x".toUTF8 .null).mp rfl).1.2
-  have h2 : ("x" : String) = "null" := String.toByteArray_inj.mp h1
-  exact absurd h2 (by decide)
-
-theorem read_streams_rejects_constant :
-    ¬ ∀ (sp : Spelling) (maxDepth : Nat) (b : ByteArray),
-      (fun (_ : Spelling) (_ : Nat) (_ : ByteArray) => (Except.error "" : Except String Value)) sp maxDepth b =
-        (fun (_ : Unit) => (Except.ok Value.null : Except String Value))
-          (b.foldl (fun (r : Unit) (_ : UInt8) => r) ((fun (_ : Spelling) (_ : Nat) => ()) sp maxDepth)) := by
-  intro h
-  exact nomatch h .canonical 0 ByteArray.empty
 
 theorem readLines_framing_rejects_empty :
     ¬ ∀ (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (vs : Array Value),

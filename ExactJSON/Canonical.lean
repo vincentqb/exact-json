@@ -115,4 +115,11 @@ def Spelling.Spells : Spelling → ByteArray → Value → Prop
   | .canonical, b, v => v.Valid ∧ b = (write v).toUTF8
   | .any, b, v => ∃ s, String.fromUTF8? b = some s ∧ Rfc8259.Text s.toList v
 
+def Spelling.Begins (sp : Spelling) (maxDepth : Nat) (p : ByteArray) : Prop :=
+  ∃ rest v, sp.Spells (p ++ rest) v ∧ v.depth ≤ maxDepth
+
+structure ReadError where
+  offset : Nat
+  message : String
+
 end ExactJSON

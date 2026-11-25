@@ -5,9 +5,9 @@ meta import ExactJSON
 
 open ExactJSON
 
-def parseText (s : String) : Except String Value := Value.read .canonical 10000 s.toUTF8
+def parseText (s : String) : Except String Value := (Value.read .canonical 10000 s.toUTF8).mapError ReadError.text
 
-def readText (s : String) : Except String Value := Value.read .any 10000 s.toUTF8
+def readText (s : String) : Except String Value := (Value.read .any 10000 s.toUTF8).mapError ReadError.text
 
 def decodeText {α : Type} [ToValue α] [FromValue α] (s : String) : Except String α := decode 10000 s.toUTF8
 

@@ -1,7 +1,6 @@
 module
 
 public import ExactJSON.SpecRender
-public import ExactJSON.Nesting
 
 public section
 

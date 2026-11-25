@@ -205,13 +205,4 @@ theorem span_append (p : Char → Bool) (l token rest : List Char) (h : l.span p
   have := span_loop p l [] token rest h
   simpa using this
 
-theorem numberValue_shape (token : List Char) (v : Value) (h : Rfc8259.numberValue token = .ok v) :
-    (∃ n, v = .integer n) ∨ (∃ d, v = .decimal d) := by
-  unfold Rfc8259.numberValue at h
-  simp only at h
-  repeat' (split at h <;> (try cases h))
-  all_goals first
-    | exact .inl ⟨_, rfl⟩
-    | exact .inr ⟨_, rfl⟩
-
 end ExactJSON

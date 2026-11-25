@@ -20,8 +20,10 @@ def readValue (sp : Spelling) (maxDepth : Nat) : IO (Except String Value) := do
   repeat
     let chunk ← stdin.read 65536
     if chunk.isEmpty then break
-    reader := chunk.foldl Reader.step reader
-  return reader.finish
+    match chunk.foldlM Reader.step reader with
+    | .ok r => reader := r
+    | .error e => return .error e.text
+  return (reader.finish).mapError ReadError.text
 
 def readBytes : IO ByteArray := do
   let stdin ← IO.getStdin

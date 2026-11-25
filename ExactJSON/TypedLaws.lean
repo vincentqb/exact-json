@@ -1,6 +1,6 @@
 module
 
-public import ExactJSON.ReadLaws
+public import ExactJSON.StreamLaws
 public import ExactJSON.LinesLaws
 public import ExactJSON.Printable
 
@@ -165,7 +165,7 @@ theorem utf8_lines (l : List String) :
       List.flatten_cons, List.append_assoc]
     rfl
 
-theorem mapM_read_map {α : Type} (f : α → ByteArray) (g : α → Value) (read : ByteArray → Except String Value) :
+theorem mapM_read_map {α : Type} (f : α → ByteArray) (g : α → Value) (read : ByteArray → Except ReadError Value) :
     ∀ (l : List α), (∀ x ∈ l, read (f x) = .ok (g x)) → (l.map f).mapM read = .ok (l.map g)
   | [], _ => rfl
   | x :: l, h => by

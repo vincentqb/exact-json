@@ -1,13 +1,32 @@
 module
 
 public import ExactJSON.SpecRender
-public import ExactJSON.Nesting
 
 public section
 
 namespace ExactJSON
 
 open Rfc8259
+
+private theorem span_loop_all (p : Char → Bool) : ∀ (l acc token rest : List Char),
+    List.span.loop p l acc = (token, rest) → (∀ c ∈ acc, p c = true) → ∀ c ∈ token, p c = true
+  | [], acc, token, rest, h, hacc => by
+    simp only [List.span.loop, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    intro c hc
+    exact hacc c (List.mem_reverse.mp hc)
+  | a :: l, acc, token, rest, h, hacc => by
+    simp only [List.span.loop] at h
+    split at h
+    · rename_i ha
+      exact span_loop_all p l (a :: acc) token rest h (fun c hc => by
+        rcases List.mem_cons.mp hc with rfl | hc
+        · exact ha
+        · exact hacc c hc)
+    · simp only [Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl⟩ := h
+      intro c hc
+      exact hacc c (List.mem_reverse.mp hc)
 
 private theorem ws_nil : Ws [] := fun _ h => absurd h List.not_mem_nil
 

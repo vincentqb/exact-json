@@ -309,11 +309,6 @@ theorem encode_cons (c : Char) (cs : List Char) : encode (c :: cs) = String.utf8
 theorem encode_append (cs ds : List Char) : encode (cs ++ ds) = encode cs ++ encode ds := by
   simp [encode]
 
-theorem encode_eq_nil {cs : List Char} : encode cs = [] ↔ cs = [] := by
-  cases cs with
-  | nil => simp [encode]
-  | cons c cs => simp [encode_cons, String.utf8EncodeChar_ne_nil]
-
 theorem encode_append_inj : ∀ {cs : List Char} {x : List UInt8} {ds : List Char},
     encode cs ++ x = encode ds → ∃ es, ds = cs ++ es ∧ x = encode es
   | [], x, ds, h => ⟨ds, rfl, by simpa [encode_nil] using h⟩
@@ -572,6 +567,17 @@ theorem decode_extend_fromUTF8 {p : ByteArray} {cs : List Char} {st : State} (h 
     refine ⟨rest.toByteArray, ?_⟩
     rw [fromUTF8?_eq_some_iff, String.toList_ofList]
     simpa [ByteArray.data_append] using hr
+
+theorem decode_encode (cs : List Char) : decode (encode cs) = some (cs, .idle) := by
+  obtain ⟨⟨cs', st⟩, h⟩ : ∃ t, decode (encode cs) = some t :=
+    Option.isSome_iff_exists.mp ((decode_isSome_iff _).mpr ⟨[], cs, by simp⟩)
+  obtain ⟨hp, hg⟩ := decode_some h
+  obtain ⟨es, rfl, hes⟩ := encode_append_inj hp.symm
+  rcases (decode_extend h es).mp ⟨[], by simp⟩ with ⟨rfl, rfl⟩ | ⟨c, more, rfl, hc⟩
+  · simpa using h
+  · have := allows_longer hg hc
+    rw [hes, encode_cons, List.length_append] at this
+    omega
 
 end Utf8
 
