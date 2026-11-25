@@ -2,7 +2,6 @@ module
 
 public import ExactJSON.Text
 public import ExactJSON.NumberText
-public import ExactJSON.SpecValid
 public import ExactJSON.DecimalText
 
 public section
@@ -606,10 +605,5 @@ theorem membersSorted_of_valid : (members : List (String × Value)) → membersV
     exact ⟨by simp [membersSorted, h1, h3], by simp [membersDistinct, h2, h4]⟩
 
 end
-
-theorem spec_read_render (v : Value) (hvalid : v.Valid) : Rfc8259.read? v.render = some v := by
-  obtain ⟨hs, hd⟩ := sorted_of_valid v hvalid
-  rw [spec_read_render_sorted, hd, hs]
-  rfl
 
 end ExactJSON

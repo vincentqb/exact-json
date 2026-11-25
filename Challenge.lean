@@ -24,18 +24,19 @@ key (`Value.Distinct`), and holds the value with every table's members sorted by
 paragraph separator (U+2028, U+2029). Reading takes bytes in a spelling (`Spelling.Spells`):
 `.canonical` takes exactly the UTF-8 encodings of canonical texts, and `.any` those of JSON texts,
 each as the value it holds; either takes only values no deeper than a given bound, and reads a byte
-at a time (`Reader`), so a text can arrive in pieces; in `.any`, reading fails at the first byte
-that no JSON text within the bound goes on with (`Spelling.Begins`), and its error's offset is the
-length of the longest prefix of the bytes that begins one. JSON Lines is texts each ended by a line
-feed, read line by line in either spelling. Typed decoding reads the canonical text of a value that
-the type writes and reads back as itself, so for a type whose instances are lawful (`LawfulValue`:
-they read back what they write, as valid values) it reads exactly what typed encoding writes. Each
-of the library's instances writes the value its codec law states and reads exactly what that law
-states: a scalar the value it writes, and a container (an array, a list, a pair, an option, a
-dictionary `Std.ExtTreeMap String α` with its keys increasing) the values whose parts its parts
-read; a finite float is written as the shortest decimal that reads back as it, the nearest of those,
-ties to an even last digit; derived instances write the shapes their examples state, and are lawful;
-and dates and times are written in one RFC 3339 form each and read in that form only.
+at a time (`Reader`), so a text can arrive in pieces; in either spelling, reading fails at the first
+byte that no text of the spelling within the bound goes on with (`Spelling.Begins`), and its error's
+offset is the length of the longest prefix of the bytes that begins one. JSON Lines is texts each
+ended by a line feed, read line by line in either spelling. Typed decoding reads the canonical text
+of a value that the type writes and reads back as itself, so for a type whose instances are lawful
+(`LawfulValue`: they read back what they write, as valid values) it reads exactly what typed
+encoding writes. Each of the library's instances writes the value its codec law states and reads
+exactly what that law states: a scalar the value it writes, and a container (an array, a list, a
+pair, an option, a dictionary `Std.ExtTreeMap String α` with its keys increasing) the values whose
+parts its parts read; a finite float is written as the shortest decimal that reads back as it, the
+nearest of those, ties to an even last digit; derived instances write the shapes their examples
+state, and are lawful; and dates and times are written in one RFC 3339 form each and read in that
+form only.
 -/
 
 namespace ExactJSON
@@ -190,13 +191,14 @@ theorem read_streams (sp : Spelling) (maxDepth : Nat) (b : ByteArray) :
     Value.read sp maxDepth b = b.foldlM Reader.step (Reader.start sp maxDepth) >>= Reader.finish := by
   sorry
 
-theorem read_begins (maxDepth : Nat) (p : ByteArray) :
-    (∃ r, p.foldlM Reader.step (Reader.start .any maxDepth) = .ok r) ↔ Spelling.any.Begins maxDepth p := by
+theorem read_begins (sp : Spelling) (maxDepth : Nat) (p : ByteArray) :
+    (∃ r, p.foldlM Reader.step (Reader.start sp maxDepth) = .ok r) ↔ sp.Begins maxDepth p := by
   sorry
 
-theorem read_refuses (maxDepth : Nat) (b : ByteArray) (e : ReadError) (h : Value.read .any maxDepth b = .error e) :
-    e.offset ≤ b.size ∧ Spelling.any.Begins maxDepth (b.extract 0 e.offset) ∧
-      (e.offset < b.size → ¬ Spelling.any.Begins maxDepth (b.extract 0 (e.offset + 1))) := by
+theorem read_refuses (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (e : ReadError)
+    (h : Value.read sp maxDepth b = .error e) :
+    e.offset ≤ b.size ∧ sp.Begins maxDepth (b.extract 0 e.offset) ∧
+      (e.offset < b.size → ¬ sp.Begins maxDepth (b.extract 0 (e.offset + 1))) := by
   sorry
 
 theorem read_render_sorted (v w : Value) : Rfc8259.Text v.render.toList w ↔ v.Distinct ∧ w = v.sorted := by
@@ -389,17 +391,17 @@ theorem lawful_examples : LawfulValue Example.Point ∧ LawfulValue Example.Shap
   sorry
 
 @[kills read_begins] theorem read_begins_rejects_constant :
-    ¬ ∀ (maxDepth : Nat) (p : ByteArray),
+    ¬ ∀ (sp : Spelling) (maxDepth : Nat) (p : ByteArray),
       (∃ r : Unit, p.foldlM (fun (r : Unit) (_ : UInt8) => (Except.ok r : Except ReadError Unit))
-          ((fun (_ : Spelling) (_ : Nat) => ()) .any maxDepth) = .ok r) ↔ Spelling.any.Begins maxDepth p := by
+          ((fun (_ : Spelling) (_ : Nat) => ()) sp maxDepth) = .ok r) ↔ sp.Begins maxDepth p := by
   sorry
 
 @[kills read_refuses] theorem read_refuses_rejects_start :
-    ¬ ∀ (maxDepth : Nat) (b : ByteArray) (e : ReadError),
-      (fun (_ : Spelling) (_ : Nat) (_ : ByteArray) => (Except.error ⟨0, ""⟩ : Except ReadError Value)) .any maxDepth b =
+    ¬ ∀ (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (e : ReadError),
+      (fun (_ : Spelling) (_ : Nat) (_ : ByteArray) => (Except.error ⟨0, ""⟩ : Except ReadError Value)) sp maxDepth b =
           .error e →
-        e.offset ≤ b.size ∧ Spelling.any.Begins maxDepth (b.extract 0 e.offset) ∧
-          (e.offset < b.size → ¬ Spelling.any.Begins maxDepth (b.extract 0 (e.offset + 1))) := by
+        e.offset ≤ b.size ∧ sp.Begins maxDepth (b.extract 0 e.offset) ∧
+          (e.offset < b.size → ¬ sp.Begins maxDepth (b.extract 0 (e.offset + 1))) := by
   sorry
 
 @[kills encode_eq] theorem encode_eq_rejects_empty :
@@ -628,7 +630,7 @@ theorem lawful_examples : LawfulValue Example.Point ∧ LawfulValue Example.Shap
   sorry
 
 @[witness read_refuses] theorem read_refuses_applies :
-    ∃ (maxDepth : Nat), ∃ (b : ByteArray), ∃ (e : ReadError), Value.read .any maxDepth b = .error e := by
+    ∃ (sp : Spelling), ∃ (maxDepth : Nat), ∃ (b : ByteArray), ∃ (e : ReadError), Value.read sp maxDepth b = .error e := by
   sorry
 
 @[witness render_no_control] theorem render_no_control_applies :

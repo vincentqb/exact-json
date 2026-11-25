@@ -579,6 +579,15 @@ theorem decode_encode (cs : List Char) : decode (encode cs) = some (cs, .idle) :
     rw [hes, encode_cons, List.length_append] at this
     omega
 
+theorem allows_range {p : List UInt8} {cs : List Char} {bytes : List UInt8} {lo hi r : Nat}
+    (h : decode p = some (cs, .pending bytes lo hi r)) (c : Char) :
+    (State.pending bytes lo hi r).Allows c ↔ lo ≤ c.toNat ∧ c.toNat ≤ hi :=
+  (decode_some h).2.begins c
+
+theorem pending_low {p : List UInt8} {cs : List Char} {bytes : List UInt8} {lo hi r : Nat}
+    (h : decode p = some (cs, .pending bytes lo hi r)) : 0x80 ≤ lo :=
+  (decode_some h).2.low
+
 end Utf8
 
 end ExactJSON
