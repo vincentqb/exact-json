@@ -1,6 +1,6 @@
 module
 
-public import ExactJSON.Rfc8259
+public import ExactJSON.Rfc8259Reader
 
 public section
 

@@ -1,6 +1,7 @@
 module
 
 public import ExactJSON.Render
+public import ExactJSON.Rfc8259Reader
 
 @[expose] public section
 

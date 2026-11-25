@@ -3,6 +3,8 @@ module
 public import ExactJSON.Nesting
 public import ExactJSON.SpecRender
 public import ExactJSON.Write
+public import ExactJSON.TextSound
+public import ExactJSON.TextComplete
 
 public section
 
@@ -28,6 +30,9 @@ theorem readJson_ok {s : String} {v : Value} : Value.readJson s = .ok v ↔ Rfc8
   rw [← readJson_toOption]
   cases Value.readJson s <;> simp [Except.toOption]
 
+theorem Rfc8259.read?_iff_text (s : String) (v : Value) : Rfc8259.read? s = some v ↔ Rfc8259.Text s.toList v :=
+  ⟨Rfc8259.read_sound s v, Rfc8259.read_complete s v⟩
+
 theorem read_spelling (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (v : Value) :
     Value.read sp maxDepth b = .ok v ↔ sp.Spells b v ∧ v.depth ≤ maxDepth := by
   unfold Value.read
@@ -45,7 +50,7 @@ theorem read_spelling (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (v : Valu
           cases sp with
           | any =>
             cases h
-            exact ⟨⟨s, hs, hread⟩, by rw [← nesting_read hread]; exact hd⟩
+            exact ⟨⟨s, hs, (Rfc8259.read?_iff_text _ _).mp hread⟩, by rw [← nesting_read hread]; exact hd⟩
           | canonical =>
             simp only at h
             split at h
@@ -59,7 +64,8 @@ theorem read_spelling (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (v : Valu
   · rintro ⟨hsp, hd⟩
     cases sp with
     | any =>
-      obtain ⟨s, hs, hread⟩ := hsp
+      obtain ⟨s, hs, htext⟩ := hsp
+      have hread := (Rfc8259.read?_iff_text s v).mpr htext
       simp only [hs]
       rw [ite_eq_left (by rw [nesting_read hread]; exact hd), readJson_ok.mpr hread]
     | canonical =>

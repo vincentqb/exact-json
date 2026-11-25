@@ -8,58 +8,34 @@ namespace ExactJSON
 
 namespace Rfc8259
 
-abbrev Reading (α : Type) := Except (String × List Char) (α × List Char)
+def Ws (cs : List Char) : Prop := ∀ c ∈ cs, c = ' ' ∨ c = '\t' ∨ c = '\n' ∨ c = '\r'
 
-def isWs (c : Char) : Bool := c == ' ' || c == '\t' || c == '\n' || c == '\r'
+def Digits (ds : List Char) : Prop := ds ≠ [] ∧ ∀ c ∈ ds, c.isDigit = true
 
-def skipWs : List Char → List Char
-  | c :: rest => if isWs c then skipWs rest else c :: rest
-  | [] => []
+def Whole (ds : List Char) : Prop := Digits ds ∧ (ds.head? = some '0' → ds = ['0'])
 
-def isNumberChar (c : Char) : Bool :=
-  c.isDigit || c == '-' || c == '+' || c == '.' || c == 'e' || c == 'E'
+inductive Fraction : List Char → Option (List Char) → Prop
+  | none : Fraction [] none
+  | some {ds : List Char} : Digits ds → Fraction ('.' :: ds) (some ds)
 
-def numberSign : List Char → Bool × List Char
-  | '-' :: t => (true, t)
-  | t => (false, t)
+inductive Exponent : List Char → Option Int → Prop
+  | none : Exponent [] none
+  | plain {e : Char} {ds : List Char} : (e = 'e' ∨ e = 'E') → Digits ds → Exponent (e :: ds) (some (digitsValue ds))
+  | plus {e : Char} {ds : List Char} : (e = 'e' ∨ e = 'E') → Digits ds →
+      Exponent (e :: '+' :: ds) (some (digitsValue ds))
+  | minus {e : Char} {ds : List Char} : (e = 'e' ∨ e = 'E') → Digits ds →
+      Exponent (e :: '-' :: ds) (some (-(digitsValue ds : Int)))
 
-def exponentSign : List Char → Bool × List Char
-  | '-' :: t => (true, t)
-  | '+' :: t => (false, t)
-  | t => (false, t)
+def numberOf (negative : Bool) (whole : List Char) (fraction : Option (List Char)) (exponent : Option Int) : Value :=
+  let m := digitsValue (whole ++ fraction.getD [])
+  match fraction, exponent with
+  | none, none => .integer (if negative then -(m : Int) else m)
+  | _, _ => .decimal (Decimal.normalize negative m (exponent.getD 0 - ((fraction.getD []).length : Int)))
 
-def numberValue (token : List Char) : Except String Value :=
-  let (negative, t) := numberSign token
-  let (whole, t) := t.span Char.isDigit
-  if whole.isEmpty then .error "expected a digit"
-  else if whole.head? == some '0' && whole.length > 1 then .error "a number starts with no 0 but 0 itself"
-  else
-    let fraction : Except String (Option (List Char) × List Char) := match t with
-      | '.' :: t =>
-        let (ds, t) := t.span Char.isDigit
-        if ds.isEmpty then .error "expected a digit after the point" else .ok (some ds, t)
-      | t => .ok (none, t)
-    match fraction with
-    | .error e => .error e
-    | .ok (fraction, t) =>
-      let exponent : Except String (Option Int × List Char) := match t with
-        | e :: t =>
-          if e == 'e' || e == 'E' then
-            let (minus, t) := exponentSign t
-            let (ds, t) := t.span Char.isDigit
-            let size := digitsValue ds
-            if ds.isEmpty then .error "expected a digit in the exponent"
-            else .ok (some (if minus then -(size : Int) else size), t)
-          else .ok (none, e :: t)
-        | [] => .ok (none, [])
-      match exponent with
-      | .error e => .error e
-      | .ok (_, _ :: _) => .error "not a number"
-      | .ok (exponent, []) =>
-        let m := digitsValue (whole ++ fraction.getD [])
-        match fraction, exponent with
-        | none, none => .ok (.integer (if negative then -(m : Int) else m))
-        | _, _ => .ok (.decimal (Decimal.normalize negative m (exponent.getD 0 - ((fraction.getD []).length : Int))))
+def Number (cs : List Char) (v : Value) : Prop :=
+  ∃ (negative : Bool) (whole f e : List Char) (fraction : Option (List Char)) (exponent : Option Int),
+    cs = (if negative then ['-'] else []) ++ whole ++ f ++ e ∧ Whole whole ∧ Fraction f fraction ∧
+      Exponent e exponent ∧ v = numberOf negative whole fraction exponent
 
 def hexValue? (c : Char) : Option Nat :=
   if '0' ≤ c && c ≤ '9' then some (c.toNat - 48)
@@ -80,116 +56,51 @@ def unescape? : Char → Option Char
   | 't' => some '\t'
   | _ => none
 
-def chars : List Char → List Char → Reading (List Char)
-  | [], _ => .error ("a string is not closed", [])
-  | '"' :: rest, acc => .ok (acc.reverse, rest)
-  | '\\' :: 'u' :: a :: b :: c :: d :: rest, acc =>
-    match hex4? a b c d with
-    | none => .error ("expected four hexadecimal digits after \\u", '\\' :: 'u' :: a :: b :: c :: d :: rest)
-    | some u =>
-      if u < 0xD800 || 0xE000 ≤ u then chars rest (Char.ofNat u :: acc)
-      else if u < 0xDC00 then
-        match rest with
-        | '\\' :: 'u' :: e :: f :: g :: h :: after =>
-          match hex4? e f g h with
-          | some low =>
-            if 0xDC00 ≤ low && low < 0xE000 then
-              chars after (Char.ofNat (0x10000 + (u - 0xD800) * 0x400 + (low - 0xDC00)) :: acc)
-            else .error ("a high surrogate not followed by a low one", '\\' :: 'u' :: a :: b :: c :: d :: rest)
-          | none => .error ("a high surrogate not followed by a low one", '\\' :: 'u' :: a :: b :: c :: d :: rest)
-        | _ => .error ("a high surrogate not followed by a low one", '\\' :: 'u' :: a :: b :: c :: d :: rest)
-      else .error ("a low surrogate not after a high one", '\\' :: 'u' :: a :: b :: c :: d :: rest)
-  | '\\' :: e :: rest, acc =>
-    match unescape? e with
-    | some c => chars rest (c :: acc)
-    | none => .error ("not an escape", '\\' :: e :: rest)
-  | c :: rest, acc =>
-    if c.val < 0x20 then .error ("a character below U+0020 must be escaped", c :: rest)
-    else chars rest (c :: acc)
+inductive Chars : List Char → List Char → Prop
+  | nil : Chars [] []
+  | plain {c : Char} {t held : List Char} : 0x20 ≤ c.toNat → c ≠ '"' → c ≠ '\\' → Chars t held →
+      Chars (c :: t) (c :: held)
+  | escape {e c : Char} {t held : List Char} : unescape? e = some c → Chars t held → Chars ('\\' :: e :: t) (c :: held)
+  | unicode {a b c d : Char} {u : Nat} {t held : List Char} : hex4? a b c d = some u → (u < 0xD800 ∨ 0xE000 ≤ u) →
+      Chars t held → Chars ('\\' :: 'u' :: a :: b :: c :: d :: t) (Char.ofNat u :: held)
+  | surrogates {a b c d e f g h : Char} {high low : Nat} {t held : List Char} : hex4? a b c d = some high →
+      0xD800 ≤ high → high < 0xDC00 → hex4? e f g h = some low → 0xDC00 ≤ low → low < 0xE000 → Chars t held →
+      Chars ('\\' :: 'u' :: a :: b :: c :: d :: '\\' :: 'u' :: e :: f :: g :: h :: t)
+        (Char.ofNat (0x10000 + (high - 0xD800) * 0x400 + (low - 0xDC00)) :: held)
 
-def neighboursDistinct : List (String × Value) → Bool
-  | a :: b :: rest => a.1 != b.1 && neighboursDistinct (b :: rest)
-  | _ => true
-
-def table (members : List (String × Value)) : Except String Value :=
-  let sorted := members.mergeSort fun a b => decide (a.1 ≤ b.1)
-  if neighboursDistinct sorted then .ok (.table sorted.toArray)
-  else .error "a key repeats"
+def Str (cs : List Char) (s : String) : Prop :=
+  ∃ t held, cs = '"' :: t ++ ['"'] ∧ Chars t held ∧ s = String.ofList held
 
 mutual
 
-def value : Nat → List Char → Reading Value
-  | 0, input => .error ("nested deeper than the fuel", input)
-  | fuel + 1, input =>
-    match input with
-    | 'n' :: 'u' :: 'l' :: 'l' :: rest => .ok (.null, rest)
-    | 't' :: 'r' :: 'u' :: 'e' :: rest => .ok (.boolean true, rest)
-    | 'f' :: 'a' :: 'l' :: 's' :: 'e' :: rest => .ok (.boolean false, rest)
-    | '"' :: rest =>
-      match chars rest [] with
-      | .ok (cs, after) => .ok (.string (String.ofList cs), after)
-      | .error e => .error e
-    | '[' :: rest =>
-      match skipWs rest with
-      | ']' :: after => .ok (.array #[], after)
-      | first => elements fuel first #[]
-    | '{' :: rest =>
-      match skipWs rest with
-      | '}' :: after => .ok (.table #[], after)
-      | first => members fuel first #[]
-    | input =>
-      let (token, rest) := input.span isNumberChar
-      if token.isEmpty then .error ("expected a value", input)
-      else
-        match numberValue token with
-        | .ok v => .ok (v, rest)
-        | .error e => .error (e, input)
+inductive Val : List Char → Value → Prop
+  | null : Val ['n', 'u', 'l', 'l'] .null
+  | true : Val ['t', 'r', 'u', 'e'] (.boolean true)
+  | false : Val ['f', 'a', 'l', 's', 'e'] (.boolean false)
+  | number {cs : List Char} {v : Value} : Number cs v → Val cs v
+  | string {cs : List Char} {s : String} : Str cs s → Val cs (.string s)
+  | emptyArray {w : List Char} : Ws w → Val ('[' :: w ++ [']']) (.array #[])
+  | array {a cs b : List Char} {vs : List Value} : Ws a → Elements cs vs → Ws b →
+      Val ('[' :: a ++ cs ++ b ++ [']']) (.array vs.toArray)
+  | emptyTable {w : List Char} : Ws w → Val ('{' :: w ++ ['}']) (.table #[])
+  | table {a cs b : List Char} {ms sorted : List (String × Value)} : Ws a → Members cs ms → Ws b →
+      sorted.Perm ms → (sorted.map (·.1)).Pairwise (· < ·) → Val ('{' :: a ++ cs ++ b ++ ['}']) (.table sorted.toArray)
 
-def elements : Nat → List Char → Array Value → Reading Value
-  | 0, input, _ => .error ("nested deeper than the fuel", input)
-  | fuel + 1, input, acc =>
-    match value fuel input with
-    | .ok (v, rest) =>
-      match skipWs rest with
-      | ',' :: after => elements fuel (skipWs after) (acc.push v)
-      | ']' :: after => .ok (.array (acc.push v), after)
-      | other => .error ("expected , or ]", other)
-    | .error e => .error e
+inductive Elements : List Char → List Value → Prop
+  | last {cs : List Char} {v : Value} : Val cs v → Elements cs [v]
+  | cons {cs a b rest : List Char} {v : Value} {vs : List Value} : Val cs v → Ws a → Ws b → Elements rest vs →
+      Elements (cs ++ a ++ ',' :: b ++ rest) (v :: vs)
 
-def members : Nat → List Char → Array (String × Value) → Reading Value
-  | 0, input, _ => .error ("nested deeper than the fuel", input)
-  | fuel + 1, input, acc =>
-    match input with
-    | '"' :: rest =>
-      match chars rest [] with
-      | .ok (key, afterKey) =>
-        match skipWs afterKey with
-        | ':' :: afterColon =>
-          match value fuel (skipWs afterColon) with
-          | .ok (v, afterValue) =>
-            match skipWs afterValue with
-            | ',' :: after => members fuel (skipWs after) (acc.push (String.ofList key, v))
-            | '}' :: after =>
-              match table (acc.push (String.ofList key, v)).toList with
-              | .ok t => .ok (t, after)
-              | .error e => .error (e, input)
-            | other => .error ("expected , or }", other)
-          | .error e => .error e
-        | other => .error ("expected :", other)
-      | .error e => .error e
-    | other => .error ("expected a string key", other)
+inductive Members : List Char → List (String × Value) → Prop
+  | last {k a b cs : List Char} {key : String} {v : Value} : Str k key → Ws a → Ws b → Val cs v →
+      Members (k ++ a ++ ':' :: b ++ cs) [(key, v)]
+  | cons {k a b cs c d rest : List Char} {key : String} {v : Value} {ms : List (String × Value)} : Str k key →
+      Ws a → Ws b → Val cs v → Ws c → Ws d → Members rest ms →
+      Members (k ++ a ++ ':' :: b ++ cs ++ c ++ ',' :: d ++ rest) ((key, v) :: ms)
 
 end
 
-def read (s : String) : Except (String × List Char) Value :=
-  match value (2 * s.utf8ByteSize + 2) (skipWs s.toList) with
-  | .ok (v, rest) =>
-    match skipWs rest with
-    | [] => .ok v
-    | other => .error ("expected the end of the text", other)
-  | .error e => .error e
-
-def read? (s : String) : Option Value := (read s).toOption
+def Text (cs : List Char) (v : Value) : Prop := ∃ a b c, cs = a ++ b ++ c ∧ Ws a ∧ Val b v ∧ Ws c
 
 end Rfc8259
 

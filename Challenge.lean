@@ -12,27 +12,28 @@ public section
 /-!
 # Canonical, strictly typed JSON
 
-A canonical text is a JSON text (RFC 8259, as `Rfc8259.read?` reads it, a number with a point or an
-exponent as the exact decimal it spells, a `Decimal`, in normal form by construction:
-`Decimal.Normal`) that writing what it holds gives back. A value's text is `write` of its parts: in
-strings, escapes for `"`, `\`, control characters and line separators (`mustEscape`) and no others,
-an integer in decimal, a decimal laid out by `Decimal.text`, keys as they come. That text is JSON
-exactly when no table in the value repeats a key (`Value.Distinct`), and holds the value with every
-table's members sorted by key (`Value.sorted`); no text holds a control character (below U+0020, or
-U+007F to U+009F) or a line or paragraph separator (U+2028, U+2029). Reading takes bytes in a
-spelling (`Spelling.Spells`): `.canonical` takes exactly the UTF-8 encodings of canonical texts, and
-`.any` those of JSON texts, holding what RFC 8259 reads in them; either takes only values no deeper
-than a given bound, and reads a byte at a time (`Reader`), so a text can arrive in pieces. JSON
-Lines is texts each ended by a line feed, read line by line in either spelling. Typed decoding reads
-the canonical text of a value that the type writes and reads back as itself, so for a type whose
-instances are lawful (`LawfulValue`: they read back what they write, as valid values) it reads
-exactly what typed encoding writes. Each of the library's instances writes the value its codec law
-states and reads exactly what that law states: a scalar the value it writes, and a container (an
-array, a list, a pair, an option, a dictionary `Std.ExtTreeMap String α` with its keys increasing)
-the values whose parts its parts read; a finite float is written as the shortest decimal that reads
-back as it, the nearest of those, ties to an even last digit; derived instances write the shapes
-their examples state, and are lawful; and dates and times are written in one RFC 3339 form each and
-read in that form only.
+A JSON text is one that RFC 8259's grammar derives (`Rfc8259.Text`), with no key repeated in a table
+and no lone surrogate; it holds each table with its members in key order, and a number with a point
+or an exponent as the exact decimal it spells, a `Decimal`, in normal form by construction
+(`Decimal.Normal`). A canonical text is a JSON text that writing what it holds gives back. A value's
+text is `write` of its parts: in strings, escapes for `"`, `\`, control characters and line
+separators (`mustEscape`) and no others, an integer in decimal, a decimal laid out by
+`Decimal.text`, keys as they come. That text is JSON exactly when no table in the value repeats a
+key (`Value.Distinct`), and holds the value with every table's members sorted by key
+(`Value.sorted`); no text holds a control character (below U+0020, or U+007F to U+009F) or a line or
+paragraph separator (U+2028, U+2029). Reading takes bytes in a spelling (`Spelling.Spells`):
+`.canonical` takes exactly the UTF-8 encodings of canonical texts, and `.any` those of JSON texts,
+each as the value it holds; either takes only values no deeper than a given bound, and reads a byte
+at a time (`Reader`), so a text can arrive in pieces. JSON Lines is texts each ended by a line feed,
+read line by line in either spelling. Typed decoding reads the canonical text of a value that the
+type writes and reads back as itself, so for a type whose instances are lawful (`LawfulValue`: they
+read back what they write, as valid values) it reads exactly what typed encoding writes. Each of the
+library's instances writes the value its codec law states and reads exactly what that law states: a
+scalar the value it writes, and a container (an array, a list, a pair, an option, a dictionary
+`Std.ExtTreeMap String α` with its keys increasing) the values whose parts its parts read; a finite
+float is written as the shortest decimal that reads back as it, the nearest of those, ties to an
+even last digit; derived instances write the shapes their examples state, and are lawful; and dates
+and times are written in one RFC 3339 form each and read in that form only.
 -/
 
 namespace ExactJSON
@@ -187,7 +188,7 @@ theorem read_streams (sp : Spelling) (maxDepth : Nat) (b : ByteArray) :
     Value.read sp maxDepth b = (b.foldl Reader.step (Reader.start sp maxDepth)).finish := by
   sorry
 
-theorem read_render_sorted (v w : Value) : Rfc8259.read? v.render = some w ↔ v.Distinct ∧ w = v.sorted := by
+theorem read_render_sorted (v w : Value) : Rfc8259.Text v.render.toList w ↔ v.Distinct ∧ w = v.sorted := by
   sorry
 
 theorem render_no_control (v : Value) :
@@ -402,7 +403,7 @@ theorem lawful_examples : LawfulValue Example.Point ∧ LawfulValue Example.Shap
   sorry
 
 @[kills read_render_sorted] theorem read_render_sorted_rejects_null :
-    ¬ ∀ (v w : Value), Rfc8259.read? ((fun (_ : Value) => "null") v) = some w ↔ v.Distinct ∧ w = v.sorted := by
+    ¬ ∀ (v w : Value), Rfc8259.Text ((fun (_ : Value) => "null") v).toList w ↔ v.Distinct ∧ w = v.sorted := by
   sorry
 
 @[kills render_no_control] theorem render_no_control_rejects_newline :
