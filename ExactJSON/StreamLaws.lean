@@ -400,6 +400,11 @@ theorem begins_iff (sp : Spelling) (d : Nat) (p : ByteArray) :
       obtain ⟨rest, hrest⟩ := (Utf8.decode_extend_fromUTF8 hdec (c :: more)).mpr (.inr ⟨c, more, rfl, hc⟩)
       exact ⟨rest, v, ⟨_, hrest, by simpa using htext⟩, hdepth⟩
 
+theorem Spelling.Begins.of_append {sp : Spelling} {d : Nat} {p q : ByteArray} (h : sp.Begins d (p ++ q)) :
+    sp.Begins d p := by
+  obtain ⟨rest, v, hs, hd⟩ := h
+  exact ⟨q ++ rest, v, by rwa [← ByteArray.append_assoc], hd⟩
+
 theorem read_begins (sp : Spelling) (maxDepth : Nat) (p : ByteArray) :
     (∃ r, p.foldlM Reader.step (Reader.start sp maxDepth) = .ok r) ↔ sp.Begins maxDepth p := by
   rw [begins_iff]

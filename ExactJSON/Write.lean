@@ -83,6 +83,52 @@ end
 theorem render_eq_write (v : Value) : render v = write v :=
   String.toList_inj.mp (render_write v)
 
+mutual
+
+private theorem depth_le_write : ∀ v : Value, v.depth ≤ (write v).length
+  | .null | .boolean _ | .integer _ | .decimal _ | .string _ => Nat.zero_le _
+  | .array ⟨items⟩ => by
+    have := itemsDepth_le_writeItems items
+    have h : ("[" : String).length = 1 := by decide
+    simp only [Value.depth, write, String.length_append]
+    omega
+  | .table ⟨ms⟩ => by
+    have := membersDepth_le_writeMembers ms
+    have h : ("{" : String).length = 1 := by decide
+    simp only [Value.depth, write, String.length_append]
+    omega
+
+private theorem itemsDepth_le_writeItems : ∀ items : List Value, itemsDepth items ≤ (writeItems items).length
+  | [] => Nat.zero_le _
+  | [v] => by
+    have := depth_le_write v
+    simp only [itemsDepth, writeItems]
+    omega
+  | v :: w :: vs => by
+    have h1 := depth_le_write v
+    have h2 := itemsDepth_le_writeItems (w :: vs)
+    simp only [itemsDepth, writeItems, String.length_append] at *
+    omega
+
+private theorem membersDepth_le_writeMembers : ∀ ms : List (String × Value),
+    membersDepth ms ≤ (writeMembers ms).length
+  | [] => Nat.zero_le _
+  | [(k, v)] => by
+    have := depth_le_write v
+    simp only [membersDepth, writeMembers, String.length_append]
+    omega
+  | (k, v) :: m :: ms => by
+    have h1 := depth_le_write v
+    have h2 := membersDepth_le_writeMembers (m :: ms)
+    simp only [membersDepth, writeMembers, String.length_append] at *
+    omega
+
+end
+
+theorem depth_le_render_length (v : Value) : v.depth ≤ v.render.length := by
+  rw [render_eq_write]
+  exact depth_le_write v
+
 end Value
 
 end ExactJSON
