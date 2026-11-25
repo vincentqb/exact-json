@@ -39,9 +39,9 @@ private theorem DateTime.isValid_true (d : DateTime) : d.isValid = true := by
   | localDate d => exact d.isValid_true
   | localTime t => exact t.isValid_true
 
-theorem localDate_text (d : LocalDate) : d.toString = d.text := rfl
+private theorem localDate_text (d : LocalDate) : d.toString = d.text := rfl
 
-theorem localTime_text (t : LocalTime) : t.toString = t.text := by
+private theorem localTime_text (t : LocalTime) : t.toString = t.text := by
   have h := t.isValid_true
   have hns : t.nanosecond < 1000000000 := by
     simp only [LocalTime.isValid, Bool.and_eq_true, decide_eq_true_eq] at h
@@ -54,7 +54,7 @@ theorem localTime_text (t : LocalTime) : t.toString = t.text := by
     rw [String.append_assoc]
     rfl
 
-theorem localDateTime_text (dt : LocalDateTime) : dt.toString = dt.text := by
+private theorem localDateTime_text (dt : LocalDateTime) : dt.toString = dt.text := by
   unfold LocalDateTime.toString LocalDateTime.text
   rw [← localDate_text dt.date, ← localTime_text dt.time]
   rfl
@@ -66,12 +66,12 @@ private theorem offsetText_eq (m : Int) : offsetText m = Calendar.offset m := by
   · simp only [h0, beq_iff_eq, ite_false]
     rfl
 
-theorem offsetDateTime_text (dt : OffsetDateTime) : dt.toString = dt.text := by
+private theorem offsetDateTime_text (dt : OffsetDateTime) : dt.toString = dt.text := by
   unfold OffsetDateTime.toString OffsetDateTime.text
   rw [← localDate_text dt.date, ← localTime_text dt.time, ← offsetText_eq]
   rfl
 
-theorem dateTime_text (d : DateTime) : d.toString = d.text := by
+private theorem dateTime_text (d : DateTime) : d.toString = d.text := by
   cases d with
   | offsetDateTime dt => exact offsetDateTime_text dt
   | localDateTime dt => exact localDateTime_text dt

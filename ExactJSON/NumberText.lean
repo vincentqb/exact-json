@@ -185,7 +185,7 @@ theorem neighboursDistinct_of_keysIncrease (l : List (String × Value)) (h : key
     Rfc8259.neighboursDistinct l = true :=
   neighboursDistinct_of_pairwise (List.pairwise_map.mp (pairwise_of_keysIncrease h))
 
-theorem span_loop (p : Char → Bool) : ∀ (l acc token rest : List Char),
+private theorem span_loop (p : Char → Bool) : ∀ (l acc token rest : List Char),
     List.span.loop p l acc = (token, rest) → acc.reverse ++ l = token ++ rest
   | [], acc, token, rest, h => by
     simp only [List.span.loop, Prod.mk.injEq] at h

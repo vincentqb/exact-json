@@ -8,7 +8,7 @@ namespace ExactJSON
 
 namespace FloatText
 
-theorem candidate_seventeen (M : Nat) (e : Int) (hM : M ≠ 0) (hM53 : M < 2 ^ 53) (big : Int)
+private theorem candidate_seventeen (M : Nat) (e : Int) (hM : M ≠ 0) (hM53 : M < 2 ^ 53) (big : Int)
     (hE : tenPowLe big M e = true) (lc incl : Bool)
     (hlc : (decide (M = 2 ^ 52) && decide (e > -1074)) = lc) :
     (candidate M e lc incl (big - (17 : Nat) + 1)).isSome = true := by
@@ -38,7 +38,7 @@ theorem candidate_seventeen (M : Nat) (e : Int) (hM : M ≠ 0) (hM53 : M < 2 ^ 5
     simp only [d2]
     omega
 
-theorem candidate_step {M : Nat} {e : Int} {lc incl : Bool} (hM : 0 < M) (k : Int)
+private theorem candidate_step {M : Nat} {e : Int} {lc incl : Bool} (hM : 0 < M) (k : Int)
     (h : (candidate M e lc incl k).isSome = true) : (candidate M e lc incl (k - 1)).isSome = true := by
   obtain ⟨c', hc'⟩ := Option.isSome_iff_exists.mp h
   have hb := (candidate_best hM hc').1

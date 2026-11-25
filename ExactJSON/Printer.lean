@@ -24,21 +24,21 @@ decreasing_by
   have hlog : 212 ≤ n.log2 := (Nat.le_log2 (by omega)).mpr (by omega)
   exact Nat.div_lt_self (by omega) (Nat.one_lt_pow (by omega) (by decide))
 
-theorem digitsExactly_mod : ∀ (b r : Nat), digitsExactly b (r % 10 ^ b) = digitsExactly b r
+private theorem digitsExactly_mod : ∀ (b r : Nat), digitsExactly b (r % 10 ^ b) = digitsExactly b r
   | 0, _ => rfl
   | b + 1, r => by
     simp only [digitsExactly]
     rw [Nat.pow_succ, Nat.mul_comm, Nat.mod_mul_right_div_self, digitsExactly_mod b (r / 10),
       Nat.mod_mod_of_dvd _ (Nat.dvd_mul_right 10 _)]
 
-theorem digitsExactly_add : ∀ (a b r : Nat), digitsExactly (a + b) r = digitsExactly a (r / 10 ^ b) ++ digitsExactly b r
+private theorem digitsExactly_add : ∀ (a b r : Nat), digitsExactly (a + b) r = digitsExactly a (r / 10 ^ b) ++ digitsExactly b r
   | a, 0, r => by simp [digitsExactly]
   | a, b + 1, r => by
     rw [← Nat.add_assoc]
     simp only [digitsExactly]
     rw [digitsExactly_add a b (r / 10), Nat.div_div_eq_div_mul, ← Nat.pow_succ', List.append_assoc]
 
-theorem exactDigitsFast_eq : ∀ (k r : Nat), exactDigitsFast k r = digitsExactly k r := by
+private theorem exactDigitsFast_eq : ∀ (k r : Nat), exactDigitsFast k r = digitsExactly k r := by
   intro k
   induction k using Nat.strongRecOn with
   | _ k ih =>
@@ -50,7 +50,7 @@ theorem exactDigitsFast_eq : ∀ (k r : Nat), exactDigitsFast k r = digitsExactl
       conv => rhs; rw [show k = (k - k / 2) + k / 2 by omega]
       rw [digitsExactly_add]
 
-theorem toDigits_split : ∀ (k q r : Nat), 0 < q → r < 10 ^ k →
+private theorem toDigits_split : ∀ (k q r : Nat), 0 < q → r < 10 ^ k →
     Nat.toDigits 10 (q * 10 ^ k + r) = Nat.toDigits 10 q ++ digitsExactly k r
   | 0, q, r, _, hr => by
     have : r = 0 := by simpa using hr
@@ -72,7 +72,7 @@ theorem toDigits_split : ∀ (k q r : Nat), 0 < q → r < 10 ^ k →
     rw [hdiv, hmod, toDigits_split k q (r / 10) hq (by rw [Nat.pow_succ] at hr; omega)]
     simp only [digitsExactly, List.append_assoc]
 
-theorem toDigitsFast_eq : ∀ (n : Nat), toDigitsFast n = Nat.toDigits 10 n := by
+private theorem toDigitsFast_eq : ∀ (n : Nat), toDigitsFast n = Nat.toDigits 10 n := by
   intro n
   induction n using Nat.strongRecOn with
   | _ n ih =>
@@ -118,7 +118,7 @@ def decimalTextFast (d : Decimal) : String :=
         ds.take 1 ++ ['.'] ++ (if n = 1 then ['0'] else ds.drop 1) ++ ['e'] ++ (intText sci).toList
     String.ofList (sign ++ body)
 
-theorem decimalTextFast_eq (d : Decimal) : decimalTextFast d = d.text := by
+private theorem decimalTextFast_eq (d : Decimal) : decimalTextFast d = d.text := by
   unfold decimalTextFast Decimal.text
   simp only [toDigitsFast_eq, intText_eq]
 

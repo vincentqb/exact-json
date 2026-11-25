@@ -26,7 +26,7 @@ theorem powSplit_add (a : Nat) (k₁ k₂ : Int) :
     | (rw [← Nat.pow_add, ← Nat.pow_add]; congr 1; omega)
     | (rw [Nat.mul_comm, ← Nat.pow_add]; congr 1; omega)
 
-theorem powSplit_mono (a : Nat) (ha : 0 < a) {k k' : Int} (hk : k ≤ k') :
+private theorem powSplit_mono (a : Nat) (ha : 0 < a) {k k' : Int} (hk : k ≤ k') :
     (powSplit a k).1 * (powSplit a k').2 ≤ (powSplit a k').1 * (powSplit a k).2 := by
   have h := powSplit_add a k (k' - k)
   rw [show k + (k' - k) = k' by omega] at h
@@ -44,7 +44,7 @@ theorem powSplit_mono (a : Nat) (ha : 0 < a) {k k' : Int} (hk : k ≤ k') :
         exact Nat.mul_le_mul_left _ (Nat.le_mul_of_pos_left _ hj)
     _ = (powSplit a k').1 * (powSplit a k).2 := by rw [← h]
 
-theorem tenPowLe_mono {k k' : Int} {m : Nat} {e : Int} (hk : k ≤ k') (h : tenPowLe k' m e = true) :
+private theorem tenPowLe_mono {k k' : Int} {m : Nat} {e : Int} (hk : k ≤ k') (h : tenPowLe k' m e = true) :
     tenPowLe k m e = true := by
   unfold tenPowLe at h ⊢
   simp only [decide_eq_true_eq] at h ⊢
@@ -58,7 +58,7 @@ theorem tenPowLe_mono {k k' : Int} {m : Nat} {e : Int} (hk : k ≤ k') (h : tenP
     _ ≤ m * (powSplit 2 e).1 * (powSplit 10 k').2 * (powSplit 10 k).2 := Nat.mul_le_mul_right _ h
     _ = m * (powSplit 2 e).1 * (powSplit 10 k).2 * (powSplit 10 k').2 := by ac_rfl
 
-theorem lowerExponent_spec (m : Nat) (e : Int) : ∀ (n : Nat) (k : Int), tenPowLe (k - n) m e = true →
+private theorem lowerExponent_spec (m : Nat) (e : Int) : ∀ (n : Nat) (k : Int), tenPowLe (k - n) m e = true →
     tenPowLe (lowerExponent m e n k) m e = true ∧ k - n ≤ lowerExponent m e n k ∧
       lowerExponent m e n k ≤ k ∧ (lowerExponent m e n k < k → tenPowLe (lowerExponent m e n k + 1) m e = false)
   | 0, k, h => by simp only [lowerExponent]; exact ⟨by simpa using h, by omega, by omega, by omega⟩
@@ -76,7 +76,7 @@ theorem lowerExponent_spec (m : Nat) (e : Int) : ∀ (n : Nat) (k : Int), tenPow
       · rw [show lowerExponent m e n (k - 1) + 1 = k by omega]
         simpa using hk
 
-theorem raiseExponent_spec (m : Nat) (e : Int) : ∀ (n : Nat) (k : Int), tenPowLe k m e = true →
+private theorem raiseExponent_spec (m : Nat) (e : Int) : ∀ (n : Nat) (k : Int), tenPowLe k m e = true →
     tenPowLe (k + n + 1) m e = false →
     tenPowLe (raiseExponent m e n k) m e = true ∧ tenPowLe (raiseExponent m e n k + 1) m e = false
   | 0, k, h1, h2 => by simp only [raiseExponent]; exact ⟨h1, by simpa using h2⟩
@@ -101,9 +101,9 @@ def allBrackets : Nat → Bool
   | i + 1 => estimateBrackets ((i : Int) - 1074) && allBrackets i
 
 set_option maxRecDepth 100000 in
-theorem allBrackets_true : allBrackets 2098 = true := by decide +kernel
+private theorem allBrackets_true : allBrackets 2098 = true := by decide +kernel
 
-theorem estimateBrackets_of (n : Int) (h1 : -1074 ≤ n) (h2 : n ≤ 1023) : estimateBrackets n = true := by
+private theorem estimateBrackets_of (n : Int) (h1 : -1074 ≤ n) (h2 : n ≤ 1023) : estimateBrackets n = true := by
   have key : ∀ i : Nat, i < 2098 → estimateBrackets ((i : Int) - 1074) = true := by
     intro i hi
     have : ∀ j : Nat, allBrackets j = true → i < j → estimateBrackets ((i : Int) - 1074) = true := by
@@ -124,13 +124,13 @@ theorem estimateBrackets_of (n : Int) (h1 : -1074 ≤ n) (h2 : n ≤ 1023) : est
 theorem powSplit_nat (a : Nat) (L : Nat) : powSplit a (L : Int) = (a ^ L, 1) := by
   simp [powSplit]
 
-theorem powSplit_two_add (L : Nat) (e : Int) :
+private theorem powSplit_two_add (L : Nat) (e : Int) :
     (powSplit 2 (L + e)).1 * (powSplit 2 e).2 = 2 ^ L * (powSplit 2 e).1 * (powSplit 2 (L + e)).2 := by
   have h := powSplit_add 2 L e
   rw [powSplit_nat] at h
   simpa using h
 
-theorem tenPowLe_of_le (k : Int) (m L : Nat) (e : Int) (hL : 2 ^ L ≤ m)
+private theorem tenPowLe_of_le (k : Int) (m L : Nat) (e : Int) (hL : 2 ^ L ≤ m)
     (h : (powSplit 10 k).1 * (powSplit 2 (L + e)).2 ≤ (powSplit 2 (L + e)).1 * (powSplit 10 k).2) :
     tenPowLe k m e = true := by
   unfold tenPowLe
@@ -147,7 +147,7 @@ theorem tenPowLe_of_le (k : Int) (m L : Nat) (e : Int) (hL : 2 ^ L ≤ m)
       apply Nat.mul_le_mul_right; apply Nat.mul_le_mul_right; exact Nat.mul_le_mul_right _ hL
     _ = m * (powSplit 2 e).1 * (powSplit 10 k).2 * (powSplit 2 (L + e)).2 := by ac_rfl
 
-theorem tenPowLe_false_of_lt (k : Int) (m L : Nat) (e : Int) (hL : m < 2 ^ L)
+private theorem tenPowLe_false_of_lt (k : Int) (m L : Nat) (e : Int) (hL : m < 2 ^ L)
     (h : (powSplit 2 (L + e)).1 * (powSplit 10 k).2 ≤ (powSplit 10 k).1 * (powSplit 2 (L + e)).2) :
     tenPowLe k m e = false := by
   unfold tenPowLe
@@ -337,7 +337,7 @@ theorem decompose_spec (x : Float) (hx : finiteFloat x = true) (neg : Bool) (M :
     have : x.toBits.toNat / 2 ^ 52 % 2 ^ 11 ≤ 2046 := by omega
     omega
 
-theorem fits_le {low high a b : Nat} {incl : Bool} {d : Nat} (h : fits low high a b incl d = true) :
+private theorem fits_le {low high a b : Nat} {incl : Bool} {d : Nat} (h : fits low high a b incl d = true) :
     low * a ≤ d * b ∧ d * b ≤ high * a := by
   unfold fits at h
   simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq] at h
@@ -346,7 +346,7 @@ theorem fits_le {low high a b : Nat} {incl : Bool} {d : Nat} (h : fits low high 
 theorem scale_eq (e q : Int) : scale e q =
     ((powSplit 2 (e - 2)).1 * (powSplit 10 q).2, (powSplit 2 (e - 2)).2 * (powSplit 10 q).1) := rfl
 
-theorem tenPowLe_of_scale (j m y : Nat) (e q : Int) (hm : 10 ^ j ≤ m)
+private theorem tenPowLe_of_scale (j m y : Nat) (e q : Int) (hm : 10 ^ j ≤ m)
     (h : m * (scale e q).2 ≤ y * (scale e q).1) : tenPowLe (j + q) y (e - 2) = true := by
   have hadd := powSplit_add 10 j q
   rw [powSplit_nat] at hadd
@@ -371,7 +371,7 @@ theorem tenPowLe_of_scale (j m y : Nat) (e q : Int) (hm : 10 ^ j ≤ m)
     _ ≤ y * (p1 * t2) * T2 := Nat.mul_le_mul_right _ h
     _ = y * p1 * T2 * t2 := by ac_rfl
 
-theorem tenPowLe_false_of_scale (j m y : Nat) (e q : Int) (hm : m < 10 ^ j)
+private theorem tenPowLe_false_of_scale (j m y : Nat) (e q : Int) (hm : m < 10 ^ j)
     (h : y * (scale e q).1 ≤ m * (scale e q).2) : tenPowLe (j + q) y (e - 2) = false := by
   have hadd := powSplit_add 10 j q
   rw [powSplit_nat] at hadd
@@ -398,10 +398,10 @@ theorem tenPowLe_false_of_scale (j m y : Nat) (e q : Int) (hm : m < 10 ^ j)
     _ = p2 * (T1 * t2) := by rw [hadd]
     _ = T1 * p2 * t2 := by ac_rfl
 
-theorem two_pow_le_ten_pow : 2 ^ 1024 ≤ 10 ^ 309 := by decide +kernel
-theorem two_pow_le_ten_pow' : 2 ^ 1075 ≤ 10 ^ 325 := by decide +kernel
+private theorem two_pow_le_ten_pow : 2 ^ 1024 ≤ 10 ^ 309 := by decide +kernel
+private theorem two_pow_le_ten_pow' : 2 ^ 1075 ≤ 10 ^ 325 := by decide +kernel
 
-theorem powSplit_neg (a L : Nat) (hL : 0 < L) : powSplit a (-(L : Int)) = (1, a ^ L) := by
+private theorem powSplit_neg (a L : Nat) (hL : 0 < L) : powSplit a (-(L : Int)) = (1, a ^ L) := by
   unfold powSplit
   simp only [show ¬ (0 ≤ -(L : Int)) by omega, ite_false, Int.neg_neg, Int.toNat_natCast]
 

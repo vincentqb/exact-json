@@ -445,7 +445,7 @@ private theorem foldl_push_isSome : ∀ (p p₀ : List UInt8) (cs₀ : List Char
       obtain ⟨hp₁, hg₁⟩ := push_some hp₀ hg₀ hb
       exact foldl_push_isSome p (p₀ ++ [b]) _ _ hp₁ hg₁ ⟨rest, ds, by simpa using h⟩
 
-theorem decode_isSome_iff (p : List UInt8) : (decode p).isSome ↔ ∃ rest cs, p ++ rest = encode cs := by
+private theorem decode_isSome_iff (p : List UInt8) : (decode p).isSome ↔ ∃ rest cs, p ++ rest = encode cs := by
   constructor
   · intro h
     obtain ⟨⟨cs, st⟩, hd⟩ := Option.isSome_iff_exists.mp h
@@ -461,7 +461,7 @@ theorem decode_isSome_iff (p : List UInt8) : (decode p).isSome ↔ ∃ rest cs, 
   · intro h
     exact foldl_push_isSome p [] [] .idle rfl trivial (by simpa using h)
 
-theorem decode_extend {p : List UInt8} {cs : List Char} {st : State} (h : decode p = some (cs, st))
+private theorem decode_extend {p : List UInt8} {cs : List Char} {st : State} (h : decode p = some (cs, st))
     (more : List Char) :
     (∃ rest, p ++ rest = encode (cs ++ more)) ↔ (more = [] ∧ st = .idle) ∨ ∃ c more', more = c :: more' ∧ st.Allows c := by
   obtain ⟨hp, hg⟩ := decode_some h
@@ -515,7 +515,7 @@ theorem decode_eq {p : List UInt8} {cs : List Char} {st : State} (h : decode p =
     p = encode cs ++ st.bytes :=
   (decode_some h).1
 
-theorem encode_eq_toUTF8 (cs : List Char) : encode cs = (String.ofList cs).toUTF8.data.toList := by
+private theorem encode_eq_toUTF8 (cs : List Char) : encode cs = (String.ofList cs).toUTF8.data.toList := by
   simp [encode, List.utf8Encode]
 
 private theorem fromUTF8?_eq_some {b : ByteArray} {s : String} : String.fromUTF8? b = some s ↔ b = s.toByteArray := by

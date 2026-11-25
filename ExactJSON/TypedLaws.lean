@@ -12,7 +12,7 @@ universe u
 
 theorem encode_eq {α : Type u} [ToValue α] (a : α) : encode a = (toValue a).render := rfl
 
-theorem typed_ok {α : Type u} [ToValue α] [FromValue α] (v : Value) (a : α) :
+private theorem typed_ok {α : Type u} [ToValue α] [FromValue α] (v : Value) (a : α) :
     typed v = .ok a ↔ v = toValue a ∧ fromValue? (toValue a) = .ok a := by
   unfold typed
   constructor
@@ -46,7 +46,7 @@ theorem decode_eq {α : Type u} [ToValue α] [FromValue α] (maxDepth : Nat) (b 
     rw [hv]
     exact (typed_ok _ a).mpr ⟨rfl, ha⟩
 
-theorem mapM_typed_sound {α : Type u} [ToValue α] [FromValue α] :
+private theorem mapM_typed_sound {α : Type u} [ToValue α] [FromValue α] :
     ∀ (vs : List Value) (as : List α), vs.mapM typed = .ok as →
       vs = as.map toValue ∧ ∀ a ∈ as, fromValue? (toValue a) = .ok a
   | [], as, h => by
@@ -75,7 +75,7 @@ theorem mapM_typed_sound {α : Type u} [ToValue α] [FromValue α] :
         · exact ha
         · exact hall x hx
 
-theorem mapM_typed_complete {α : Type u} [ToValue α] [FromValue α] :
+private theorem mapM_typed_complete {α : Type u} [ToValue α] [FromValue α] :
     ∀ (as : List α), (∀ a ∈ as, fromValue? (toValue a) = .ok a) → (as.map toValue).mapM typed = .ok as
   | [], _ => rfl
   | a :: as, h => by
@@ -119,7 +119,7 @@ theorem decode_encode {α : Type u} [ToValue α] [FromValue α] [LawfulValue α]
   exact ⟨⟨⟨LawfulValue.toValue_valid a, by rw [encode_eq, Value.render_eq_write]⟩, h⟩,
     LawfulValue.fromValue_toValue a⟩
 
-theorem ten_mem_utf8EncodeChar {c : Char} (h : (10 : UInt8) ∈ String.utf8EncodeChar c) : c = '\n' := by
+private theorem ten_mem_utf8EncodeChar {c : Char} (h : (10 : UInt8) ∈ String.utf8EncodeChar c) : c = '\n' := by
   have key : ∀ n : Nat, (10 : UInt8) = UInt8.ofNat n → n % 256 = 10 := by
     intro n hn
     have := congrArg UInt8.toNat hn
@@ -148,14 +148,14 @@ theorem ten_mem_utf8EncodeChar {c : Char} (h : (10 : UInt8) ∈ String.utf8Encod
         simp only [List.mem_cons, List.not_mem_nil, or_false] at h
         rcases h with h | h | h | h <;> (have := key _ h; omega)
 
-theorem bytes_no_lf {s : String} (h : '\n' ∉ s.toList) : (10 : UInt8) ∉ s.toByteArray.data.toList := by
+private theorem bytes_no_lf {s : String} (h : '\n' ∉ s.toList) : (10 : UInt8) ∉ s.toByteArray.data.toList := by
   intro h10
   rw [← String.ofList_toList (s := s), String.toByteArray_ofList] at h10
   simp only [List.utf8Encode, List.data_toByteArray, List.toList_toArray] at h10
   obtain ⟨c, hc, h10⟩ := List.mem_flatMap.mp h10
   exact h (ten_mem_utf8EncodeChar h10 ▸ hc)
 
-theorem utf8_lines (l : List String) :
+private theorem utf8_lines (l : List String) :
     (String.join (l.map (· ++ "\n"))).toByteArray.data.toList =
       (l.map fun s => s.toByteArray.data.toList ++ [10]).flatten := by
   induction l with
@@ -165,7 +165,7 @@ theorem utf8_lines (l : List String) :
       List.flatten_cons, List.append_assoc]
     rfl
 
-theorem mapM_read_map {α : Type} (f : α → ByteArray) (g : α → Value) (read : ByteArray → Except ReadError Value) :
+private theorem mapM_read_map {α : Type} (f : α → ByteArray) (g : α → Value) (read : ByteArray → Except ReadError Value) :
     ∀ (l : List α), (∀ x ∈ l, read (f x) = .ok (g x)) → (l.map f).mapM read = .ok (l.map g)
   | [], _ => rfl
   | x :: l, h => by
@@ -173,7 +173,7 @@ theorem mapM_read_map {α : Type} (f : α → ByteArray) (g : α → Value) (rea
     rw [h x List.mem_cons_self, mapM_read_map f g read l (fun y hy => h y (List.mem_cons_of_mem _ hy))]
     rfl
 
-theorem readLines_renderLines (maxDepth : Nat) (vs : Array Value) (hv : ∀ v ∈ vs, v.Valid)
+private theorem readLines_renderLines (maxDepth : Nat) (vs : Array Value) (hv : ∀ v ∈ vs, v.Valid)
     (hd : ∀ v ∈ vs, v.depth ≤ maxDepth) : Value.readLines .canonical maxDepth (Value.renderLines vs).toUTF8 = .ok vs := by
   rw [readLines_framing]
   refine ⟨vs.toList.map fun v => v.render.toUTF8, ?_, ?_, ?_⟩

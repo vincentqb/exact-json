@@ -8,7 +8,7 @@ namespace ExactJSON.FloatText
 
 open Float.Model Float.Model.UnpackedFloat
 
-theorem fits_transport {low high : Nat} {incl : Bool} {P Q K D : Nat} (hQ : 0 < Q) (hD : 0 < D)
+private theorem fits_transport {low high : Nat} {incl : Bool} {P Q K D : Nat} (hQ : 0 < Q) (hD : 0 < D)
     (h : P * D = K * Q) : fits low high Q 1 incl P = fits low high D 1 incl K := by
   have tl := transport hQ hD h low
   have th := transport hQ hD h high
@@ -16,7 +16,7 @@ theorem fits_transport {low high : Nat} {incl : Bool} {P Q K D : Nat} (hQ : 0 < 
     rw [eq_comm, th.2.2.1, eq_comm]
   rw [Bool.eq_iff_iff, fits_iff, fits_iff, tl.1, tl.2.2.1, th.2.1, e1]
 
-theorem rounded_bounds {N D' r : Nat} (hD' : 0 < D')
+private theorem rounded_bounds {N D' r : Nat} (hD' : 0 < D')
     (hreq : r = if 2 * (N % D') < D' then N / D' else if 2 * (N % D') = D' then N / D' + N / D' % 2 else N / D' + 1) :
     (2 * (r * D') < 2 * N + D' ∨ (2 * (r * D') = 2 * N + D' ∧ r % 2 = 0)) ∧
       (2 * N < 2 * (r * D') + D' ∨ (2 * N = 2 * (r * D') + D' ∧ r % 2 = 0)) ∧
@@ -49,7 +49,7 @@ theorem rounded_bounds {N D' r : Nat} (hD' : 0 < D')
       rw [this]
       exact ⟨Or.inl (by omega), Or.inl (by omega), by omega, by omega⟩
 
-theorem fits_rounded {N D' r : Nat} (hD' : 0 < D') (hr0 : 1 ≤ r) (lc : Bool) (hlc : lc = true → r * D' ≤ N)
+private theorem fits_rounded {N D' r : Nat} (hD' : 0 < D') (hr0 : 1 ≤ r) (lc : Bool) (hlc : lc = true → r * D' ≤ N)
     (hA : 2 * (r * D') < 2 * N + D' ∨ (2 * (r * D') = 2 * N + D' ∧ r % 2 = 0))
     (hB : 2 * N < 2 * (r * D') + D' ∨ (2 * N = 2 * (r * D') + D' ∧ r % 2 = 0)) :
     fits (roundingInterval r lc).1 (roundingInterval r lc).2.2 D' 1 (r % 2 == 0) (4 * N) = true := by
@@ -75,7 +75,7 @@ theorem fits_rounded {N D' r : Nat} (hD' : 0 < D') (hr0 : 1 ≤ r) (lc : Bool) (
     · left; omega
     · right; exact ⟨by simp [hev], by omega⟩
 
-theorem fits_rounded_up {N D' : Nat} (hA : 2 * (2 ^ 53 * D') ≤ 2 * N + D') (hN : N < 2 ^ 53 * D') :
+private theorem fits_rounded_up {N D' : Nat} (hA : 2 * (2 ^ 53 * D') ≤ 2 * N + D') (hN : N < 2 ^ 53 * D') :
     fits (roundingInterval (2 ^ 52) true).1 (roundingInterval (2 ^ 52) true).2.2 D' 1 (2 ^ 52 % 2 == 0) (2 * N) =
       true := by
   rw [fits_iff]
@@ -94,7 +94,7 @@ theorem fits_rounded_up {N D' : Nat} (hA : 2 * (2 ^ 53 * D') ≤ 2 * N + D') (hN
     · exact Or.inl (by omega)
   · exact Or.inl (by omega)
 
-theorem roundWithAccuracy_sound (sg : Sign) {mant : Nat} {ex : Int} {acc : Accuracy} {N D : Nat} (hD : 0 < D)
+private theorem roundWithAccuracy_sound (sg : Sign) {mant : Nat} {ex : Int} {acc : Accuracy} {N D : Nat} (hD : 0 < D)
     (hrep : Represents (ExtendedMantissa.ofMantissaAndAccuracy mant acc) N D) (hmant : mant = N / D)
     (hprec : 52 ≤ mant.log2 ∨ ex ≤ -1074) :
     roundWithAccuracy Format.binary64 sg mant ex acc = .zero sg ∨
@@ -228,7 +228,7 @@ theorem roundWithAccuracy_sound (sg : Sign) {mant : Nat} {ex : Int} {acc : Accur
       · exact Nat.le_of_eq hA
     exact fits_rounded_up hA' ((Nat.div_lt_iff_lt_mul hD').mp hdiv53)
 
-theorem model_round (m : Nat) (q : Int) (hm : m ≠ 0) (hq1 : q ≤ 2048) (hq2 : -((2048 : Int) + m.log2) ≤ q) :
+private theorem model_round (m : Nat) (q : Int) (hm : m ≠ 0) (hq1 : q ≤ 2048) (hq2 : -((2048 : Int) + m.log2) ≤ q) :
     ∃ (mant : Nat) (ex : Int) (acc : Accuracy) (N D : Nat), 0 < D ∧
       Represents (ExtendedMantissa.ofMantissaAndAccuracy mant acc) N D ∧ mant = N / D ∧
       (52 ≤ mant.log2 ∨ ex ≤ -1074) ∧
@@ -269,7 +269,7 @@ theorem model_round (m : Nat) (q : Int) (hm : m ≠ 0) (hq1 : q ≤ 2048) (hq2 :
     simp only [Nat.mul_one]
     ac_rfl
 
-theorem ofScientific_round (m : Nat) (q : Int) (hm : m ≠ 0) (hq1 : q ≤ 2048)
+private theorem ofScientific_round (m : Nat) (q : Int) (hm : m ≠ 0) (hq1 : q ≤ 2048)
     (hq2 : -((2048 : Int) + m.log2) ≤ q) :
     ∃ (mant : Nat) (ex : Int) (acc : Accuracy) (N D : Nat), 0 < D ∧
       Represents (ExtendedMantissa.ofMantissaAndAccuracy mant acc) N D ∧ mant = N / D ∧
@@ -337,7 +337,7 @@ theorem ofScientific_round (m : Nat) (q : Int) (hm : m ≠ 0) (hq1 : q ≤ 2048)
     obtain ⟨mant, ex, acc, N, D, hD, hrep, hmant, hprec, hv, heq⟩ := model_round m q hm hq1 hq2
     exact ⟨mant, ex, acc, N, D, hD, hrep, hmant, hprec, hv, by rw [heq]⟩
 
-theorem bits_split {b B F : Nat} (h : b = B * 2 ^ 52 + F) (hF : F < 2 ^ 52) (hB : B ≤ 2046) :
+private theorem bits_split {b B F : Nat} (h : b = B * 2 ^ 52 + F) (hF : F < 2 ^ 52) (hB : B ≤ 2046) :
     b / 2 ^ 52 % 2 ^ 11 = B ∧ b % 2 ^ 52 = F ∧ b < 2 ^ 63 := by
   subst h
   have e : B * 2 ^ 52 + F = F + 2 ^ 52 * B := by rw [Nat.add_comm, Nat.mul_comm]
@@ -347,7 +347,7 @@ theorem bits_split {b B F : Nat} (h : b = B * 2 ^ 52 + F) (hF : F < 2 ^ 52) (hB 
   · rw [e, Nat.add_mul_mod_self_left]
     exact Nat.mod_eq_of_lt hF
 
-theorem decompose_of_pack {y : Float} {M' : Nat} {e' : Int} (hM' : 0 < M') (hM53 : M' < 2 ^ 53)
+private theorem decompose_of_pack {y : Float} {M' : Nat} {e' : Int} (hM' : 0 < M') (hM53 : M' < 2 ^ 53)
     (he1 : -1074 ≤ e') (he2 : e' ≤ 971) (hsub : M' < 2 ^ 52 → e' = -1074)
     (hy : y.toBits = UInt64.ofBitVec (UnpackedFloat.pack Format.binary64 (.finite .positive M' e' hM'))) :
     decompose y = (false, M', e') ∧ finiteFloat y = true := by
@@ -375,7 +375,7 @@ theorem decompose_of_pack {y : Float} {M' : Nat} {e' : Int} (hM' : 0 < M') (hM53
     simp only [bne_iff_ne, ne_eq]
     omega
 
-theorem pack_overflow {M' : Nat} {e' : Int} (hM' : 0 < M') (he : 972 ≤ e') :
+private theorem pack_overflow {M' : Nat} {e' : Int} (hM' : 0 < M') (he : 972 ≤ e') :
     UnpackedFloat.pack Format.binary64 (.finite .positive M' e' hM') = packedInfinity Format.binary64 .positive := by
   unfold UnpackedFloat.pack
   dsimp only
@@ -385,26 +385,26 @@ theorem pack_overflow {M' : Nat} {e' : Int} (hM' : 0 < M') (he : 972 ≤ e') :
     simp only [Format.exponentBias] at hc
     omega
 
-theorem zero_bits : UInt64.ofBitVec (UnpackedFloat.pack Format.binary64 (.zero .positive)) = (0.0 : Float).toBits := by
+private theorem zero_bits : UInt64.ofBitVec (UnpackedFloat.pack Format.binary64 (.zero .positive)) = (0.0 : Float).toBits := by
   decide +kernel
 
-theorem inf_bits : UInt64.ofBitVec (packedInfinity Format.binary64 .positive) =
+private theorem inf_bits : UInt64.ofBitVec (packedInfinity Format.binary64 .positive) =
     (Float.ofBits 0x7FF0000000000000).toBits := by
   decide +kernel
 
-theorem inf_not_finite : finiteFloat (Float.ofBits 0x7FF0000000000000) = false := by
+private theorem inf_not_finite : finiteFloat (Float.ofBits 0x7FF0000000000000) = false := by
   decide +kernel
 
-theorem neg_inf_not_finite : finiteFloat (-(Float.ofBits 0x7FF0000000000000)) = false := by
+private theorem neg_inf_not_finite : finiteFloat (-(Float.ofBits 0x7FF0000000000000)) = false := by
   decide +kernel
 
-theorem decompose_zero : decompose (0.0 : Float) = (false, 0, -1074) := by
+private theorem decompose_zero : decompose (0.0 : Float) = (false, 0, -1074) := by
   decide +kernel
 
-theorem decompose_neg_zero : decompose (-0.0 : Float) = (true, 0, -1074) := by
+private theorem decompose_neg_zero : decompose (-0.0 : Float) = (true, 0, -1074) := by
   decide +kernel
 
-theorem floatOf?_cases {neg : Bool} {m : Nat} {q : Int} {x : Float} (h : floatOf? neg m q = some x) :
+private theorem floatOf?_cases {neg : Bool} {m : Nat} {q : Int} {x : Float} (h : floatOf? neg m q = some x) :
     x = (if neg then -0.0 else 0.0) ∨
       (m ≠ 0 ∧ -324 ≤ ((Nat.toDigits 10 m).length : Int) + q ∧ ((Nat.toDigits 10 m).length : Int) + q ≤ 309 ∧
         finiteFloat x = true ∧

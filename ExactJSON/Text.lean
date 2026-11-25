@@ -14,19 +14,19 @@ theorem escapeList_cons (c : Char) (cs : List Char) :
     escapeList (c :: cs) = (pushChar "" c).toList ++ escapeList cs := by
   simp [escapeList]
 
-theorem pushChar_toList (out : String) (c : Char) :
+private theorem pushChar_toList (out : String) (c : Char) :
     (pushChar out c).toList = out.toList ++ (pushChar "" c).toList := by
   simp only [pushChar]
   repeat' split
   all_goals simp_all [String.toList_append, String.toList_push]
 
-theorem foldl_pushChar_toList : ∀ (cs : List Char) (out : String),
+private theorem foldl_pushChar_toList : ∀ (cs : List Char) (out : String),
     (cs.foldl pushChar out).toList = out.toList ++ escapeList cs
   | [], _ => by simp [escapeList]
   | c :: cs, out => by
     rw [List.foldl_cons, foldl_pushChar_toList cs, pushChar_toList, escapeList_cons, List.append_assoc]
 
-theorem pushString_toList (out s : String) :
+private theorem pushString_toList (out s : String) :
     (pushString out s).toList = out.toList ++ '"' :: (escapeList s.toList ++ ['"']) := by
   simp [pushString, String.foldl_eq_foldl_toList, String.toList_push, foldl_pushChar_toList]
 
@@ -50,7 +50,7 @@ theorem renderTo_toList (out : String) : (v : Value) →
     rw [renderMembers_toList (out.push '{') members, renderMembers_toList ("".push '{') members]
     simp [String.toList_push]
 
-theorem renderItems_toList (out : String) : (items : List Value) →
+private theorem renderItems_toList (out : String) : (items : List Value) →
     (renderItems out items).toList = out.toList ++ (renderItems "" items).toList
   | [] => by simp [renderItems]
   | [v] => by simp only [renderItems]; exact renderTo_toList out v
@@ -63,7 +63,7 @@ theorem renderItems_toList (out : String) : (items : List Value) →
     simp only [String.toList_push, h3]
     simp
 
-theorem renderMembers_toList (out : String) : (members : List (String × Value)) →
+private theorem renderMembers_toList (out : String) : (members : List (String × Value)) →
     (renderMembers out members).toList = out.toList ++ (renderMembers "" members).toList
   | [] => by simp [renderMembers]
   | [(k, v)] => by

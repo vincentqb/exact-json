@@ -13,7 +13,7 @@ namespace ExactJSON
 theorem Rfc8259.read?_iff_text (s : String) (v : Value) : Rfc8259.read? s = some v ↔ Rfc8259.Text s.toList v :=
   ⟨Rfc8259.read_sound s v, Rfc8259.read_complete s v⟩
 
-theorem foldlM_loop {β : Type} (f : β → UInt8 → β) (as : ByteArray) (h : as.size ≤ as.size) :
+private theorem foldlM_loop {β : Type} (f : β → UInt8 → β) (as : ByteArray) (h : as.size ≤ as.size) :
     ∀ (i j : Nat) (acc : β), j + i = as.size →
       ByteArray.foldlM.loop (m := Id) (fun b x => pure (f b x)) as as.size h i j acc =
         (as.data.toList.drop j).foldl f acc := by
@@ -35,7 +35,7 @@ theorem foldlM_loop {β : Type} (f : β → UInt8 → β) (as : ByteArray) (h : 
     rw [ih (j + 1) _ (by omega), List.drop_eq_getElem_cons (l := as.data.toList) (i := j) (by omega), List.foldl_cons]
     rfl
 
-theorem byteArray_foldl {β : Type} (f : β → UInt8 → β) (init : β) (b : ByteArray) :
+private theorem byteArray_foldl {β : Type} (f : β → UInt8 → β) (init : β) (b : ByteArray) :
     b.foldl f init = b.data.toList.foldl f init := by
   unfold ByteArray.foldl ByteArray.foldlM
   rw [dite_eq_left (Nat.le_refl _)]
@@ -43,22 +43,22 @@ theorem byteArray_foldl {β : Type} (f : β → UInt8 → β) (init : β) (b : B
 
 def framed (lines : List ByteArray) : List UInt8 := (lines.map fun l => l.data.toList ++ [10]).flatten
 
-theorem framed_cons (x : ByteArray) (lines : List ByteArray) :
+private theorem framed_cons (x : ByteArray) (lines : List ByteArray) :
     framed (x :: lines) = x.data.toList ++ 10 :: framed lines := by
   simp [framed]
 
-theorem byteArray_ext {x y : ByteArray} (h : x.data.toList = y.data.toList) : x = y := by
+private theorem byteArray_ext {x y : ByteArray} (h : x.data.toList = y.data.toList) : x = y := by
   cases x
   cases y
   simp_all
 
-theorem lineStep_ten (L : Array ByteArray) (cur : ByteArray) : lineStep (L, cur) 10 = (L.push cur, .empty) := rfl
+private theorem lineStep_ten (L : Array ByteArray) (cur : ByteArray) : lineStep (L, cur) 10 = (L.push cur, .empty) := rfl
 
-theorem lineStep_other (L : Array ByteArray) (cur : ByteArray) {x : UInt8} (hx : ¬ x = 10) :
+private theorem lineStep_other (L : Array ByteArray) (cur : ByteArray) {x : UInt8} (hx : ¬ x = 10) :
     lineStep (L, cur) x = (L, cur.push x) := by
   simp [lineStep, hx]
 
-theorem lineStep_fold : ∀ (l : List UInt8) (L : Array ByteArray) (cur : ByteArray), 10 ∉ cur.data.toList →
+private theorem lineStep_fold : ∀ (l : List UInt8) (L : Array ByteArray) (cur : ByteArray), 10 ∉ cur.data.toList →
     ∃ new : List ByteArray, (l.foldl lineStep (L, cur)).1 = L ++ new.toArray ∧
       cur.data.toList ++ l = framed new ++ (l.foldl lineStep (L, cur)).2.data.toList ∧
       (∀ x ∈ new, 10 ∉ x.data.toList) ∧ 10 ∉ (l.foldl lineStep (L, cur)).2.data.toList
@@ -86,7 +86,7 @@ theorem lineStep_fold : ∀ (l : List UInt8) (L : Array ByteArray) (cur : ByteAr
       cases cur
       simp [ByteArray.push]
 
-theorem first_line : ∀ (a b r s : List UInt8), 10 ∉ a → 10 ∉ b → a ++ 10 :: r = b ++ 10 :: s → a = b ∧ r = s
+private theorem first_line : ∀ (a b r s : List UInt8), 10 ∉ a → 10 ∉ b → a ++ 10 :: r = b ++ 10 :: s → a = b ∧ r = s
   | [], [], r, s, _, _, h => by simpa using h
   | [], y :: b, r, s, _, hb, h => by
     simp only [List.nil_append, List.cons_append, List.cons.injEq] at h
@@ -101,7 +101,7 @@ theorem first_line : ∀ (a b r s : List UInt8), 10 ∉ a → 10 ∉ b → a ++ 
       (fun h' => hb (List.mem_cons_of_mem _ h')) h
     exact ⟨rfl, rfl⟩
 
-theorem framed_unique : ∀ (L1 L2 : List ByteArray) (c1 c2 : List UInt8),
+private theorem framed_unique : ∀ (L1 L2 : List ByteArray) (c1 c2 : List UInt8),
     (∀ x ∈ L1, 10 ∉ x.data.toList) → (∀ x ∈ L2, 10 ∉ x.data.toList) → 10 ∉ c1 → 10 ∉ c2 →
     framed L1 ++ c1 = framed L2 ++ c2 → L1 = L2 ∧ c1 = c2
   | [], [], c1, c2, _, _, _, _, h => ⟨rfl, by simpa [framed] using h⟩
@@ -120,11 +120,11 @@ theorem framed_unique : ∀ (L1 L2 : List ByteArray) (c1 c2 : List UInt8),
       (fun z hz => h2 z (List.mem_cons_of_mem _ hz)) hc1 hc2 hrest
     exact ⟨by rw [byteArray_ext hxy], rfl⟩
 
-theorem size_eq_zero {b : ByteArray} : b.size = 0 ↔ b.data.toList = [] := by
+private theorem size_eq_zero {b : ByteArray} : b.size = 0 ↔ b.data.toList = [] := by
   have : b.size = b.data.toList.length := (Array.length_toList (xs := b.data)).symm
   rw [this, List.length_eq_zero_iff]
 
-theorem splitLines_eq (b : ByteArray) (L : Array ByteArray) :
+private theorem splitLines_eq (b : ByteArray) (L : Array ByteArray) :
     splitLines b = some L ↔
       ∃ lines : List ByteArray, L = lines.toArray ∧ b.data.toList = framed lines ∧ ∀ x ∈ lines, 10 ∉ x.data.toList := by
   unfold splitLines
@@ -148,7 +148,7 @@ theorem splitLines_eq (b : ByteArray) (L : Array ByteArray) :
     rw [ite_eq_left (size_eq_zero.mpr hc)]
     simp
 
-theorem readNumbered_ok {α : Type} (read : ByteArray → Except ReadError α) :
+private theorem readNumbered_ok {α : Type} (read : ByteArray → Except ReadError α) :
     ∀ (n : Nat) (ls : List ByteArray) (vs : List α), readNumbered read n ls = .ok vs ↔ ls.mapM read = .ok vs
   | _, [], vs => by simp [readNumbered, pure, Except.pure]
   | n, l :: ls, vs => by

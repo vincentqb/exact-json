@@ -11,7 +11,7 @@ namespace ShortestLaws
 
 open FloatText
 
-theorem floatOf?_of_roundsTo {x : Float} (hx : finiteFloat x = true) {s : Bool} {M : Nat} {e : Int}
+private theorem floatOf?_of_roundsTo {x : Float} (hx : finiteFloat x = true) {s : Bool} {M : Nat} {e : Int}
     (hd : decompose x = (s, M, e)) (hM : M ≠ 0) {m : Nat} {q : Int}
     (h : roundsTo M e m q = true) : floatOf? s m q = some x := by
   obtain ⟨-, hr⟩ := decompose_spec x hx s M e hd
@@ -24,7 +24,7 @@ theorem floatOf?_of_roundsTo {x : Float} (hx : finiteFloat x = true) {s : Bool} 
   · have := ofScientificRounds (-x) M e _ _ (finiteFloat_neg hx) (by rw [decompose_neg hx hd]; rfl) hM h
     simp only [ite_true, this, neg_neg_of_finite hx, hx]
 
-theorem floatOf?_zero_eq (neg : Bool) : floatOf? neg 0 0 = some (if neg then -0.0 else 0.0) := by
+private theorem floatOf?_zero_eq (neg : Bool) : floatOf? neg 0 0 = some (if neg then -0.0 else 0.0) := by
   unfold floatOf?
   simp only [ite_true, Option.map]
   cases neg
@@ -35,18 +35,18 @@ theorem floatOf?_zero_eq (neg : Bool) : floatOf? neg 0 0 = some (if neg then -0.
     rw [show finiteFloat (-0.0) = true by decide +kernel]
     rfl
 
-theorem floatOf?_zero {x : Float} {neg : Bool} {e : Int}
+private theorem floatOf?_zero {x : Float} {neg : Bool} {e : Int}
     (hd : decompose x = (neg, 0, e)) : floatOf? neg 0 0 = some x := by
   rw [floatOf?_zero_eq, eq_zero_of_decompose hd]
 
-theorem shortest_zero {x : Float} (hx : finiteFloat x = true) {neg : Bool} {e : Int}
+private theorem shortest_zero {x : Float} (hx : finiteFloat x = true) {neg : Bool} {e : Int}
     (hd : decompose x = (neg, 0, e)) : shortest x = some ⟨neg, 0, 0, by decide⟩ := by
   unfold shortest
   simp only [hx, Bool.not_true, Bool.false_eq_true, ite_false]
   rw [hd]
   rfl
 
-theorem value_dist (d : Decimal) (x : Float) {neg : Bool} {M : Nat} {e : Int} (hd : decompose x = (neg, M, e))
+private theorem value_dist (d : Decimal) (x : Float) {neg : Bool} {M : Nat} {e : Int} (hd : decompose x = (neg, M, e))
     (hneg : d.negative = neg) :
     (d.value - floatValue x).abs = ((d.digits : Rat) * 10 ^ d.exponent - (M : Rat) * 2 ^ e).abs := by
   rw [floatValue_eq hd]
@@ -60,23 +60,23 @@ theorem value_dist (d : Decimal) (x : Float) {neg : Bool} {M : Nat} {e : Int} (h
     rw [show (-1 : Rat) * d.digits * 10 ^ d.exponent - -((M : Rat) * 2 ^ e) =
         -((d.digits : Rat) * 10 ^ d.exponent - (M : Rat) * 2 ^ e) by grind, Rat.abs_neg]
 
-theorem floatValue_zero {x : Float} {neg : Bool} {e : Int} (hd : decompose x = (neg, 0, e)) : floatValue x = 0 := by
+private theorem floatValue_zero {x : Float} {neg : Bool} {e : Int} (hd : decompose x = (neg, 0, e)) : floatValue x = 0 := by
   rw [floatValue_eq hd]
   cases neg <;> simp
 
-theorem rat_abs_zero_sub : ((0 : Rat) - 0).abs = 0 := by rw [Rat.sub_self, Rat.abs_zero]
+private theorem rat_abs_zero_sub : ((0 : Rat) - 0).abs = 0 := by rw [Rat.sub_self, Rat.abs_zero]
 
-theorem zero_digitCount (neg : Bool) : (⟨neg, 0, 0, by decide⟩ : Decimal).digitCount = 1 := by
+private theorem zero_digitCount (neg : Bool) : (⟨neg, 0, 0, by decide⟩ : Decimal).digitCount = 1 := by
   unfold Decimal.digitCount
   have h1 := (FloatText.digits_length_le_iff 0 1 (by decide)).mpr (by decide)
   have h2 := FloatText.digits_length_pos 0
   simp only at h1 h2 ⊢
   omega
 
-theorem zero_value (neg : Bool) : (⟨neg, 0, 0, by decide⟩ : Decimal).value = 0 := by
+private theorem zero_value (neg : Bool) : (⟨neg, 0, 0, by decide⟩ : Decimal).value = 0 := by
   unfold Decimal.value; simp
 
-theorem isShortest_zero {x : Float} {neg : Bool} {e : Int}
+private theorem isShortest_zero {x : Float} {neg : Bool} {e : Int}
     (hd : decompose x = (neg, 0, e)) : (⟨neg, 0, 0, by decide⟩ : Decimal).IsShortest x := by
   refine ⟨floatOf?_zero hd, fun d' _ => ?_⟩
   rw [zero_digitCount, zero_value, floatValue_zero hd]
@@ -91,7 +91,7 @@ theorem isShortest_zero {x : Float} {neg : Bool} {e : Int}
     · exact Or.inl h2
     · exact Or.inr ⟨h2, Or.inr rfl⟩
 
-theorem decimal_eq {d D : Decimal} (h1 : d.negative = D.negative) (h2 : d.digits = D.digits)
+private theorem decimal_eq {d D : Decimal} (h1 : d.negative = D.negative) (h2 : d.digits = D.digits)
     (h3 : d.exponent = D.exponent) : d = D :=
   Decimal.eq_of_parts h1 h2 h3
 

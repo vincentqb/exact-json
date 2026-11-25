@@ -34,7 +34,7 @@ end
 
 mutual
 
-theorem eq_of_beq : (a b : Value) → Value.beq a b = true → a = b
+private theorem eq_of_beq : (a b : Value) → Value.beq a b = true → a = b
   | .null, b, h => by cases b <;> simp_all [Value.beq]
   | .string x, b, h => by cases b <;> simp_all [Value.beq]
   | .integer x, b, h => by cases b <;> simp_all [Value.beq]
@@ -47,14 +47,14 @@ theorem eq_of_beq : (a b : Value) → Value.beq a b = true → a = b
     rcases b with _ | _ | _ | _ | _ | _ | ⟨⟨ys⟩⟩ <;> simp [Value.beq] at h
     rw [eq_of_beqMembers xs ys h]
 
-theorem eq_of_beqItems : (xs ys : List Value) → Value.beqItems xs ys = true → xs = ys
+private theorem eq_of_beqItems : (xs ys : List Value) → Value.beqItems xs ys = true → xs = ys
   | [], ys, h => by cases ys <;> simp_all [Value.beqItems]
   | _ :: _, [], h => by simp [Value.beqItems] at h
   | x :: xs, y :: ys, h => by
     simp only [Value.beqItems, Bool.and_eq_true] at h
     rw [eq_of_beq x y h.1, eq_of_beqItems xs ys h.2]
 
-theorem eq_of_beqMembers : (xs ys : List (String × Value)) → Value.beqMembers xs ys = true → xs = ys
+private theorem eq_of_beqMembers : (xs ys : List (String × Value)) → Value.beqMembers xs ys = true → xs = ys
   | [], ys, h => by cases ys <;> simp_all [Value.beqMembers]
   | _ :: _, [], h => by simp [Value.beqMembers] at h
   | (k, x) :: xs, (l, y) :: ys, h => by
@@ -65,7 +65,7 @@ end
 
 mutual
 
-theorem beq_self : (a : Value) → Value.beq a a = true
+private theorem beq_self : (a : Value) → Value.beq a a = true
   | .null => rfl
   | .string _ => by simp [Value.beq]
   | .integer _ => by simp [Value.beq]
@@ -78,13 +78,13 @@ theorem beq_self : (a : Value) → Value.beq a a = true
     simp only [Value.beq]
     exact beqMembers_self xs
 
-theorem beqItems_self : (xs : List Value) → Value.beqItems xs xs = true
+private theorem beqItems_self : (xs : List Value) → Value.beqItems xs xs = true
   | [] => rfl
   | x :: xs => by
     simp only [Value.beqItems, Bool.and_eq_true]
     exact ⟨beq_self x, beqItems_self xs⟩
 
-theorem beqMembers_self : (xs : List (String × Value)) → Value.beqMembers xs xs = true
+private theorem beqMembers_self : (xs : List (String × Value)) → Value.beqMembers xs xs = true
   | [] => rfl
   | (_, x) :: xs => by
     simp only [Value.beqMembers, Bool.and_eq_true, beq_self_eq_true, true_and]

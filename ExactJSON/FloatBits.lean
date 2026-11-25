@@ -21,7 +21,7 @@ theorem packComponents_toNat (s : Sign) (e : BitVec 11) (m : BitVec 52) :
 private theorem sign_neg_toNat (s : BitVec 1) : (-(Sign.ofBitVec s)).toBitVec.toNat = 1 - s.toNat := by
   revert s; decide
 
-theorem neg_toBits (x : Float) (hx : finiteFloat x = true) :
+private theorem neg_toBits (x : Float) (hx : finiteFloat x = true) :
     (-x).toBits.toNat = (x.toBits.toNat + 2 ^ 63) % 2 ^ 64 := by
   have hdef : (-x).toBits = UInt64.ofBitVec (UnpackedFloat.pack Format.binary64
       (UnpackedFloat.unpack Format.binary64 x.toBits.toBitVec).neg) := rfl

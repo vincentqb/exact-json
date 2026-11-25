@@ -40,7 +40,7 @@ theorem intToString_toList (s : Int) :
     congr 2
     omega
 
-theorem numberValue_fixed (neg : Bool) (whole frac : List Char)
+private theorem numberValue_fixed (neg : Bool) (whole frac : List Char)
     (hw : whole ≠ []) (hwd : ∀ c ∈ whole, c.isDigit = true) (hw0 : ¬(whole.head? = some '0' ∧ whole.length > 1))
     (hf : frac ≠ []) (hfd : ∀ c ∈ frac, c.isDigit = true) :
     Rfc8259.numberValue ((if neg then ['-'] else []) ++ (whole ++ '.' :: frac)) =
@@ -68,7 +68,7 @@ theorem numberValue_fixed (neg : Bool) (whole frac : List Char)
   rw [show (0 : Int) - ((fs.length + 1 : Nat) : Int) = -((fs.length + 1 : Nat) : Int) by omega]
   all_goals rfl
 
-theorem numberValue_sci (neg : Bool) (whole frac : List Char) (s : Int)
+private theorem numberValue_sci (neg : Bool) (whole frac : List Char) (s : Int)
     (hw : whole ≠ []) (hwd : ∀ c ∈ whole, c.isDigit = true) (hw0 : ¬(whole.head? = some '0' ∧ whole.length > 1))
     (hf : frac ≠ []) (hfd : ∀ c ∈ frac, c.isDigit = true) :
     Rfc8259.numberValue ((if neg then ['-'] else []) ++ (whole ++ '.' :: (frac ++ 'e' :: (toString s).toList))) =
@@ -131,13 +131,13 @@ theorem digitsValue_append (l1 l2 : List Char) :
   unfold Rfc8259.digitsValue
   rw [Nat.ofDigitChars_append]
 
-theorem digitsValue_zero_pad (ds : List Char) (z : Nat) :
+private theorem digitsValue_zero_pad (ds : List Char) (z : Nat) :
     Rfc8259.digitsValue (ds ++ Decimal.zeros z) = Rfc8259.digitsValue ds * 10 ^ z := by
   rw [digitsValue_append]
   unfold Decimal.zeros
   rw [Nat.ofDigitChars_replicate_zero, Nat.mul_comm]
 
-theorem digitsValue_leading_zeros (z : Nat) (ds : List Char) :
+private theorem digitsValue_leading_zeros (z : Nat) (ds : List Char) :
     Rfc8259.digitsValue ('0' :: (Decimal.zeros z ++ ds)) = Rfc8259.digitsValue ds := by
   have : '0' :: (Decimal.zeros z ++ ds) = Decimal.zeros (z + 1) ++ ds := by
     simp [Decimal.zeros, List.replicate_succ]
@@ -145,13 +145,13 @@ theorem digitsValue_leading_zeros (z : Nat) (ds : List Char) :
   unfold Decimal.zeros Rfc8259.digitsValue
   rw [Nat.ofDigitChars_replicate_zero, Nat.mul_zero]
 
-theorem zeros_digits (z : Nat) : ∀ c ∈ Decimal.zeros z, c.isDigit = true := by
+private theorem zeros_digits (z : Nat) : ∀ c ∈ Decimal.zeros z, c.isDigit = true := by
   intro c h
   simp only [Decimal.zeros, List.mem_replicate] at h
   rw [h.2]
   rfl
 
-theorem numberValue_decimalText (d : Decimal) (hd : d.digits ≠ 0) :
+private theorem numberValue_decimalText (d : Decimal) (hd : d.digits ≠ 0) :
     ∃ j : Nat, Rfc8259.numberValue d.text.toList =
       decimalResult d.negative (d.digits * 10 ^ j) (d.exponent - j) := by
   have hs : d.exponent + ((Nat.toDigits 10 d.digits).length : Int) - 1 =

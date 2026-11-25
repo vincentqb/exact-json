@@ -12,7 +12,7 @@ def Represents (em : ExtendedMantissa) (N D : Nat) : Prop :=
   em.mantissa = N / D ∧ em.roundBit = decide (D ≤ 2 * (N % D)) ∧
     em.stickyBit = decide (N % D ≠ 0 ∧ 2 * (N % D) ≠ D)
 
-theorem represents_shiftRightOne {em : ExtendedMantissa} {N D : Nat} (hD : 0 < D) (h : Represents em N D) :
+private theorem represents_shiftRightOne {em : ExtendedMantissa} {N D : Nat} (hD : 0 < D) (h : Represents em N D) :
     Represents em.shiftRightOne N (D * 2) := by
   obtain ⟨hm, hr, hs⟩ := h
   have hR := Nat.mod_lt N hD
@@ -81,7 +81,7 @@ theorem roundedMantissa_eq {em : ExtendedMantissa} {N D : Nat} (hD : 0 < D) (h :
   · rw [ite_eq_right (by omega), ite_eq_left (by omega)]
   · rw [ite_eq_right (by omega), ite_eq_right (by omega)]
 
-theorem roundedMantissa_of_near {em : ExtendedMantissa} {N D M : Nat} (hD : 0 < D) (h : Represents em N D)
+private theorem roundedMantissa_of_near {em : ExtendedMantissa} {N D M : Nat} (hD : 0 < D) (h : Represents em N D)
     (incl : Bool) (hincl : incl = true → M % 2 = 0)
     (hlo : 2 * (M * D) < 2 * N + D ∨ (incl = true ∧ 2 * (M * D) = 2 * N + D))
     (hhi : 2 * N < 2 * (M * D) + D ∨ (incl = true ∧ 2 * N = 2 * (M * D) + D)) :
@@ -122,7 +122,7 @@ theorem roundedMantissa_of_near {em : ExtendedMantissa} {N D M : Nat} (hD : 0 < 
         omega
     · rw [ite_eq_right c1, ite_eq_right c2]
 
-theorem two_pow_mul_powSplit_lt_iff (L K : Nat) (d : Int) :
+private theorem two_pow_mul_powSplit_lt_iff (L K : Nat) (d : Int) :
     2 ^ L * (powSplit 2 d).1 < 2 ^ K * (powSplit 2 d).2 ↔ (L : Int) + d < K := by
   unfold powSplit
   by_cases hd : 0 ≤ d
@@ -133,7 +133,7 @@ theorem two_pow_mul_powSplit_lt_iff (L K : Nat) (d : Int) :
     rw [← Nat.pow_add, Nat.pow_lt_pow_iff_right (by decide)]
     omega
 
-theorem two_pow_mul_powSplit_lt_iff' (L K : Nat) (d : Int) :
+private theorem two_pow_mul_powSplit_lt_iff' (L K : Nat) (d : Int) :
     2 ^ K * (powSplit 2 d).2 < 2 ^ L * (powSplit 2 d).1 ↔ (K : Int) < L + d := by
   unfold powSplit
   by_cases hd : 0 ≤ d
@@ -181,7 +181,7 @@ theorem fits_iff (low high Q : Nat) (incl : Bool) (P : Nat) :
   unfold fits
   simp only [Nat.mul_one, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq]
 
-theorem ofMantissaAndAccuracy_mantissa (m : Nat) (a : Accuracy) :
+private theorem ofMantissaAndAccuracy_mantissa (m : Nat) (a : Accuracy) :
     (ExtendedMantissa.ofMantissaAndAccuracy m a).mantissa = m := by
   cases a with
   | exact => rfl
@@ -196,7 +196,7 @@ theorem finite_of_eq (sg : Sign) {X M : Nat} {Y e : Int} (hX : X = M) (hY : Y = 
   subst hX hY
   simp [hM0]
 
-theorem round_at_exponent {em : ExtendedMantissa} {N D Pw Qw M : Nat} (incl : Bool) (hD : 0 < D) (hQw : 0 < Qw)
+private theorem round_at_exponent {em : ExtendedMantissa} {N D Pw Qw M : Nat} (incl : Bool) (hD : 0 < D) (hQw : 0 < Qw)
     (hM : 0 < M) (hrep : Represents em N D) (hglue : Pw * D = 4 * N * Qw) (hincl : incl = true → M % 2 = 0)
     (hlo : (4 * M - 2) * Qw < Pw ∨ (incl = true ∧ (4 * M - 2) * Qw = Pw) ∨ 4 * M * Qw ≤ Pw)
     (hhi : Pw < (4 * M + 2) * Qw ∨ (incl = true ∧ Pw = (4 * M + 2) * Qw)) :
@@ -223,7 +223,7 @@ theorem round_at_exponent {em : ExtendedMantissa} {N D Pw Qw M : Nat} (incl : Bo
       rw [Nat.add_mul, hX] at h1
       right; exact ⟨hi, by omega⟩
 
-theorem round_below_power {em : ExtendedMantissa} {N D Pw Qw : Nat} (hD : 0 < D) (hQw : 0 < Qw)
+private theorem round_below_power {em : ExtendedMantissa} {N D Pw Qw : Nat} (hD : 0 < D) (hQw : 0 < Qw)
     (hrep : Represents em N D) (hglue : Pw * D = 2 * N * Qw)
     (hlo : (2 ^ 54 - 1) * Qw ≤ Pw) (hhi : Pw < 2 ^ 54 * Qw) :
     em.roundedMantissa = 2 ^ 53 := by
@@ -244,7 +244,7 @@ theorem round_below_power {em : ExtendedMantissa} {N D Pw Qw : Nat} (hD : 0 < D)
   · generalize 2 ^ 53 * D = X at h1 h2 ⊢
     exact Or.inl (by omega)
 
-theorem roundWithAccuracy_eq (sg : Sign) {M : Nat} {e : Int} (hM0 : M ≠ 0) (hM : M < 2 ^ 53)
+private theorem roundWithAccuracy_eq (sg : Sign) {M : Nat} {e : Int} (hM0 : M ≠ 0) (hM : M < 2 ^ 53)
     (he : -1074 ≤ e) (hsub : M < 2 ^ 52 → e = -1074)
     {mant : Nat} {ex : Int} {acc : Accuracy} {N D : Nat} (hD : 0 < D)
     (hrep : Represents (ExtendedMantissa.ofMantissaAndAccuracy mant acc) N D)
@@ -467,7 +467,7 @@ theorem pack_subnormal (m : Nat) (h : 0 < m) (hm : m < 2 ^ 52) :
       simp only [Sign.toBitVec, BitVec.toNat_ofNat]
       omega
 
-theorem pack_decompose {x : Float} (hx : finiteFloat x = true) {M : Nat} {e : Int}
+private theorem pack_decompose {x : Float} (hx : finiteFloat x = true) {M : Nat} {e : Int}
     (hd : decompose x = (false, M, e)) (hM : 0 < M) :
     UnpackedFloat.pack Format.binary64 (.finite .positive M e hM) = x.toBits.toBitVec := by
   apply BitVec.eq_of_toNat_eq
@@ -516,7 +516,7 @@ theorem divCore_spec (m₁ m₂ : Nat) (e₁ e₂ : Int) (h₁ : 0 < m₁) (h₂
       have hq : 2 ^ 52 ≤ (m₁ * 2 ^ sh) / m₂ := (Nat.le_div_iff_mul_le h₂).mpr key
       exact (Nat.le_log2 (by omega)).mpr hq
 
-theorem unpack_normal (b : BitVec 64) (h1 : b.toNat / 2 ^ 52 % 2 ^ 11 ≠ 0) (h2 : b.toNat / 2 ^ 52 % 2 ^ 11 ≠ 2047)
+private theorem unpack_normal (b : BitVec 64) (h1 : b.toNat / 2 ^ 52 % 2 ^ 11 ≠ 0) (h2 : b.toNat / 2 ^ 52 % 2 ^ 11 ≠ 2047)
     (hs : b.toNat < 2 ^ 63) :
     UnpackedFloat.unpack Format.binary64 b =
       .finite .positive (2 ^ 52 + b.toNat % 2 ^ 52) ((b.toNat / 2 ^ 52 % 2 ^ 11 : Nat) - 1075) (by omega) := by
@@ -542,7 +542,7 @@ theorem unpack_normal (b : BitVec 64) (h1 : b.toNat / 2 ^ 52 % 2 ^ 11 ≠ 0) (h2
   · rw [he]
     simp [Format.exponentBias]
 
-theorem unpack_pack_normal (M : Nat) (E : Int) (h : 0 < M) (hm1 : 2 ^ 52 ≤ M) (hm2 : M < 2 ^ 53) (he1 : -1074 ≤ E)
+private theorem unpack_pack_normal (M : Nat) (E : Int) (h : 0 < M) (hm1 : 2 ^ 52 ≤ M) (hm2 : M < 2 ^ 53) (he1 : -1074 ≤ E)
     (he2 : E ≤ 971) :
     UnpackedFloat.unpack Format.binary64 (UnpackedFloat.pack Format.binary64 (.finite .positive M E h)) =
       .finite .positive M E h := by
@@ -585,7 +585,7 @@ theorem powSplit_neg_nat (a L : Nat) : powSplit a (-(L : Int)) = (1, a ^ L) := b
   · subst h; simp
   · simp only [show ¬ (0 ≤ -(L : Int)) by omega, ite_false, Int.neg_neg, Int.toNat_natCast]
 
-theorem decompose_facts {x : Float} (hx : finiteFloat x = true) {s : Bool} {M : Nat} {e : Int}
+private theorem decompose_facts {x : Float} (hx : finiteFloat x = true) {s : Bool} {M : Nat} {e : Int}
     (hd : decompose x = (s, M, e)) (hM : M ≠ 0) :
     M < 2 ^ 53 ∧ -1074 ≤ e ∧ e ≤ 971 ∧ (M < 2 ^ 52 → e = -1074) := by
   have hlt := x.toBits.toNat_lt
@@ -616,7 +616,7 @@ theorem scale_fst_pos (e q : Int) : 0 < (scale e q).1 := by
   rw [scale_eq]
   exact Nat.mul_pos (powSplit_pos 2 (by decide) _).1 (powSplit_pos 10 (by decide) _).2
 
-theorem model_ofScientific {x : Float} (hx : finiteFloat x = true) {M : Nat} {e : Int}
+private theorem model_ofScientific {x : Float} (hx : finiteFloat x = true) {M : Nat} {e : Int}
     (hd : decompose x = (false, M, e)) (hM : M ≠ 0) {m : Nat} {q : Int} (hr : roundsTo M e m q = true) :
     UnpackedFloat.ofScientific Format.binary64 m q = .finite .positive M e (Nat.pos_of_ne_zero hM) := by
   obtain ⟨hM53, he1, -, hsub⟩ := decompose_facts hx hd hM
@@ -667,7 +667,7 @@ theorem model_ofScientific {x : Float} (hx : finiteFloat x = true) {M : Nat} {e 
     simp only [Nat.mul_one]
     ac_rfl
 
-theorem ofNat_eq (m : Nat) (hm : 0 < m) (hm53 : m < 2 ^ 53) :
+private theorem ofNat_eq (m : Nat) (hm : 0 < m) (hm53 : m < 2 ^ 53) :
     UnpackedFloat.ofNat Format.binary64 m =
       .finite .positive (m * 2 ^ (52 - m.log2)) ((m.log2 : Int) - 52)
         (Nat.mul_pos hm (Nat.pow_pos (by decide))) := by
@@ -733,7 +733,7 @@ theorem toFloat_unpack (m : Nat) (hm : 0 < m) (hm53 : m < 2 ^ 53) :
   · omega
   · omega
 
-theorem ofBits_unpack (c : UInt64) (h1 : c.toNat / 2 ^ 52 % 2 ^ 11 ≠ 0) (h2 : c.toNat / 2 ^ 52 % 2 ^ 11 ≠ 2047)
+private theorem ofBits_unpack (c : UInt64) (h1 : c.toNat / 2 ^ 52 % 2 ^ 11 ≠ 0) (h2 : c.toNat / 2 ^ 52 % 2 ^ 11 ≠ 2047)
     (h3 : c.toNat < 2 ^ 63) :
     (Float.ofBits c).toModel.unpack =
       .finite .positive (2 ^ 52 + c.toNat % 2 ^ 52) ((c.toNat / 2 ^ 52 % 2 ^ 11 : Nat) - 1075) (by omega) := by

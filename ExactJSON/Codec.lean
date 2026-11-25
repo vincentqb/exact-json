@@ -176,7 +176,7 @@ def decodeLines {α : Type u} [ToValue α] [FromValue α] (maxDepth : Nat) (b : 
   | .error e => .error e
   | .ok vs => List.toArray <$> vs.toList.mapM typed
 
-theorem keysIncreaseFrom_iff (k : String) (l : List String) :
+private theorem keysIncreaseFrom_iff (k : String) (l : List String) :
     keysIncreaseFrom k l = true ↔ (k :: l).Pairwise (· < ·) := by
   induction l generalizing k with
   | nil => simp [keysIncreaseFrom]

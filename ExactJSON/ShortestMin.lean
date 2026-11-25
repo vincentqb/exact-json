@@ -8,14 +8,14 @@ namespace ExactJSON
 
 namespace FloatText
 
-theorem rat_two_ne : (2 : Rat) ≠ 0 := by decide
+private theorem rat_two_ne : (2 : Rat) ≠ 0 := by decide
 
-theorem rat_ten_ne : (10 : Rat) ≠ 0 := by decide
+private theorem rat_ten_ne : (10 : Rat) ≠ 0 := by decide
 
-theorem natCast_pow_rat (a n : Nat) : ((a ^ n : Nat) : Rat) = (a : Rat) ^ (n : Int) := by
+private theorem natCast_pow_rat (a n : Nat) : ((a ^ n : Nat) : Rat) = (a : Rat) ^ (n : Int) := by
   rw [Rat.natCast_pow, Rat.zpow_natCast]
 
-theorem powSplit_rat (a : Nat) (ha : 0 < a) (k : Int) :
+private theorem powSplit_rat (a : Nat) (ha : 0 < a) (k : Int) :
     ((powSplit a k).1 : Rat) = (a : Rat) ^ k * ((powSplit a k).2 : Rat) := by
   have ha' : (a : Rat) ≠ 0 := by
     intro h
@@ -34,7 +34,7 @@ theorem powSplit_rat (a : Nat) (ha : 0 < a) (k : Int) :
 
 theorem natCast_pos' {n : Nat} (h : 0 < n) : (0 : Rat) < (n : Rat) := Rat.natCast_pos.mpr h
 
-theorem cross_lt {A B : Nat} {r t : Rat} (hA : 0 < A) (hr : 0 < r) (h : (B : Rat) * r = (A : Rat) * t)
+private theorem cross_lt {A B : Nat} {r t : Rat} (hA : 0 < A) (hr : 0 < r) (h : (B : Rat) * r = (A : Rat) * t)
     (u v : Nat) : u * A < v * B ↔ (u : Rat) * r < (v : Rat) * t := by
   have hA' := natCast_pos' hA
   constructor
@@ -56,7 +56,7 @@ theorem cross_lt {A B : Nat} {r t : Rat} (hA : 0 < A) (hr : 0 < r) (h : (B : Rat
     rw [← Rat.natCast_mul, ← Rat.natCast_mul] at h4
     exact Rat.natCast_lt_natCast.mp h4
 
-theorem cross_lt' {A B : Nat} {r t : Rat} (hA : 0 < A) (hr : 0 < r) (h : (B : Rat) * r = (A : Rat) * t)
+private theorem cross_lt' {A B : Nat} {r t : Rat} (hA : 0 < A) (hr : 0 < r) (h : (B : Rat) * r = (A : Rat) * t)
     (u v : Nat) : v * B < u * A ↔ (v : Rat) * t < (u : Rat) * r := by
   have hA' := natCast_pos' hA
   constructor
@@ -78,7 +78,7 @@ theorem cross_lt' {A B : Nat} {r t : Rat} (hA : 0 < A) (hr : 0 < r) (h : (B : Ra
     rw [← Rat.natCast_mul, ← Rat.natCast_mul] at h4
     exact Rat.natCast_lt_natCast.mp h4
 
-theorem cross_eq {A B : Nat} {r t : Rat} (hA : 0 < A) (hr : 0 < r) (h : (B : Rat) * r = (A : Rat) * t)
+private theorem cross_eq {A B : Nat} {r t : Rat} (hA : 0 < A) (hr : 0 < r) (h : (B : Rat) * r = (A : Rat) * t)
     (u v : Nat) : u * A = v * B ↔ (u : Rat) * r = (v : Rat) * t := by
   have hA' := natCast_pos' hA
   constructor
@@ -108,7 +108,7 @@ theorem cross_eq {A B : Nat} {r t : Rat} (hA : 0 < A) (hr : 0 < r) (h : (B : Rat
     rw [← Rat.natCast_mul, ← Rat.natCast_mul] at h4
     exact Rat.natCast_inj.mp h4
 
-theorem scale_rat (e k : Int) :
+private theorem scale_rat (e k : Int) :
     ((scale e k).2 : Rat) * (2 : Rat) ^ (e - 2) = ((scale e k).1 : Rat) * (10 : Rat) ^ k := by
   rw [scale_eq]
   simp only [Rat.natCast_mul]
@@ -125,7 +125,7 @@ theorem ten_zpow_pos (e : Int) : (0 : Rat) < (10 : Rat) ^ e := Rat.zpow_pos (by 
 @[expose] def InI (lo hi : Rat) (incl : Bool) (v : Rat) : Prop :=
   (lo < v ∨ (incl = true ∧ lo = v)) ∧ (v < hi ∨ (incl = true ∧ v = hi))
 
-theorem fits_rat (low high : Nat) (e k : Int) (incl : Bool) (d : Nat) :
+private theorem fits_rat (low high : Nat) (e k : Int) (incl : Bool) (d : Nat) :
     fits low high (scale e k).1 (scale e k).2 incl d = true ↔
       InI ((low : Rat) * (2 : Rat) ^ (e - 2)) ((high : Rat) * (2 : Rat) ^ (e - 2)) incl ((d : Rat) * (10 : Rat) ^ k) := by
   have hA := scale_fst_pos e k
@@ -140,7 +140,7 @@ theorem fits_rat (low high : Nat) (e k : Int) (incl : Bool) (d : Nat) :
   rw [l1, l2, l3, show d * (scale e k).2 = high * (scale e k).1 ↔ (d : Rat) * 10 ^ k = high * 2 ^ (e - 2) by
     rw [eq_comm, l4, eq_comm]]
 
-theorem rat_le_iff_mul {a b c : Rat} (hc : 0 < c) : a ≤ b ↔ a * c ≤ b * c :=
+private theorem rat_le_iff_mul {a b c : Rat} (hc : 0 < c) : a ≤ b ↔ a * c ≤ b * c :=
   ⟨fun h => Rat.mul_le_mul_of_nonneg_right h (Rat.le_of_lt hc), fun h => Rat.le_of_mul_le_mul_right h hc⟩
 
 theorem tenPowLe_rat (k : Int) (m : Nat) (e : Int) :
@@ -171,7 +171,7 @@ theorem tenPowLe_rat (k : Int) (m : Nat) (e : Int) :
       _ ≤ m * 2 ^ e * (td * bd) := h'
       _ = m * (2 ^ e * bd) * td := by grind
 
-theorem two_zpow_sub_two (e : Int) : (2 : Rat) ^ e = 4 * (2 : Rat) ^ (e - 2) := by
+private theorem two_zpow_sub_two (e : Int) : (2 : Rat) ^ e = 4 * (2 : Rat) ^ (e - 2) := by
   have := Rat.zpow_add rat_two_ne (e - 2) 2
   rw [show e - 2 + 2 = e by omega] at this
   rw [this]
@@ -179,12 +179,12 @@ theorem two_zpow_sub_two (e : Int) : (2 : Rat) ^ e = 4 * (2 : Rat) ^ (e - 2) := 
   rw [h4]
   grind
 
-theorem InI_convex {lo hi X y z : Rat} {incl : Bool} (hy : InI lo hi incl y) (hlo : lo < X) (hhi : X < hi)
+private theorem InI_convex {lo hi X y z : Rat} {incl : Bool} (hy : InI lo hi incl y) (hlo : lo < X) (hhi : X < hi)
     (hz : (y ≤ z ∧ z ≤ X) ∨ (X ≤ z ∧ z ≤ y)) : InI lo hi incl z := by
   unfold InI at hy ⊢
   grind
 
-theorem rat_lt_trichotomy (a b : Rat) : a < b ∨ a = b ∨ b < a := by
+private theorem rat_lt_trichotomy (a b : Rat) : a < b ∨ a = b ∨ b < a := by
   rcases Rat.le_total (a := a) (b := b) with h | h
   · rcases (Rat.le_iff_lt_or_eq.mp h) with h | h
     · exact Or.inl h
@@ -197,7 +197,7 @@ theorem natCast_succ_rat (n : Nat) : ((n + 1 : Nat) : Rat) = (n : Rat) + 1 := by
   rw [Rat.natCast_add]
   rfl
 
-theorem best_abstract {X T lo hi : Rat} {incl : Bool} {d0 c : Nat} (hT : 0 < T)
+private theorem best_abstract {X T lo hi : Rat} {incl : Bool} {d0 c : Nat} (hT : 0 < T)
     (h0 : (d0 : Rat) * T ≤ X) (h1 : X < ((d0 : Rat) + 1) * T) (hlo : lo < X) (hhi : X < hi)
     (hc : (InI lo hi incl ((d0 : Rat) * T) ∧ InI lo hi incl (((d0 : Rat) + 1) * T) ∧
         (2 * X < (2 * (d0 : Rat) + 1) * T → c = d0) ∧ ((2 * (d0 : Rat) + 1) * T < 2 * X → c = d0 + 1) ∧
@@ -280,31 +280,31 @@ theorem best_abstract {X T lo hi : Rat} {incl : Bool} {d0 c : Nat} (hT : 0 < T)
     have := key.2.2.1 hF1
     grind
 
-theorem scale_snd_pos (e k : Int) : 0 < (scale e k).2 := by
+private theorem scale_snd_pos (e k : Int) : 0 < (scale e k).2 := by
   rw [scale_eq]
   exact Nat.mul_pos (powSplit_pos 2 (by decide) _).2 (powSplit_pos 10 (by decide) _).1
 
-theorem roundingInterval_mid (M : Nat) (lc : Bool) : (roundingInterval M lc).2.1 = 4 * M := rfl
+private theorem roundingInterval_mid (M : Nat) (lc : Bool) : (roundingInterval M lc).2.1 = 4 * M := rfl
 
-theorem cross_le' {A B : Nat} {r t : Rat} (hA : 0 < A) (hr : 0 < r) (h : (B : Rat) * r = (A : Rat) * t)
+private theorem cross_le' {A B : Nat} {r t : Rat} (hA : 0 < A) (hr : 0 < r) (h : (B : Rat) * r = (A : Rat) * t)
     (u v : Nat) : v * B ≤ u * A ↔ (v : Rat) * t ≤ (u : Rat) * r := by
   rw [← Nat.not_lt, cross_lt hA hr h u v, Rat.not_lt]
 
-theorem four_mul_two_zpow (M : Nat) (e : Int) :
+private theorem four_mul_two_zpow (M : Nat) (e : Int) :
     (((4 * M : Nat) : Rat)) * (2 : Rat) ^ (e - 2) = (M : Rat) * (2 : Rat) ^ e := by
   rw [two_zpow_sub_two e, Rat.natCast_mul]
   have : ((4 : Nat) : Rat) = 4 := rfl
   rw [this]
   grind
 
-theorem eight_mul_two_zpow (M : Nat) (e : Int) :
+private theorem eight_mul_two_zpow (M : Nat) (e : Int) :
     (((8 * M : Nat) : Rat)) * (2 : Rat) ^ (e - 2) = 2 * ((M : Rat) * (2 : Rat) ^ e) := by
   rw [two_zpow_sub_two e, Rat.natCast_mul]
   have : ((8 : Nat) : Rat) = 8 := rfl
   rw [this]
   grind
 
-theorem two_mul_succ_rat (d : Nat) : ((2 * d + 1 : Nat) : Rat) = 2 * (d : Rat) + 1 := by
+private theorem two_mul_succ_rat (d : Nat) : ((2 * d + 1 : Nat) : Rat) = 2 * (d : Rat) + 1 := by
   rw [natCast_succ_rat, Rat.natCast_mul]
   rfl
 
@@ -520,7 +520,7 @@ theorem optimal_near {lo hi X T : Rat} {incl : Bool} {c : Nat} (hT : 0 < T) (hlo
     have e2 : ((c' : Rat) * T - X).abs = c' * T - X := by rw [Rat.abs_of_nonneg (by grind)]
     rcases hopt c' hin with h | ⟨h, -⟩ <;> rw [e1, e2] at h <;> grind
 
-theorem d0_bounds (M : Nat) (e k : Int) :
+private theorem d0_bounds (M : Nat) (e k : Int) :
     ((4 * M * (scale e k).1 / (scale e k).2 : Nat) : Rat) * 10 ^ k ≤ (M : Rat) * 2 ^ e ∧
       (M : Rat) * 2 ^ e < (((4 * M * (scale e k).1 / (scale e k).2 : Nat) : Rat) + 1) * 10 ^ k := by
   have ha := scale_fst_pos e k
@@ -541,7 +541,7 @@ theorem d0_bounds (M : Nat) (e k : Int) :
   · rw [← hX4, ← natCast_succ_rat]
     exact (cross_lt ha hr hs (4 * M) (d0 + 1)).mp hlt
 
-theorem candidate_isSome_of_fits {M : Nat} {e : Int} {lc incl : Bool} {k : Int}
+private theorem candidate_isSome_of_fits {M : Nat} {e : Int} {lc incl : Bool} {k : Int}
     (hf : fits (roundingInterval M lc).1 (roundingInterval M lc).2.2 (scale e k).1 (scale e k).2 incl
           (4 * M * (scale e k).1 / (scale e k).2) = true ∨
         fits (roundingInterval M lc).1 (roundingInterval M lc).2.2 (scale e k).1 (scale e k).2 incl
@@ -636,7 +636,7 @@ theorem stripZeros_noTrailing : ∀ (n d : Nat) (x : Int), d ≠ 0 → d < 10 ^ 
       simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, beq_iff_eq, not_and] at h
       exact h hd
 
-theorem two_pow_mod_five (j : Nat) : 2 ^ j % 5 ≠ 0 := by
+private theorem two_pow_mod_five (j : Nat) : 2 ^ j % 5 ≠ 0 := by
   induction j with
   | zero => decide
   | succ j ih =>
@@ -645,7 +645,7 @@ theorem two_pow_mod_five (j : Nat) : 2 ^ j % 5 ≠ 0 := by
     generalize 2 ^ j % 5 = r at ih this
     rcases (by omega : r = 1 ∨ r = 2 ∨ r = 3 ∨ r = 4) with rfl | rfl | rfl | rfl <;> decide
 
-theorem no_tie_arith (M : Nat) (hM : 0 < M) (e k : Int)
+private theorem no_tie_arith (M : Nat) (hM : 0 < M) (e k : Int)
     (htie : 2 * ((M : Rat) * 2 ^ e) = 19 * 10 ^ k) (hle : (10 : Rat) ^ k ≤ 2 ^ e) : False := by
   have h2 := powSplit_rat 2 (by decide) e
   have h10 := powSplit_rat 10 (by decide) k

@@ -22,7 +22,7 @@ theorem RestOk.skipWs {rest : List Char} (h : RestOk rest) : Rfc8259.skipWs rest
   · rfl
   · rcases hc with rfl | rfl | rfl <;> rfl
 
-theorem RestOk.not_numberChar {rest : List Char} (h : RestOk rest) :
+private theorem RestOk.not_numberChar {rest : List Char} (h : RestOk rest) :
     ∀ c t, rest = c :: t → Rfc8259.isNumberChar c = false := by
   intro c t hct
   rcases h with rfl | ⟨d, u, rfl, hd⟩
@@ -30,36 +30,36 @@ theorem RestOk.not_numberChar {rest : List Char} (h : RestOk rest) :
   · cases hct
     rcases hd with rfl | rfl | rfl <;> rfl
 
-theorem skipWs_cons (c : Char) (t : List Char) (h : Rfc8259.isWs c = false) :
+private theorem skipWs_cons (c : Char) (t : List Char) (h : Rfc8259.isWs c = false) :
     Rfc8259.skipWs (c :: t) = c :: t := by
   simp [Rfc8259.skipWs, h]
 
-theorem span_text (text rest : List Char) (htext : ∀ c ∈ text, Rfc8259.isNumberChar c = true)
+private theorem span_text (text rest : List Char) (htext : ∀ c ∈ text, Rfc8259.isNumberChar c = true)
     (hrest : RestOk rest) : (text ++ rest).span Rfc8259.isNumberChar = (text, rest) := by
   have := span_loop_text Rfc8259.isNumberChar text rest [] htext hrest.not_numberChar
   simpa [List.span] using this
 
-theorem hexValue?_hexDigit : ∀ n, n < 16 → Rfc8259.hexValue? (hexDigit n) = some n := by decide
+private theorem hexValue?_hexDigit : ∀ n, n < 16 → Rfc8259.hexValue? (hexDigit n) = some n := by decide
 
-theorem mustEscape_lt {c : Char} (h : mustEscape c = true) : c.toNat < 0x2030 := by
+private theorem mustEscape_lt {c : Char} (h : mustEscape c = true) : c.toNat < 0x2030 := by
   simp only [mustEscape, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
   omega
 
-theorem not_lt_of_mustEscape {c : Char} (h : mustEscape c = false) : ¬ c.val < 32 := by
+private theorem not_lt_of_mustEscape {c : Char} (h : mustEscape c = false) : ¬ c.val < 32 := by
   intro hlt
   have hl := UInt32.lt_iff_toNat_lt.mp hlt
   have : c.toNat < 32 := by simpa using hl
   simp only [mustEscape, Bool.or_eq_false_iff, decide_eq_false_iff_not] at h
   exact h.1.1.1 this
 
-theorem hex4?_escape (c : Char) (h : c.toNat < 0x10000) :
+private theorem hex4?_escape (c : Char) (h : c.toNat < 0x10000) :
     Rfc8259.hex4? (hexDigit (c.toNat / 4096 % 16)) (hexDigit (c.toNat / 256 % 16)) (hexDigit (c.toNat / 16 % 16))
       (hexDigit (c.toNat % 16)) = some c.toNat := by
   simp only [Rfc8259.hex4?, hexValue?_hexDigit _ (Nat.mod_lt _ (by decide))]
   simp
   omega
 
-theorem spec_chars_escape : ∀ (t rest acc : List Char),
+private theorem spec_chars_escape : ∀ (t rest acc : List Char),
     Rfc8259.chars (escapeList t ++ '"' :: rest) acc = .ok (acc.reverse ++ t, rest)
   | [], rest, acc => by simp [escapeList_nil, Rfc8259.chars]
   | c :: t, rest, acc => by
@@ -124,20 +124,20 @@ theorem spec_chars_escape : ∀ (t rest acc : List Char),
       simp only [hlt, ite_true, Char.ofNat_toNat, ih]
       simp
 
-theorem render_integer_toList (n : Int) : (Value.render (.integer n)).toList = (toString n).toList := by
+private theorem render_integer_toList (n : Int) : (Value.render (.integer n)).toList = (toString n).toList := by
   simp [Value.render, Value.renderTo, intText_eq]
 
-theorem render_decimal_toList (d : Decimal) : (Value.render (.decimal d)).toList = d.text.toList := by
+private theorem render_decimal_toList (d : Decimal) : (Value.render (.decimal d)).toList = d.text.toList := by
   simp [Value.render, Value.renderTo]
 
-theorem exists_cons_of_head? {l : List Char} {c : Char} (h : l.head? = some c) : ∃ t, l = c :: t := by
+private theorem exists_cons_of_head? {l : List Char} {c : Char} (h : l.head? = some c) : ∃ t, l = c :: t := by
   cases l with
   | nil => cases h
   | cons d t =>
     simp only [List.head?_cons, Option.some.injEq] at h
     exact ⟨t, by rw [h]⟩
 
-theorem toString_head (n : Int) : ∃ c, (toString n).toList.head? = some c ∧ (c = '-' ∨ c.isDigit = true) := by
+private theorem toString_head (n : Int) : ∃ c, (toString n).toList.head? = some c ∧ (c = '-' ∨ c.isDigit = true) := by
   rw [Int.toString_eq_repr, Int.repr_eq_ite]
   split
   · rw [Nat.toList_repr]
@@ -146,7 +146,7 @@ theorem toString_head (n : Int) : ∃ c, (toString n).toList.head? = some c ∧ 
       .inr (Nat.isDigit_of_mem_toDigits (b := 10) (n := n.toNat) (by decide) (by decide) (by rw [h]; simp))⟩
   · exact ⟨'-', by simp [String.toList_append], .inl rfl⟩
 
-theorem decimalText_head (d : Decimal) :
+private theorem decimalText_head (d : Decimal) :
     ∃ c, d.text.toList.head? = some c ∧ (c = '-' ∨ c.isDigit = true) := by
   obtain ⟨c0, t0, h0⟩ := List.exists_cons_of_ne_nil (Nat.toDigits_ne_nil (n := d.digits) (b := 10))
   have hc0 : c0.isDigit = true :=
@@ -170,7 +170,7 @@ theorem decimalText_head (d : Decimal) :
     · exact ⟨'-', by simp, .inl rfl⟩
     · exact ⟨'-', by simp, .inl rfl⟩
 
-theorem spec_value_numberText (f : Nat) (text rest : List Char)
+private theorem spec_value_numberText (f : Nat) (text rest : List Char)
     (htext : ∀ c ∈ text, Rfc8259.isNumberChar c = true) (hne : text ≠ []) (hrest : RestOk rest) :
     Rfc8259.value (f + 1) (text ++ rest) =
       match Rfc8259.numberValue text with
@@ -201,7 +201,7 @@ theorem head_ok_of_number (c : Char) (h : c = '-' ∨ c.isDigit = true) :
       refine ⟨⟨⟨?_, ?_⟩, ?_⟩, ?_⟩ <;> (rintro rfl; simp at h)
     all_goals (rintro rfl; simp at h)
 
-theorem render_head (v : Value) : ∃ c t, (Value.render v).toList = c :: t ∧
+private theorem render_head (v : Value) : ∃ c t, (Value.render v).toList = c :: t ∧
     Rfc8259.isWs c = false ∧ c ≠ ']' ∧ c ≠ '}' ∧ c ≠ ',' := by
   cases v with
   | null => exact ⟨'n', _, Value.text_null, by decide⟩
@@ -222,12 +222,12 @@ theorem render_head (v : Value) : ∃ c t, (Value.render v).toList = c :: t ∧
     cases members with
     | mk members => exact ⟨'{', _, Value.text_table members, by decide⟩
 
-theorem render_length_pos (v : Value) : 0 < (Value.render v).toList.length := by
+private theorem render_length_pos (v : Value) : 0 < (Value.render v).toList.length := by
   obtain ⟨c, t, h, -⟩ := render_head v
   rw [h]
   simp
 
-theorem skipWs_render (v : Value) (rest : List Char) :
+private theorem skipWs_render (v : Value) (rest : List Char) :
     Rfc8259.skipWs ((Value.render v).toList ++ rest) = (Value.render v).toList ++ rest := by
   obtain ⟨c, t, h, hws, -⟩ := render_head v
   rw [h, List.cons_append, skipWs_cons _ _ hws]
@@ -256,10 +256,10 @@ theorem spec_value_brace (f : Nat) (r : List Char) :
   unfold Rfc8259.value
   rfl
 
-theorem restOk_close (c : Char) (rest : List Char) (h : c = ',' ∨ c = ']' ∨ c = '}') : RestOk (c :: rest) :=
+private theorem restOk_close (c : Char) (rest : List Char) (h : c = ',' ∨ c = ']' ∨ c = '}') : RestOk (c :: rest) :=
   .inr ⟨c, rest, rfl, h⟩
 
-theorem itemsText_head (v : Value) (vs : List Value) : ∃ c t, Value.itemsText (v :: vs) = c :: t ∧
+private theorem itemsText_head (v : Value) (vs : List Value) : ∃ c t, Value.itemsText (v :: vs) = c :: t ∧
     Rfc8259.isWs c = false ∧ c ≠ ']' ∧ c ≠ '}' ∧ c ≠ ',' := by
   obtain ⟨c, t, h, hc⟩ := render_head v
   cases vs with
@@ -296,7 +296,7 @@ theorem pairwise_lt_of_neighboursDistinct : ∀ {l : List (String × Value)},
     · exact hab
     · exact Std.lt_trans hab (List.rel_of_pairwise_cons ih hc)
 
-theorem neighboursDistinct_of_nodup : ∀ {l : List (String × Value)}, (l.map (·.1)).Nodup →
+private theorem neighboursDistinct_of_nodup : ∀ {l : List (String × Value)}, (l.map (·.1)).Nodup →
     Rfc8259.neighboursDistinct l = true
   | [], _ => rfl
   | [_], _ => rfl
@@ -305,7 +305,7 @@ theorem neighboursDistinct_of_nodup : ∀ {l : List (String × Value)}, (l.map (
     simp only [Rfc8259.neighboursDistinct, Bool.and_eq_true, bne_iff_ne, ne_eq]
     exact ⟨h.1.1, neighboursDistinct_of_nodup (by simpa using h.2)⟩
 
-theorem neighboursDistinct_mergeSort (l : List (String × Value)) :
+private theorem neighboursDistinct_mergeSort (l : List (String × Value)) :
     Rfc8259.neighboursDistinct (l.mergeSort fun a b => decide (a.1 ≤ b.1)) = decide ((l.map (·.1)).Nodup) := by
   have hs := List.pairwise_mergeSort (le := fun a b : String × Value => decide (a.1 ≤ b.1))
     (fun _ _ _ hab hbc => decide_eq_true (Std.le_trans (of_decide_eq_true hab) (of_decide_eq_true hbc)))
@@ -327,11 +327,11 @@ theorem spec_table (l : List (String × Value)) :
   simp only [Rfc8259.table, neighboursDistinct_mergeSort]
   by_cases h : (l.map (·.1)).Nodup <;> simp [h, Except.toOption]
 
-theorem membersSorted_keys : ∀ (ms : List (String × Value)), (membersSorted ms).map (·.1) = ms.map (·.1)
+private theorem membersSorted_keys : ∀ (ms : List (String × Value)), (membersSorted ms).map (·.1) = ms.map (·.1)
   | [] => rfl
   | (k, v) :: ms => by simp [membersSorted, membersSorted_keys ms]
 
-theorem membersText_head (k : String) (v : Value) (ms : List (String × Value)) :
+private theorem membersText_head (k : String) (v : Value) (ms : List (String × Value)) :
     ∃ t, Value.membersText ((k, v) :: ms) = '"' :: t := by
   cases ms with
   | nil => exact ⟨_, by rw [Value.membersText_singleton, Value.memberText]⟩
@@ -339,7 +339,7 @@ theorem membersText_head (k : String) (v : Value) (ms : List (String × Value)) 
 
 mutual
 
-theorem spec_render : (v : Value) → ∀ (fuel : Nat) (rest : List Char), RestOk rest →
+private theorem spec_render : (v : Value) → ∀ (fuel : Nat) (rest : List Char), RestOk rest →
     (Value.render v).toList.length ≤ fuel →
     (Rfc8259.value fuel ((Value.render v).toList ++ rest)).toOption =
       if v.isDistinct then some (v.sorted, rest) else none
@@ -398,7 +398,7 @@ theorem spec_render : (v : Value) → ∀ (fuel : Nat) (rest : List Char), RestO
       by_cases hm : membersDistinct ((k, v) :: ms) = true <;>
       by_cases hnd : (((k, v) :: ms).map (·.1)).Nodup <;> simp_all
 
-theorem spec_elements : (items : List Value) → ∀ (fuel : Nat) (rest : List Char) (acc : Array Value),
+private theorem spec_elements : (items : List Value) → ∀ (fuel : Nat) (rest : List Char) (acc : Array Value),
     items ≠ [] → RestOk rest → (Value.itemsText items).length + 1 ≤ fuel →
     (Rfc8259.elements fuel (Value.itemsText items ++ ']' :: rest) acc).toOption =
       if itemsDistinct items then some (.array ⟨acc.toList ++ itemsSorted items⟩, rest) else none
@@ -460,7 +460,7 @@ theorem spec_elements : (items : List Value) → ∀ (fuel : Nat) (rest : List C
           spec_elements (w :: ws) f rest (acc.push v.sorted) (by simp) hrest (by omega)]
         simp
 
-theorem spec_members : (members : List (String × Value)) → ∀ (fuel : Nat) (rest : List Char)
+private theorem spec_members : (members : List (String × Value)) → ∀ (fuel : Nat) (rest : List Char)
     (acc : Array (String × Value)), members ≠ [] → RestOk rest → (Value.membersText members).length + 1 ≤ fuel →
     (Rfc8259.members fuel (Value.membersText members ++ '}' :: rest) acc).toOption =
       if membersDistinct members then
@@ -538,7 +538,7 @@ theorem spec_members : (members : List (String × Value)) → ∀ (fuel : Nat) (
         simp
 
 end
-theorem length_ofList_le_utf8ByteSize (l : List Char) : l.length ≤ (String.ofList l).utf8ByteSize := by
+private theorem length_ofList_le_utf8ByteSize (l : List Char) : l.length ≤ (String.ofList l).utf8ByteSize := by
   induction l with
   | nil => simp
   | cons c l ih =>
@@ -572,7 +572,7 @@ theorem spec_read_render_sorted (v : Value) :
 
 mutual
 
-theorem sorted_of_valid : (v : Value) → v.Valid → v.sorted = v ∧ v.isDistinct = true
+private theorem sorted_of_valid : (v : Value) → v.Valid → v.sorted = v ∧ v.isDistinct = true
   | .null, _ | .string _, _ | .integer _, _ | .decimal _, _ | .boolean _, _ => ⟨rfl, rfl⟩
   | .array ⟨items⟩, h => by
     obtain ⟨hs, hd⟩ := itemsSorted_of_valid items h
@@ -586,7 +586,7 @@ theorem sorted_of_valid : (v : Value) → v.Valid → v.sorted = v ∧ v.isDisti
     exact ⟨by simp [Value.sorted, hs, mergeSort_of_keysIncrease members h'.1],
       by simp [Value.isDistinct, hd, ← hnd]⟩
 
-theorem itemsSorted_of_valid : (items : List Value) → itemsValid items = true →
+private theorem itemsSorted_of_valid : (items : List Value) → itemsValid items = true →
     itemsSorted items = items ∧ itemsDistinct items = true
   | [], _ => ⟨rfl, rfl⟩
   | v :: rest, h => by
@@ -595,7 +595,7 @@ theorem itemsSorted_of_valid : (items : List Value) → itemsValid items = true 
     obtain ⟨h3, h4⟩ := itemsSorted_of_valid rest h.2
     exact ⟨by simp [itemsSorted, h1, h3], by simp [itemsDistinct, h2, h4]⟩
 
-theorem membersSorted_of_valid : (members : List (String × Value)) → membersValid members = true →
+private theorem membersSorted_of_valid : (members : List (String × Value)) → membersValid members = true →
     membersSorted members = members ∧ membersDistinct members = true
   | [], _ => ⟨rfl, rfl⟩
   | (k, v) :: rest, h => by

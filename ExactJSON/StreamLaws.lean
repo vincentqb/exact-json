@@ -34,7 +34,7 @@ private theorem foldlM_loopM {β : Type v} {m : Type v → Type w} [Monad m] [La
     funext b
     exact ih (j + 1) b (by omega)
 
-theorem byteArray_foldlM {β : Type v} {m : Type v → Type w} [Monad m] [LawfulMonad m] (f : β → UInt8 → m β)
+private theorem byteArray_foldlM {β : Type v} {m : Type v → Type w} [Monad m] [LawfulMonad m] (f : β → UInt8 → m β)
     (init : β) (b : ByteArray) : b.foldlM f init = b.data.toList.foldlM f init := by
   unfold ByteArray.foldlM
   rw [dite_eq_left (Nat.le_refl _)]
@@ -80,7 +80,7 @@ private theorem utf8_step_char {u u' : Utf8.State} {x : UInt8} {c : Char} (h : U
       · cases h
     · cases h
 
-theorem Reader.step_error {r : Reader} {x : UInt8} {e : ReadError} (h : Reader.step r x = .error e) :
+private theorem Reader.step_error {r : Reader} {x : UInt8} {e : ReadError} (h : Reader.step r x = .error e) :
     e.offset = r.offset := by
   unfold Reader.step at h
   split at h
@@ -114,7 +114,7 @@ private theorem run_canonical (s : CScan.State) : ∀ cs, Scanning.run (.canonic
     | none => rfl
     | some t => exact run_canonical t cs
 
-theorem scanning_finish_run (sp : Spelling) (d : Nat) (cs : List Char) (v : Value) :
+private theorem scanning_finish_run (sp : Spelling) (d : Nat) (cs : List Char) (v : Value) :
     ((Scanning.run (Scanning.start sp d) cs).bind Scanning.finish) = some v ↔ CharSpells sp cs v ∧ v.depth ≤ d := by
   cases sp with
   | any =>
@@ -126,7 +126,7 @@ theorem scanning_finish_run (sp : Spelling) (d : Nat) (cs : List Char) (v : Valu
     rw [run_canonical, ← CScan.finish_run]
     cases CScan.run (CScan.start d) cs <;> rfl
 
-theorem scanning_alive_run (sp : Spelling) (d : Nat) (cs : List Char) :
+private theorem scanning_alive_run (sp : Spelling) (d : Nat) (cs : List Char) :
     (Scanning.run (Scanning.start sp d) cs).isSome ↔ ∃ rest v, CharSpells sp (cs ++ rest) v ∧ v.depth ≤ d := by
   cases sp with
   | any =>
@@ -136,7 +136,7 @@ theorem scanning_alive_run (sp : Spelling) (d : Nat) (cs : List Char) :
     rw [Scanning.start, run_canonical, Option.isSome_map, CScan.alive_run]
     simp only [CharSpells, and_assoc]
 
-theorem scanning_allows {p : List UInt8} {cs : List Char} {u : Utf8.State} (h : Utf8.decode p = some (cs, u))
+private theorem scanning_allows {p : List UInt8} {cs : List Char} {u : Utf8.State} (h : Utf8.decode p = some (cs, u))
     (hu : u ≠ .idle) (s : Scanning) : s.allows u = true ↔ ∃ c, u.Allows c ∧ (s.step c).isSome = true := by
   cases u with
   | idle => exact absurd rfl hu
@@ -185,7 +185,7 @@ private theorem bytes_snoc {q : List UInt8} {x : UInt8} {cs₀ : List Char} {u�
   rw [e₀, List.append_assoc] at e₁
   exact (List.append_cancel_left e₁).symm
 
-theorem covers_prefix {sp : Spelling} {d : Nat} {q : List UInt8} {x : UInt8} {r' : Reader}
+private theorem covers_prefix {sp : Spelling} {d : Nat} {q : List UInt8} {x : UInt8} {r' : Reader}
     (h : Covers sp d (q ++ [x]) r') : ∃ r, Covers sp d q r := by
   obtain ⟨cs, u, s, hd, hs, hw, -⟩ := h
   rw [Utf8.decode_append] at hd
@@ -303,7 +303,7 @@ private theorem covers_snoc {sp : Spelling} {d : Nat} {q : List UInt8} {x : UInt
         rw [run_append_char, hs₀, Option.bind_some] at hs
         simp only [hs, hlen]
 
-theorem fold_covers (sp : Spelling) (d : Nat) (p : List UInt8) (r : Reader) :
+private theorem fold_covers (sp : Spelling) (d : Nat) (p : List UInt8) (r : Reader) :
     p.foldlM Reader.step (Reader.start sp d) = .ok r ↔ Covers sp d p r := by
   suffices ∀ l : List UInt8, ∀ r, l.reverse.foldlM Reader.step (Reader.start sp d) = .ok r ↔ Covers sp d l.reverse r by
     simpa using this p.reverse r
@@ -337,7 +337,7 @@ theorem fold_covers (sp : Spelling) (d : Nat) (p : List UInt8) (r : Reader) :
 
 private theorem string_eq_ofList (s : String) : s = String.ofList s.toList := by simp
 
-theorem spells_iff (sp : Spelling) (b : ByteArray) (v : Value) :
+private theorem spells_iff (sp : Spelling) (b : ByteArray) (v : Value) :
     sp.Spells b v ↔ ∃ cs, String.fromUTF8? b = some (String.ofList cs) ∧ CharSpells sp cs v := by
   cases sp with
   | any =>
@@ -361,7 +361,7 @@ theorem spells_iff (sp : Spelling) (b : ByteArray) (v : Value) :
       apply Array.ext'
       rw [hs, ← Utf8.toList_toUTF8]
 
-theorem begins_iff (sp : Spelling) (d : Nat) (p : ByteArray) :
+private theorem begins_iff (sp : Spelling) (d : Nat) (p : ByteArray) :
     sp.Begins d p ↔
       ∃ cs u s, Utf8.decode p.data.toList = some (cs, u) ∧ Scanning.run (Scanning.start sp d) cs = some s ∧
         s.allows u = true := by
@@ -415,7 +415,7 @@ theorem read_begins (sp : Spelling) (maxDepth : Nat) (p : ByteArray) :
   · rintro ⟨cs, u, s, h₁, h₂, h₃⟩
     exact ⟨_, cs, u, s, h₁, h₂, h₃, rfl⟩
 
-theorem fold_error (sp : Spelling) (d : Nat) (p : List UInt8) (e : ReadError)
+private theorem fold_error (sp : Spelling) (d : Nat) (p : List UInt8) (e : ReadError)
     (h : p.foldlM Reader.step (Reader.start sp d) = .error e) :
     e.offset < p.length ∧ (∃ r, (p.take e.offset).foldlM Reader.step (Reader.start sp d) = .ok r) ∧
       ¬ ∃ r, (p.take (e.offset + 1)).foldlM Reader.step (Reader.start sp d) = .ok r := by
@@ -488,7 +488,7 @@ theorem read_refuses (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (e : ReadE
     rw [he, ByteArray.extract_zero_size, ← read_begins, byteArray_foldlM]
     exact ⟨_, hf⟩
 
-theorem finish_ok {n : Nat} {u : Utf8.State} {s : Scanning} {v : Value} :
+private theorem finish_ok {n : Nat} {u : Utf8.State} {s : Scanning} {v : Value} :
     Reader.finish ⟨n, u, s⟩ = .ok v ↔ u = .idle ∧ s.finish = some v := by
   unfold Reader.finish
   cases u with

@@ -10,7 +10,7 @@ namespace ExactJSON
 
 universe u
 
-theorem lawful_of_codec {α : Type u} [ToValue α] [FromValue α] {f : α → Value}
+private theorem lawful_of_codec {α : Type u} [ToValue α] [FromValue α] {f : α → Value}
     (h : ∀ a, toValue a = f a ∧ ∀ w, fromValue? w = .ok a ↔ w = f a) (hv : ∀ a, (f a).Valid) : LawfulValue α :=
   ⟨fun a => ((h a).2 _).mpr (h a).1, fun a => (h a).1 ▸ hv a⟩
 
@@ -47,14 +47,14 @@ instance : LawfulValue Float where
         rw [hd]
         rfl
 
-theorem mapM_toValue {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] :
+private theorem mapM_toValue {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] :
     ∀ (xs : List α), (xs.map toValue).mapM fromValue? = .ok xs
   | [] => rfl
   | x :: xs => by
     simp only [List.map_cons, List.mapM_cons, LawfulValue.fromValue_toValue, mapM_toValue xs]
     rfl
 
-theorem itemsValid_toValue {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] :
+private theorem itemsValid_toValue {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] :
     ∀ (xs : List α), itemsValid (xs.map toValue) = true
   | [] => rfl
   | x :: xs => by
@@ -94,13 +94,13 @@ instance {α : Type u} [ToValue α] [FromValue α] [NotNull α] [LawfulValue α]
     | none => rfl
     | some a => exact LawfulValue.toValue_valid a
 
-theorem membersValid_toValue {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] :
+private theorem membersValid_toValue {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] :
     ∀ (l : List (String × α)), membersValid (l.map fun (k, a) => (k, toValue a)) = true
   | [] => rfl
   | (k, a) :: l => by
     simp only [List.map_cons, membersValid, LawfulValue.toValue_valid a, membersValid_toValue l, Bool.and_self]
 
-theorem mapM_members_toValue {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] :
+private theorem mapM_members_toValue {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] :
     ∀ (l : List (String × α)),
       (l.map fun (k, a) => (k, toValue a)).mapM (fun (k, v) => (k, ·) <$> fromValue? v) = .ok l
   | [] => rfl
@@ -118,7 +118,7 @@ instance {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] : LawfulValu
     rw [List.map_map, List.pairwise_map]
     exact Std.ExtTreeMap.ordered_keys_toList.imp fun h => Std.compare_eq_lt.mp h
 
-theorem lawful_of_text {α : Type u} [ToValue α] [FromValue α] {text : α → String}
+private theorem lawful_of_text {α : Type u} [ToValue α] [FromValue α] {text : α → String}
     (h : ∀ a, toValue a = .string (text a) ∧ ∀ w, fromValue? w = .ok a ↔ w = .string (text a)) : LawfulValue α :=
   lawful_of_codec h fun _ => rfl
 

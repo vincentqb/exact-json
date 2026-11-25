@@ -8,7 +8,7 @@ namespace ExactJSON
 
 namespace Decimal
 
-theorem strip_mul_pow (c : Nat) (hc : c % 10 ≠ 0) (j : Nat) (q : Int) :
+private theorem strip_mul_pow (c : Nat) (hc : c % 10 ≠ 0) (j : Nat) (q : Int) :
     strip (c * 10 ^ j) (q - j) = (c, q) := by
   induction j generalizing q with
   | zero =>
@@ -38,7 +38,7 @@ theorem digits_mod {d : Decimal} (hd : d.digits ≠ 0) : d.digits % 10 ≠ 0 := 
   unfold Normal at this
   rwa [ite_eq_right hd] at this
 
-theorem exponent_zero {d : Decimal} (hd : d.digits = 0) : d.exponent = 0 := by
+private theorem exponent_zero {d : Decimal} (hd : d.digits = 0) : d.exponent = 0 := by
   have := d.normal
   unfold Normal at this
   rwa [ite_eq_left hd] at this
@@ -55,7 +55,7 @@ theorem normalize_negative (negative : Bool) (m : Nat) (q : Int) : (normalize ne
   unfold normalize
   split <;> rfl
 
-theorem normalize_mul_pow (negative : Bool) (c : Nat) (hc : c % 10 ≠ 0) (j : Nat) (q : Int) :
+private theorem normalize_mul_pow (negative : Bool) (c : Nat) (hc : c % 10 ≠ 0) (j : Nat) (q : Int) :
     normalize negative (c * 10 ^ j) (q - j) = ⟨negative, c, q, normal_of_mod hc q⟩ := by
   have hc0 : 0 < c := by omega
   have hpos : c * 10 ^ j ≠ 0 := Nat.pos_iff_ne_zero.mp (Nat.mul_pos hc0 (Nat.pow_pos (by decide)))

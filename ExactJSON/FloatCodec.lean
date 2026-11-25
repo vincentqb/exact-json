@@ -12,37 +12,37 @@ open FloatText ShortestLaws
 
 private theorem pure_eq_ok {α : Type} (a : α) : (pure a : Except String α) = .ok a := rfl
 
-theorem finiteFloat_of_isNaN {x : Float} (h : x.isNaN = true) : finiteFloat x = false := by
+private theorem finiteFloat_of_isNaN {x : Float} (h : x.isNaN = true) : finiteFloat x = false := by
   rw [eq_nan_of_isNaN h]
   decide +kernel
 
-theorem finiteFloat_of_isInf {x : Float} (h : x.isInf = true) : finiteFloat x = false := by
+private theorem finiteFloat_of_isInf {x : Float} (h : x.isInf = true) : finiteFloat x = false := by
   by_cases hp : x > 0
   · rw [eq_inf_of_isInf h hp]
     decide +kernel
   · rw [eq_neg_inf_of_isInf h hp]
     decide +kernel
 
-theorem finite_of_shortest {x : Float} {d : Decimal} (h : shortest x = some d) : finiteFloat x = true := by
+private theorem finite_of_shortest {x : Float} {d : Decimal} (h : shortest x = some d) : finiteFloat x = true := by
   cases hf : finiteFloat x
   · unfold shortest at h
     simp [hf] at h
   · rfl
 
-theorem shortest_none {x : Float} (h : finiteFloat x = false) : shortest x = none := by
+private theorem shortest_none {x : Float} (h : finiteFloat x = false) : shortest x = none := by
   unfold shortest
   simp [h]
 
-theorem toValue_float_finite {x : Float} {d : Decimal} (hs : shortest x = some d) : toValue x = .decimal d := by
+private theorem toValue_float_finite {x : Float} {d : Decimal} (hs : shortest x = some d) : toValue x = .decimal d := by
   show (match shortest x with | some d => _ | none => _) = _
   rw [hs]
 
-theorem toValue_float_special {x : Float} (hf : finiteFloat x = false) :
+private theorem toValue_float_special {x : Float} (hf : finiteFloat x = false) :
     toValue x = .string (if x.isNaN then "NaN" else if x > 0 then "Infinity" else "-Infinity") := by
   show (match shortest x with | some d => _ | none => _) = _
   rw [shortest_none hf]
 
-theorem fromValue_float_iff (w : Value) (x : Float) :
+private theorem fromValue_float_iff (w : Value) (x : Float) :
     fromValue? w = .ok x ↔
       (∃ d, w = .decimal d ∧ shortest x = some d) ∨ (w = .string "NaN" ∧ x = Float.nan) ∨
         (w = .string "Infinity" ∧ x = Float.inf) ∨ (w = .string "-Infinity" ∧ x = -Float.inf) := by

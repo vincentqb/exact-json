@@ -16,7 +16,7 @@ def digitsValueFast (ds : List Char) : Nat :=
 termination_by ds.length
 decreasing_by all_goals (simp only [List.length_take, List.length_drop]; omega)
 
-theorem ofDigitChars_init (m : List Char) (init : Nat) :
+private theorem ofDigitChars_init (m : List Char) (init : Nat) :
     Nat.ofDigitChars 10 m init = init * 10 ^ m.length + Nat.ofDigitChars 10 m 0 := by
   induction m generalizing init with
   | nil => simp [Nat.ofDigitChars_nil]
@@ -27,7 +27,7 @@ theorem ofDigitChars_init (m : List Char) (init : Nat) :
     rw [Nat.add_mul]
     ac_rfl
 
-theorem digitsValueFast_eq' : ∀ (n : Nat) (ds : List Char), ds.length = n → digitsValueFast ds = digitsValue ds := by
+private theorem digitsValueFast_eq' : ∀ (n : Nat) (ds : List Char), ds.length = n → digitsValueFast ds = digitsValue ds := by
   intro n
   induction n using Nat.strongRecOn with
   | _ n ih =>
@@ -72,7 +72,7 @@ theorem strip_eq (m : Nat) (q : Int) :
   rw [strip]
   simp only [dite_eq_ite]
 
-theorem strip_div : ∀ (k m : Nat) (q : Int), 0 < m → m % 10 ^ k = 0 → strip m q = strip (m / 10 ^ k) (q + k)
+private theorem strip_div : ∀ (k m : Nat) (q : Int), 0 < m → m % 10 ^ k = 0 → strip m q = strip (m / 10 ^ k) (q + k)
   | 0, m, q, _, _ => by simp
   | k + 1, m, q, hm, hk => by
     have h10 : m % 10 = 0 := by
@@ -93,10 +93,10 @@ theorem strip_div : ∀ (k m : Nat) (q : Int), 0 < m → m % 10 ^ k = 0 → stri
     push_cast
     omega
 
-theorem strip_stop (m : Nat) (q : Int) (h : m % 10 ≠ 0) : strip m q = (m, q) := by
+private theorem strip_stop (m : Nat) (q : Int) (h : m % 10 ≠ 0) : strip m q = (m, q) := by
   rw [strip_eq, ite_eq_right (by omega)]
 
-theorem divideOut_eq : ∀ (n m : Nat) (q : Int), 0 < m → m % 10 ^ 2 ^ n ≠ 0 →
+private theorem divideOut_eq : ∀ (n m : Nat) (q : Int), 0 < m → m % 10 ^ 2 ^ n ≠ 0 →
     divideOut m q (tenSquares n) = strip m q
   | 0, m, q, _, h => by
     simp only [tenSquares, divideOut]
@@ -117,7 +117,7 @@ theorem divideOut_eq : ∀ (n m : Nat) (q : Int), 0 < m → m % 10 ^ 2 ^ n ≠ 0
     · rename_i hd
       exact divideOut_eq n m q hm hd
 
-theorem stripFast_eq (m : Nat) (q : Int) : stripFast m q = strip m q := by
+private theorem stripFast_eq (m : Nat) (q : Int) : stripFast m q = strip m q := by
   unfold stripFast
   split
   · rename_i h
@@ -140,7 +140,7 @@ instance (digits : Nat) (exponent : Int) : Decidable (Normal digits exponent) :=
   unfold Normal
   infer_instance
 
-theorem strip_digits (m : Nat) (q : Int) (hm : 0 < m) : (strip m q).1 % 10 ≠ 0 ∧ 0 < (strip m q).1 := by
+private theorem strip_digits (m : Nat) (q : Int) (hm : 0 < m) : (strip m q).1 % 10 ≠ 0 ∧ 0 < (strip m q).1 := by
   induction m using Nat.strongRecOn generalizing q with
   | _ m ih =>
     rw [strip_eq]

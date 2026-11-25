@@ -6,7 +6,7 @@ public import ExactJSON.Text
 
 namespace ExactJSON
 
-theorem pushChar_escapeChar (c : Char) : (pushChar "" c).toList = (escapeChar c).toList := by
+private theorem pushChar_escapeChar (c : Char) : (pushChar "" c).toList = (escapeChar c).toList := by
   by_cases h1 : c = '"'
   · subst h1; simp [pushChar, escapeChar]
   by_cases h2 : c = '\\'
@@ -33,21 +33,21 @@ theorem pushChar_escapeChar (c : Char) : (pushChar "" c).toList = (escapeChar c)
       Bool.not_false, Bool.false_eq_true, ite_false, ite_true]
     simp
 
-theorem escapeList_eq (cs : List Char) : escapeList cs = (String.join (cs.map escapeChar)).toList := by
+private theorem escapeList_eq (cs : List Char) : escapeList cs = (String.join (cs.map escapeChar)).toList := by
   induction cs with
   | nil => simp [escapeList]
   | cons c cs ih =>
     rw [escapeList_cons, pushChar_escapeChar, ih]
     simp [String.join_cons, String.toList_append]
 
-theorem stringText_toList (s : String) : (stringText s).toList = '"' :: (escapeList s.toList ++ ['"']) := by
+private theorem stringText_toList (s : String) : (stringText s).toList = '"' :: (escapeList s.toList ++ ['"']) := by
   simp [stringText, String.toList_append, escapeList_eq]
 
 namespace Value
 
 mutual
 
-theorem render_write : (v : Value) → (render v).toList = (write v).toList
+private theorem render_write : (v : Value) → (render v).toList = (write v).toList
   | .null => by rw [text_null]; rfl
   | .boolean b => by cases b <;> rw [text_boolean] <;> rfl
   | .integer n => by simp [write, render, renderTo, intText_eq]
@@ -60,7 +60,7 @@ theorem render_write : (v : Value) → (render v).toList = (write v).toList
     rw [text_table, members_write members]
     simp [write, String.toList_append]
 
-theorem items_write : (items : List Value) →
+private theorem items_write : (items : List Value) →
     itemsText items = (writeItems items).toList
   | [] => by simp [itemsText, renderItems, writeItems]
   | [v] => by rw [itemsText_singleton, render_write v]; simp [writeItems]
@@ -68,7 +68,7 @@ theorem items_write : (items : List Value) →
     rw [itemsText_cons, render_write v, items_write (w :: rest)]
     simp [writeItems, String.toList_append]
 
-theorem members_write : (members : List (String × Value)) →
+private theorem members_write : (members : List (String × Value)) →
     membersText members = (writeMembers members).toList
   | [] => by simp [membersText, renderMembers, writeMembers]
   | [(k, v)] => by
