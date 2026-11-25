@@ -195,7 +195,7 @@ private theorem str_run {cs : List Char} {s : String} (h : Str cs s) (st : State
   simp [run_cons, step, stepString, strStep, closeString]
 
 private theorem key_run {k : List Char} {key : String} (h : Str k key) (st : State) {ms : List (String × Value)}
-    {keys : Std.HashSet String} {pending : String} {fs : List Frame} (hm : st.mode = .key)
+    {keys : Std.TreeSet String compare} {pending : String} {fs : List Frame} (hm : st.mode = .key)
     (hf : st.frames = .table ms keys pending :: fs) (hk : keys.contains key = false) :
     run st k = some ⟨st.budget, .table ms (keys.insert key) key :: fs, st.result, .colon⟩ := by
   obtain ⟨t, held, rfl, ht, rfl⟩ := h
@@ -206,7 +206,7 @@ private theorem key_run {k : List Char} {key : String} (h : Str k key) (st : Sta
   simp only [Option.bind_some]
   rw [run_append, chars_run ht st true []]
   have hk' : String.ofList held ∉ keys := by
-    rw [Std.HashSet.mem_iff_contains, hk]
+    rw [Std.TreeSet.mem_iff_contains, hk]
     simp
   simp [run_cons, step, stepString, strStep, closeString, closeKey, hf, hk']
 
@@ -594,7 +594,7 @@ private theorem deliver_array {st : State} {items : List Value} {fs : List Frame
   subst hf
   rfl
 
-private theorem deliver_table {st : State} {ms : List (String × Value)} {keys : Std.HashSet String} {key : String}
+private theorem deliver_table {st : State} {ms : List (String × Value)} {keys : Std.TreeSet String compare} {key : String}
     {fs : List Frame} (hf : st.frames = .table ms keys key :: fs) (v : Value) :
     deliver st v = ⟨st.budget, .table ((key, v) :: ms) keys key :: fs, st.result, .after⟩ := by
   rcases st with ⟨b, fs', r, m⟩
@@ -602,44 +602,50 @@ private theorem deliver_table {st : State} {ms : List (String × Value)} {keys :
   subst hf
   rfl
 
-private theorem contains_insert_iff {keys : Std.HashSet String} {ks : List String}
+private theorem deliver_reopen (st : State) (h : 0 < st.budget) (m : Mode) (v : Value) :
+    deliver ⟨st.budget - 1 + 1, st.frames, st.result, m⟩ v = deliver st v := by
+  rw [Nat.sub_add_cancel h]
+  exact deliver_mode st m v
+
+private theorem contains_insert_iff {keys : Std.TreeSet String compare} {ks : List String}
     (h : ∀ k, keys.contains k = true ↔ k ∈ ks) (key : String) :
     ∀ k, (keys.insert key).contains k = true ↔ k ∈ key :: ks := by
   intro k
-  rw [Std.HashSet.contains_insert, Bool.or_eq_true, h, List.mem_cons, beq_iff_eq, eq_comm]
+  rw [Std.TreeSet.contains_insert, Bool.or_eq_true, h, List.mem_cons, beq_iff_eq, Std.compare_eq_iff_eq, eq_comm]
 
 mutual
 
 private theorem val_run : ∀ {cs : List Char} {v : Value}, Val cs v → ∀ (st : State), st.mode = .value →
-    v.depth + st.frames.length ≤ st.budget → ∃ st₁, run st cs = some st₁ ∧ flush st₁ = some (deliver st v)
+    v.depth ≤ st.budget → ∃ st₁, run st cs = some st₁ ∧ flush st₁ = some (deliver st v)
   | _, _, .null, st, hm, _ => ⟨_, run_word st hm .null, flush_after (mode_deliver _ _)⟩
   | _, _, .true, st, hm, _ => ⟨_, run_word st hm .true, flush_after (mode_deliver _ _)⟩
   | _, _, .false, st, hm, _ => ⟨_, run_word st hm .false, flush_after (mode_deliver _ _)⟩
   | _, _, .number h, st, hm, _ => num_run h st hm
   | _, _, .string h, st, hm, _ => ⟨_, str_run h st hm, flush_after (mode_deliver _ _)⟩
   | _, _, .emptyArray (w := w) hw, st, hm, hd => by
-    have hlt : st.frames.length < st.budget := by
+    have hlt : 0 < st.budget := by
       rw [depth_array] at hd
       omega
     refine ⟨deliver st (.array #[]), ?_, flush_after (mode_deliver _ _)⟩
-    have s : step st '[' = some { st with frames := .array [] :: st.frames, mode := .value } := by
+    have s : step st '[' = some { st with budget := st.budget - 1, frames := .array [] :: st.frames, mode := .value } := by
       simp [step, hm, stepValue, startValue, isWs, openFrame, hlt]
     rw [List.cons_append, run_cons, s]
     simp only [Option.bind_some]
     rw [run_append, run_ws (Or.inl rfl) hw]
     simp [run_cons, step, stepValue, isWs, closeArray]
+    exact deliver_reopen st hlt _ _
   | _, _, .array (a := a) (cs := cs) (b := b) (vs := vs) ha he hb, st, hm, hd => by
-    have hlt : st.frames.length < st.budget := by
+    have hlt : 0 < st.budget := by
       rw [depth_array] at hd
       omega
     refine ⟨deliver st (.array vs.toArray), ?_, flush_after (mode_deliver _ _)⟩
-    have s : step st '[' = some { st with frames := .array [] :: st.frames, mode := .value } := by
+    have s : step st '[' = some { st with budget := st.budget - 1, frames := .array [] :: st.frames, mode := .value } := by
       simp [step, hm, stepValue, startValue, isWs, openFrame, hlt]
     rw [show ('[' :: a ++ cs ++ b ++ [']'] : List Char) = '[' :: (a ++ (cs ++ (b ++ [']']))) by simp, run_cons, s]
     simp only [Option.bind_some]
     rw [run_append, run_ws (Or.inl rfl) ha]
     simp only [Option.bind_some]
-    obtain ⟨st₁, h₁, h₂⟩ := elements_run he { st with frames := .array [] :: st.frames, mode := .value }
+    obtain ⟨st₁, h₁, h₂⟩ := elements_run he { st with budget := st.budget - 1, frames := .array [] :: st.frames, mode := .value }
       [] st.frames rfl rfl
       (fun x hx => by
         have := le_itemsDepth hx
@@ -650,32 +656,34 @@ private theorem val_run : ∀ {cs : List Char} {v : Value}, Val cs v → ∀ (st
     simp only [Option.bind_some]
     rw [flush_sep h₂ hb (c := ']') rfl [], run_append, run_ws (Or.inr (Or.inr (Or.inr rfl))) hb]
     simp [run_cons, step, stepAfter, isWs, closeArray]
+    exact deliver_reopen st hlt _ _
   | _, _, .emptyTable (w := w) hw, st, hm, hd => by
-    have hlt : st.frames.length < st.budget := by
+    have hlt : 0 < st.budget := by
       rw [depth_table] at hd
       omega
     refine ⟨deliver st (.table #[]), ?_, flush_after (mode_deliver _ _)⟩
-    have s : step st '{' = some { st with frames := .table [] {} "" :: st.frames, mode := .key } := by
+    have s : step st '{' = some { st with budget := st.budget - 1, frames := .table [] {} "" :: st.frames, mode := .key } := by
       simp [step, hm, stepValue, startValue, isWs, openFrame, hlt]
     rw [List.cons_append, run_cons, s]
     simp only [Option.bind_some]
     rw [run_append, run_ws (Or.inr (Or.inl rfl)) hw]
     simp [run_cons, step, stepKey, isWs, closeTable, sortMembers]
+    exact deliver_reopen st hlt _ _
   | _, _, .table (a := a) (cs := cs) (b := b) (ms := ms) (sorted := sorted) ha hms hb hperm hsorted, st, hm, hd => by
-    have hlt : st.frames.length < st.budget := by
+    have hlt : 0 < st.budget := by
       rw [depth_table] at hd
       omega
     have hnd : (ms.map (·.1)).Nodup := ((hperm.map (fun x : String × Value => x.1)).nodup_iff).mp
       (show (sorted.map (fun x : String × Value => x.1)).Nodup from hsorted.imp Std.ne_of_lt)
     refine ⟨deliver st (.table sorted.toArray), ?_, flush_after (mode_deliver _ _)⟩
-    have s : step st '{' = some { st with frames := .table [] {} "" :: st.frames, mode := .key } := by
+    have s : step st '{' = some { st with budget := st.budget - 1, frames := .table [] {} "" :: st.frames, mode := .key } := by
       simp [step, hm, stepValue, startValue, isWs, openFrame, hlt]
     rw [show ('{' :: a ++ cs ++ b ++ ['}'] : List Char) = '{' :: (a ++ (cs ++ (b ++ ['}']))) by simp, run_cons, s]
     simp only [Option.bind_some]
     rw [run_append, run_ws (Or.inr (Or.inl rfl)) ha]
     simp only [Option.bind_some]
     obtain ⟨st₁, keys', p', h₁, h₂, -⟩ := members_run hms
-      { st with frames := .table [] {} "" :: st.frames, mode := .key }
+      { st with budget := st.budget - 1, frames := .table [] {} "" :: st.frames, mode := .key }
       [] {} "" st.frames rfl rfl (by simp) (by simpa using hnd)
       (fun x hx => by
         have := le_membersDepth (hperm.symm.subset hx)
@@ -686,10 +694,11 @@ private theorem val_run : ∀ {cs : List Char} {v : Value}, Val cs v → ∀ (st
     simp only [Option.bind_some]
     rw [flush_sep h₂ hb (c := '}') rfl [], run_append, run_ws (Or.inr (Or.inr (Or.inr rfl))) hb]
     simp [run_cons, step, stepAfter, isWs, closeTable, sortMembers_eq hperm hsorted]
+    exact deliver_reopen st hlt _ _
 
 private theorem elements_run : ∀ {cs : List Char} {vs : List Value}, Elements cs vs →
     ∀ (st : State) (items : List Value) (fs : List Frame), st.mode = .value → st.frames = .array items :: fs →
-    (∀ x ∈ vs, x.depth + st.frames.length ≤ st.budget) →
+    (∀ x ∈ vs, x.depth ≤ st.budget) →
     ∃ st₁, run st cs = some st₁ ∧ flush st₁ = some ⟨st.budget, .array (vs.reverse ++ items) :: fs, st.result, .after⟩
   | _, _, .last hv, st, items, fs, hm, hf, hd => by
     obtain ⟨st₁, h₁, h₂⟩ := val_run hv st hm (hd _ List.mem_cons_self)
@@ -717,10 +726,10 @@ private theorem elements_run : ∀ {cs : List Char} {vs : List Value}, Elements 
     exact ⟨st₄, h₄, by rw [h₅]; simp⟩
 
 private theorem members_run : ∀ {cs : List Char} {ms : List (String × Value)}, Members cs ms →
-    ∀ (st : State) (ms₀ : List (String × Value)) (keys : Std.HashSet String) (pending : String) (fs : List Frame),
+    ∀ (st : State) (ms₀ : List (String × Value)) (keys : Std.TreeSet String compare) (pending : String) (fs : List Frame),
     st.mode = .key → st.frames = .table ms₀ keys pending :: fs →
     (∀ k, keys.contains k = true ↔ k ∈ ms₀.map (·.1)) → (ms.map (·.1) ++ ms₀.map (·.1)).Nodup →
-    (∀ x ∈ ms, x.2.depth + st.frames.length ≤ st.budget) →
+    (∀ x ∈ ms, x.2.depth ≤ st.budget) →
     ∃ st₁ keys' pending', run st cs = some st₁ ∧
       flush st₁ = some ⟨st.budget, .table (ms.reverse ++ ms₀) keys' pending' :: fs, st.result, .after⟩ ∧
       (∀ k, keys'.contains k = true ↔ k ∈ (ms.reverse ++ ms₀).map (·.1))
@@ -820,7 +829,7 @@ private theorem text_run {d : Nat} {cs : List Char} {v : Value} (h : Text cs v) 
       run_ws (Or.inr (Or.inr (Or.inr (mode_deliver _ _)))) hc]
     simp [finish, flush, done, deliver, start]
 
-private def KeysOf (keys : Std.HashSet String) (ks : List String) : Prop := ∀ k, keys.contains k = true ↔ k ∈ ks
+private def KeysOf (keys : Std.TreeSet String compare) (ks : List String) : Prop := ∀ k, keys.contains k = true ↔ k ∈ ks
 
 private def ItemPos (items : List Value) (t : List Char) : Prop :=
   (items = [] ∧ ∃ a, t = '[' :: a ∧ Ws a) ∨
@@ -849,10 +858,13 @@ private def MembersOk (budget n : Nat) (ms : List (String × Value)) : Prop :=
 
 private def Outer (budget : Nat) : List Frame → Option Value → List Char → Prop
   | [], r, t => r = none ∧ Ws t
-  | .array items :: fs, r, t => ∃ t₁ t₂, t = t₁ ++ t₂ ∧ Outer budget fs r t₁ ∧ fs.length < budget ∧
-      ItemsOk budget fs.length items ∧ ItemPos items t₂
-  | .table ms keys key :: fs, r, t => ∃ t₁ t₂, t = t₁ ++ t₂ ∧ Outer budget fs r t₁ ∧ fs.length < budget ∧
-      MembersOk budget fs.length ms ∧ key ∉ ms.map (·.1) ∧ KeysOf keys (key :: ms.map (·.1)) ∧ MemberPos ms key t₂
+  | .array items :: fs, r, t => ∃ t₁ t₂, t = t₁ ++ t₂ ∧ Outer budget fs r t₁ ∧ ItemsOk budget fs.length items ∧
+      ItemPos items t₂
+  | .table ms keys key :: fs, r, t => ∃ t₁ t₂, t = t₁ ++ t₂ ∧ Outer budget fs r t₁ ∧ MembersOk budget fs.length ms ∧
+      key ∉ ms.map (·.1) ∧ KeysOf keys (key :: ms.map (·.1)) ∧ MemberPos ms key t₂
+
+private theorem outer_cast {B B' : Nat} {fs : List Frame} {r : Option Value} {t : List Char} (h : Outer B fs r t)
+    (e : B = B') : Outer B' fs r t := e ▸ h
 
 private theorem ws_append {a b : List Char} (ha : Ws a) (hb : Ws b) : Ws (a ++ b) := by
   intro c hc
@@ -937,31 +949,26 @@ private def NumPre (tok : List Char) (n : Num) : Prop :=
 
 private def Inv (cs : List Char) (st : State) : Prop :=
   match st.mode, st.frames with
-  | .value, fs => Outer st.budget fs st.result cs
+  | .value, fs => Outer (st.budget + fs.length) fs st.result cs
   | .literal w k, fs =>
-    ∃ pre, cs = pre ++ w.chars.take k ∧ 0 < k ∧ k < w.chars.length ∧ Outer st.budget fs st.result pre
-  | .number n, fs => ∃ pre tok, cs = pre ++ tok ∧ Outer st.budget fs st.result pre ∧ NumPre tok n
-  | .string false held e, fs => ∃ pre tok, cs = pre ++ '"' :: tok ∧ Outer st.budget fs st.result pre ∧ StrPre tok held e
+    ∃ pre, cs = pre ++ w.chars.take k ∧ 0 < k ∧ k < w.chars.length ∧ Outer (st.budget + fs.length) fs st.result pre
+  | .number n, fs => ∃ pre tok, cs = pre ++ tok ∧ Outer (st.budget + fs.length) fs st.result pre ∧ NumPre tok n
+  | .string false held e, fs =>
+    ∃ pre tok, cs = pre ++ '"' :: tok ∧ Outer (st.budget + fs.length) fs st.result pre ∧ StrPre tok held e
   | .string true held e, .table ms keys _ :: fs => ∃ pre t₀ tok, cs = pre ++ t₀ ++ '"' :: tok ∧
-      Outer st.budget fs st.result pre ∧ fs.length < st.budget ∧ MembersOk st.budget fs.length ms ∧
+      Outer (st.budget + fs.length + 1) fs st.result pre ∧ MembersOk (st.budget + fs.length + 1) fs.length ms ∧
       KeysOf keys (ms.map (·.1)) ∧ KeyPos ms t₀ ∧ StrPre tok held e
-  | .key, .table ms keys _ :: fs => ∃ pre t₀, cs = pre ++ t₀ ∧ Outer st.budget fs st.result pre ∧
-      fs.length < st.budget ∧ MembersOk st.budget fs.length ms ∧ KeysOf keys (ms.map (·.1)) ∧ KeyPos ms t₀
-  | .colon, .table ms keys key :: fs => ∃ pre t₀, cs = pre ++ t₀ ∧ Outer st.budget fs st.result pre ∧
-      fs.length < st.budget ∧ MembersOk st.budget fs.length ms ∧ key ∉ ms.map (·.1) ∧
+  | .key, .table ms keys _ :: fs => ∃ pre t₀, cs = pre ++ t₀ ∧ Outer (st.budget + fs.length + 1) fs st.result pre ∧
+      MembersOk (st.budget + fs.length + 1) fs.length ms ∧ KeysOf keys (ms.map (·.1)) ∧ KeyPos ms t₀
+  | .colon, .table ms keys key :: fs => ∃ pre t₀, cs = pre ++ t₀ ∧ Outer (st.budget + fs.length + 1) fs st.result pre ∧
+      MembersOk (st.budget + fs.length + 1) fs.length ms ∧ key ∉ ms.map (·.1) ∧
       KeysOf keys (key :: ms.map (·.1)) ∧ ColonPos ms key t₀
   | .after, [] => ∃ a vt v b, cs = a ++ vt ++ b ∧ st.result = some v ∧ Ws a ∧ Val vt v ∧ Ws b ∧ v.depth ≤ st.budget
-  | .after, .array items :: fs => ∃ pre t₀, cs = pre ++ t₀ ∧ Outer st.budget fs st.result pre ∧
-      fs.length < st.budget ∧ ItemsOk st.budget fs.length items ∧ ItemsAfter items t₀
-  | .after, .table ms keys _ :: fs => ∃ pre t₀, cs = pre ++ t₀ ∧ Outer st.budget fs st.result pre ∧
-      fs.length < st.budget ∧ MembersOk st.budget fs.length ms ∧ KeysOf keys (ms.map (·.1)) ∧ MembersAfter ms t₀
+  | .after, .array items :: fs => ∃ pre t₀, cs = pre ++ t₀ ∧ Outer (st.budget + fs.length + 1) fs st.result pre ∧
+      ItemsOk (st.budget + fs.length + 1) fs.length items ∧ ItemsAfter items t₀
+  | .after, .table ms keys _ :: fs => ∃ pre t₀, cs = pre ++ t₀ ∧ Outer (st.budget + fs.length + 1) fs st.result pre ∧
+      MembersOk (st.budget + fs.length + 1) fs.length ms ∧ KeysOf keys (ms.map (·.1)) ∧ MembersAfter ms t₀
   | _, _ => False
-
-private theorem outer_length_le : ∀ {b : Nat} {fs : List Frame} {r : Option Value} {t : List Char}, Outer b fs r t →
-    fs.length ≤ b
-  | _, [], _, _, _ => Nat.zero_le _
-  | _, .array _ :: _, _, _, ⟨_, _, _, _, hlt, _⟩ => hlt
-  | _, .table _ _ _ :: _, _, _, ⟨_, _, _, _, hlt, _⟩ => hlt
 
 private theorem elements_ne_nil {es : List Char} {xs : List Value} (h : Elements es xs) : xs ≠ [] := by
   cases h <;> simp
@@ -1023,14 +1030,14 @@ private theorem outer_ws {b : Nat} {fs : List Frame} {r : Option Value} {t : Lis
   | cons f fs =>
     cases f with
     | array items =>
-      obtain ⟨t₁, t₂, rfl, ho, hlt, hok, hpos⟩ := h
-      exact ⟨t₁, t₂ ++ [c], by simp, ho, hlt, hok, itemPos_ws hpos hc⟩
+      obtain ⟨t₁, t₂, rfl, ho, hok, hpos⟩ := h
+      exact ⟨t₁, t₂ ++ [c], by simp, ho, hok, itemPos_ws hpos hc⟩
     | table ms keys key =>
-      obtain ⟨t₁, t₂, rfl, ho, hlt, hok, hnk, hk, hpos⟩ := h
-      exact ⟨t₁, t₂ ++ [c], by simp, ho, hlt, hok, hnk, hk, memberPos_ws hpos hc⟩
+      obtain ⟨t₁, t₂, rfl, ho, hok, hnk, hk, hpos⟩ := h
+      exact ⟨t₁, t₂ ++ [c], by simp, ho, hok, hnk, hk, memberPos_ws hpos hc⟩
 
-private theorem deliver_inv {b : Nat} {fs : List Frame} {r : Option Value} {pre : List Char} (h : Outer b fs r pre)
-    {vt : List Char} {v : Value} (hv : Val vt v) (hd : v.depth + fs.length ≤ b) (m : Mode) :
+private theorem deliver_inv {b : Nat} {fs : List Frame} {r : Option Value} {pre : List Char}
+    (h : Outer (b + fs.length) fs r pre) {vt : List Char} {v : Value} (hv : Val vt v) (hd : v.depth ≤ b) (m : Mode) :
     Inv (pre ++ vt) (deliver ⟨b, fs, r, m⟩ v) := by
   cases fs with
   | nil =>
@@ -1040,23 +1047,22 @@ private theorem deliver_inv {b : Nat} {fs : List Frame} {r : Option Value} {pre 
   | cons f fs =>
   cases f with
   | array items =>
-    obtain ⟨t₁, t₂, rfl, ho, hlt, hok, hpos⟩ := h
-    refine ⟨t₁, t₂ ++ vt, by simp, ho, hlt, ?_, ?_⟩
+    obtain ⟨t₁, t₂, rfl, ho, hok, hpos⟩ := h
+    refine ⟨t₁, t₂ ++ vt, by simp, ho, ?_, ?_⟩
     · intro x hx
       rcases List.mem_cons.mp hx with rfl | hx
-      · simp at hd ⊢
+      · simp only [budget_deliver]
         omega
       · exact hok x hx
     · rcases hpos with ⟨rfl, a, rfl, ha⟩ | ⟨a, es, b', c, rfl, ha, he, hb, hc⟩
       · exact ⟨a, vt, [], by simp, ha, by simpa using Elements.last hv, ws_nil⟩
       · exact ⟨a, es ++ b' ++ ',' :: c ++ vt, [], by simp, ha, by simpa using elements_snoc he hb hc hv, ws_nil⟩
   | table ms keys key =>
-    obtain ⟨t₁, t₂, rfl, ho, hlt, ⟨hdep, hnd⟩, hnk, hk, hpos⟩ := h
-    refine ⟨t₁, t₂ ++ vt, by simp, ho, hlt, ⟨?_, ?_⟩, by simpa using hk, ?_⟩
+    obtain ⟨t₁, t₂, rfl, ho, ⟨hdep, hnd⟩, hnk, hk, hpos⟩ := h
+    refine ⟨t₁, t₂ ++ vt, by simp, ho, ⟨?_, ?_⟩, by simpa using hk, ?_⟩
     · intro x hx
       rcases List.mem_cons.mp hx with rfl | hx
-      · simp at hd
-        simp
+      · simp only [budget_deliver]
         omega
       · exact hdep x hx
     · simp only [List.map_cons]
@@ -1067,8 +1073,9 @@ private theorem deliver_inv {b : Nat} {fs : List Frame} {r : Option Value} {pre 
       · exact ⟨a, mt ++ b'' ++ ',' :: c'' ++ k ++ b' ++ ':' :: c ++ vt, [], by simp, ha,
           by simpa using members_snoc hm hb'' hc'' hks hb' hc hv, ws_nil⟩
 
-private theorem deliver_inv' {b : Nat} {fs : List Frame} {r : Option Value} {pre t : List Char} (h : Outer b fs r pre)
-    {v : Value} (hv : Val t v) (hd : v.depth + fs.length ≤ b) (m : Mode) {cs : List Char} (hcs : cs = pre ++ t) :
+private theorem deliver_inv' {b : Nat} {fs : List Frame} {r : Option Value} {pre t : List Char}
+    (h : Outer (b + fs.length) fs r pre) {v : Value} (hv : Val t v) (hd : v.depth ≤ b) (m : Mode) {cs : List Char}
+    (hcs : cs = pre ++ t) :
     Inv cs (deliver ⟨b, fs, r, m⟩ v) := by
   subst hcs
   exact deliver_inv h hv hd m
@@ -1082,51 +1089,52 @@ private theorem inv_after_ws {cs : List Char} {b : Nat} {fs : List Frame} {r : O
   | cons f fs =>
     cases f with
     | array items =>
-      obtain ⟨pre, t₀, rfl, ho, hlt, hok, a, es, b', rfl, ha, he, hb'⟩ := h
-      exact ⟨pre, '[' :: a ++ es ++ (b' ++ [c]), by simp, ho, hlt, hok, a, es, b' ++ [c], rfl, ha, he, ws_snoc hb' hc⟩
+      obtain ⟨pre, t₀, rfl, ho, hok, a, es, b', rfl, ha, he, hb'⟩ := h
+      exact ⟨pre, '[' :: a ++ es ++ (b' ++ [c]), by simp, ho, hok, a, es, b' ++ [c], rfl, ha, he, ws_snoc hb' hc⟩
     | table ms keys key =>
-      obtain ⟨pre, t₀, rfl, ho, hlt, hok, hk, a, mt, b', rfl, ha, hm, hb'⟩ := h
-      exact ⟨pre, '{' :: a ++ mt ++ (b' ++ [c]), by simp, ho, hlt, hok, hk, a, mt, b' ++ [c], rfl, ha, hm,
+      obtain ⟨pre, t₀, rfl, ho, hok, hk, a, mt, b', rfl, ha, hm, hb'⟩ := h
+      exact ⟨pre, '{' :: a ++ mt ++ (b' ++ [c]), by simp, ho, hok, hk, a, mt, b' ++ [c], rfl, ha, hm,
         ws_snoc hb' hc⟩
 
 private theorem inv_after_comma_array {cs : List Char} {b : Nat} {items : List Value} {fs : List Frame}
     {r : Option Value}
     (h : Inv cs ⟨b, .array items :: fs, r, .after⟩) : Inv (cs ++ [',']) ⟨b, .array items :: fs, r, .value⟩ := by
-  obtain ⟨pre, t₀, rfl, ho, hlt, hok, a, es, b', rfl, ha, he, hb'⟩ := h
-  exact ⟨pre, '[' :: a ++ es ++ b' ++ [','], by simp, ho, hlt, hok, Or.inr ⟨a, es, b', [], rfl, ha, he, hb', ws_nil⟩⟩
+  obtain ⟨pre, t₀, rfl, ho, hok, a, es, b', rfl, ha, he, hb'⟩ := h
+  exact ⟨pre, '[' :: a ++ es ++ b' ++ [','], by simp, ho, hok, Or.inr ⟨a, es, b', [], rfl, ha, he, hb', ws_nil⟩⟩
 
 private theorem inv_after_comma_table {cs : List Char} {b : Nat} {ms : List (String × Value)}
-    {keys : Std.HashSet String}
+    {keys : Std.TreeSet String compare}
     {key : String} {fs : List Frame} {r : Option Value} (h : Inv cs ⟨b, .table ms keys key :: fs, r, .after⟩) :
     Inv (cs ++ [',']) ⟨b, .table ms keys key :: fs, r, .key⟩ := by
-  obtain ⟨pre, t₀, rfl, ho, hlt, hok, hk, a, mt, b', rfl, ha, hm, hb'⟩ := h
-  exact ⟨pre, '{' :: a ++ mt ++ b' ++ [','], by simp, ho, hlt, hok, hk, Or.inr ⟨a, mt, b',
+  obtain ⟨pre, t₀, rfl, ho, hok, hk, a, mt, b', rfl, ha, hm, hb'⟩ := h
+  exact ⟨pre, '{' :: a ++ mt ++ b' ++ [','], by simp, ho, hok, hk, Or.inr ⟨a, mt, b',
     [], rfl, ha, hm, hb', ws_nil⟩⟩
 
 private theorem inv_close_array {cs : List Char} {b : Nat} {items : List Value} {fs : List Frame} {r : Option Value}
     (h : Inv cs ⟨b, .array items :: fs, r, .after⟩) (m : Mode) :
-    Inv (cs ++ [']']) (deliver ⟨b, fs, r, m⟩ (.array items.reverse.toArray)) := by
+    Inv (cs ++ [']']) (deliver ⟨b + 1, fs, r, m⟩ (.array items.reverse.toArray)) := by
   dsimp only [Inv] at h
-  obtain ⟨pre, t₀, rfl, ho, hlt, hok, a, es, b', rfl, ha, he, hb'⟩ := h
-  refine deliver_inv' ho (Val.array ha he hb') ?_ m (by simp)
+  obtain ⟨pre, t₀, rfl, ho, hok, a, es, b', rfl, ha, he, hb'⟩ := h
+  refine deliver_inv' (by rwa [Nat.add_right_comm]) (Val.array ha he hb') ?_ m (by simp)
   rw [depth_array]
-  have := itemsDepth_le (m := fs.length + 1) (b := b) (by omega) (l := items.reverse)
+  have := itemsDepth_le (m := fs.length + 1) (b := b + fs.length + 1) (by omega) (l := items.reverse)
     (fun x hx => by have := hok x (List.mem_reverse.mp hx); omega)
   simp
   omega
 
-private theorem inv_close_table {cs : List Char} {b : Nat} {ms : List (String × Value)} {keys : Std.HashSet String}
+private theorem inv_close_table {cs : List Char} {b : Nat} {ms : List (String × Value)} {keys : Std.TreeSet String compare}
     {key : String} {fs : List Frame} {r : Option Value} (h : Inv cs ⟨b, .table ms keys key :: fs, r, .after⟩)
       (m : Mode) :
-    Inv (cs ++ ['}']) (deliver ⟨b, fs, r, m⟩ (.table (sortMembers ms.reverse).toArray)) := by
+    Inv (cs ++ ['}']) (deliver ⟨b + 1, fs, r, m⟩ (.table (sortMembers ms.reverse).toArray)) := by
   dsimp only [Inv] at h
-  obtain ⟨pre, t₀, rfl, ho, hlt, ⟨hdep, hnd⟩, hk, a, mt, b', rfl, ha, hm, hb'⟩ := h
+  obtain ⟨pre, t₀, rfl, ho, ⟨hdep, hnd⟩, hk, a, mt, b', rfl, ha, hm, hb'⟩ := h
   have hnd' : (ms.reverse.map (·.1)).Nodup := by
     rw [List.map_reverse]
     exact (List.reverse_perm _).nodup_iff.mpr hnd
-  refine deliver_inv' ho (Val.table ha hm hb' (sortMembers_perm _) (sortMembers_lt hnd')) ?_ m (by simp)
+  refine deliver_inv' (by rwa [Nat.add_right_comm]) (Val.table ha hm hb' (sortMembers_perm _) (sortMembers_lt hnd'))
+    ?_ m (by simp)
   rw [depth_table]
-  have := membersDepth_le (m := fs.length + 1) (b := b) (by omega) (l := sortMembers ms.reverse)
+  have := membersDepth_le (m := fs.length + 1) (b := b + fs.length + 1) (by omega) (l := sortMembers ms.reverse)
     (fun x hx => by
       have := hdep x (List.mem_reverse.mp ((sortMembers_perm _).subset hx))
       omega)
@@ -1575,7 +1583,7 @@ private theorem literal_inv {cs : List Char} {b : Nat} {fs : List Frame} {r : Op
       split at hs
       · rename_i hlen
         cases hs
-        refine deliver_inv' ho (val_word w) (by rw [depth_word]; simpa using outer_length_le ho) _ ?_
+        refine deliver_inv' ho (val_word w) (by rw [depth_word]; simp) _ ?_
         rw [List.append_assoc, htake, List.take_of_length_le (by omega)]
       · rename_i hlen
         cases hs
@@ -1584,7 +1592,7 @@ private theorem literal_inv {cs : List Char} {b : Nat} {fs : List Frame} {r : Op
   · cases hs
 
 private theorem value_inv {cs : List Char} {b : Nat} {fs : List Frame} {r : Option Value} {c : Char} {st' : State}
-    (h : Outer b fs r cs) (hs : stepValue ⟨b, fs, r, .value⟩ c = some st') : Inv (cs ++ [c]) st' := by
+    (h : Outer (b + fs.length) fs r cs) (hs : stepValue ⟨b, fs, r, .value⟩ c = some st') : Inv (cs ++ [c]) st' := by
   unfold stepValue at hs
   split at hs
   · rename_i hc
@@ -1599,9 +1607,10 @@ private theorem value_inv {cs : List Char} {b : Nat} {fs : List Frame} {r : Opti
         subst heq
         simp only [closeArray, Option.some.injEq] at hs
         subst hs
-        obtain ⟨t₁, t₂, rfl, ho, hlt, -, hpos⟩ := h
+        obtain ⟨t₁, t₂, rfl, ho, -, hpos⟩ := h
         rcases hpos with ⟨-, a, rfl, ha⟩ | ⟨a, es, b', c', -, -, he, -, -⟩
-        · refine deliver_inv' ho (Val.emptyArray ha) (by rw [depth_array]; simp [itemsDepth]; omega) _ (by simp)
+        · refine deliver_inv' (outer_cast ho (by simp only [List.length_cons]; omega)) (Val.emptyArray ha)
+            (by rw [depth_array]; simp [itemsDepth]) _ (by simp)
         · exact absurd rfl (elements_ne_nil he)
       · cases hs
     · unfold startValue at hs
@@ -1629,12 +1638,14 @@ private theorem value_inv {cs : List Char} {b : Nat} {fs : List Frame} {r : Opti
       · subst h5
         simp [openFrame] at hs
         obtain ⟨hlt, rfl⟩ := hs
-        exact ⟨cs, ['['], rfl, h, hlt, itemsOk_nil, Or.inl ⟨rfl, [], rfl, ws_nil⟩⟩
+        exact ⟨cs, ['['], rfl, outer_cast h (by simp only [List.length_cons]; omega), itemsOk_nil,
+          Or.inl ⟨rfl, [], rfl, ws_nil⟩⟩
       by_cases h6 : c = '{'
       · subst h6
         simp [openFrame] at hs
         obtain ⟨hlt, rfl⟩ := hs
-        exact ⟨cs, ['{'], rfl, h, hlt, membersOk_nil, keysOf_empty, Or.inl ⟨rfl, [], rfl, ws_nil⟩⟩
+        exact ⟨cs, ['{'], rfl, outer_cast h (by simp only; omega), membersOk_nil, keysOf_empty,
+          Or.inl ⟨rfl, [], rfl, ws_nil⟩⟩
       by_cases h7 : c = '-'
       · subst h7
         simp [startNumber] at hs
@@ -1655,17 +1666,17 @@ private theorem key_inv {cs : List Char} {b : Nat} {fs : List Frame} {r : Option
     (h : Inv cs ⟨b, fs, r, .key⟩) (hs : stepKey ⟨b, fs, r, .key⟩ c = some st') : Inv (cs ++ [c]) st' := by
   match fs, h with
   | .table ms keys key :: fs', h =>
-    obtain ⟨pre, t₀, rfl, ho, hlt, hok, hk, hkp⟩ := h
+    obtain ⟨pre, t₀, rfl, ho, hok, hk, hkp⟩ := h
     unfold stepKey at hs
     split at hs
     · rename_i hc
       cases hs
-      exact ⟨pre, t₀ ++ [c], by simp, ho, hlt, hok, hk, keyPos_ws hkp hc⟩
+      exact ⟨pre, t₀ ++ [c], by simp, ho, hok, hk, keyPos_ws hkp hc⟩
     · split at hs
       · rename_i _ hc
         subst hc
         cases hs
-        exact ⟨pre, t₀, [], by simp, ho, hlt, hok, hk, hkp, Chars.nil⟩
+        exact ⟨pre, t₀, [], by simp, ho, hok, hk, hkp, Chars.nil⟩
       · split at hs
         · rename_i _ _ hc
           subst hc
@@ -1679,8 +1690,8 @@ private theorem key_inv {cs : List Char} {b : Nat} {fs : List Frame} {r : Option
             · have e : (Value.table (sortMembers ([] : List (String × Value)).reverse).toArray) = .table #[] := by
                 simp [sortMembers]
               rw [e]
-              exact deliver_inv' ho (Val.emptyTable ha) (by rw [depth_table]; simp [membersDepth] at hlt ⊢; omega) _
-                (by simp)
+              exact deliver_inv' (outer_cast ho (by dsimp only; omega)) (Val.emptyTable ha)
+                (by rw [depth_table]; simp [membersDepth]) _ (by simp)
             · exact absurd rfl (members_ne_nil hm)
           · cases hs
         · cases hs
@@ -1689,18 +1700,18 @@ private theorem colon_inv {cs : List Char} {b : Nat} {fs : List Frame} {r : Opti
     (h : Inv cs ⟨b, fs, r, .colon⟩) (hs : stepColon ⟨b, fs, r, .colon⟩ c = some st') : Inv (cs ++ [c]) st' := by
   match fs, h with
   | .table ms keys key :: fs', h =>
-    obtain ⟨pre, t₀, rfl, ho, hlt, hok, hnk, hk, t₁, k, b', rfl, hkp, hks, hb'⟩ := h
+    obtain ⟨pre, t₀, rfl, ho, hok, hnk, hk, t₁, k, b', rfl, hkp, hks, hb'⟩ := h
     unfold stepColon at hs
     split at hs
     · rename_i hc
       cases hs
-      exact ⟨pre, t₁ ++ k ++ (b' ++ [c]), by simp, ho, hlt, hok, hnk, hk, t₁, k, b' ++ [c], rfl, hkp, hks,
+      exact ⟨pre, t₁ ++ k ++ (b' ++ [c]), by simp, ho, hok, hnk, hk, t₁, k, b' ++ [c], rfl, hkp, hks,
         ws_snoc hb' hc⟩
     · split at hs
       · rename_i _ hc
         subst hc
         cases hs
-        exact ⟨pre, t₁ ++ k ++ b' ++ [':'], by simp, ho, hlt, hok, hnk, hk, t₁ ++ k ++ b', [], by simp,
+        exact ⟨pre, t₁ ++ k ++ b' ++ [':'], by simp, ho, hok, hnk, hk, t₁ ++ k ++ b', [], by simp,
           ⟨t₁, k, b', rfl, hkp, hks, hb'⟩, ws_nil⟩
       · cases hs
 
@@ -1723,8 +1734,8 @@ private theorem string_inv {cs : List Char} {b : Nat} {fs : List Frame} {r : Opt
         cases f with
         | array items => exact absurd h id
         | table ms keys pk =>
-          obtain ⟨pre, t₀, tok, rfl, ho, hlt, hok, hk, hkp, hp⟩ := h
-          exact ⟨pre, t₀, tok ++ [c], by simp, ho, hlt, hok, hk, hkp, strPre_step hp hq hstr⟩
+          obtain ⟨pre, t₀, tok, rfl, ho, hok, hk, hkp, hp⟩ := h
+          exact ⟨pre, t₀, tok ++ [c], by simp, ho, hok, hk, hkp, strPre_step hp hq hstr⟩
   have viaStep : (e = .none → c ≠ '"') →
       (strStep held e c).map (fun p =>
         ({ budget := b, frames := fs, result := r, mode := .string key p.1 p.2 } : State)) =
@@ -1746,8 +1757,7 @@ private theorem string_inv {cs : List Char} {b : Nat} {fs : List Frame} {r : Opt
         simp only [closeString, Bool.false_eq_true, ite_false, Option.some.injEq] at hs
         subst hs
         obtain ⟨pre, tok, rfl, ho, hp⟩ := h
-        exact deliver_inv' ho (Val.string ⟨tok, held.reverse, rfl, hp, rfl⟩)
-          (by simp [Value.depth]; exact outer_length_le ho) _ (by simp)
+        exact deliver_inv' ho (Val.string ⟨tok, held.reverse, rfl, hp, rfl⟩) (by simp [Value.depth]) _ (by simp)
       | true =>
         cases fs with
         | nil => exact absurd h id
@@ -1755,14 +1765,14 @@ private theorem string_inv {cs : List Char} {b : Nat} {fs : List Frame} {r : Opt
         cases f with
         | array items => exact absurd h id
         | table ms keys pk =>
-          obtain ⟨pre, t₀, tok, rfl, ho, hlt, hok, hk, hkp, hp⟩ := h
+          obtain ⟨pre, t₀, tok, rfl, ho, hok, hk, hkp, hp⟩ := h
           simp only [closeString, ite_true, closeKey] at hs
           split at hs
           · cases hs
           · rename_i hnc
             cases hs
             have hnk : String.ofList held.reverse ∉ ms.map (·.1) := fun hm => hnc ((hk _).mpr hm)
-            exact ⟨pre, t₀ ++ ('"' :: tok ++ ['"']), by simp, ho, hlt, hok, hnk,
+            exact ⟨pre, t₀ ++ ('"' :: tok ++ ['"']), by simp, ho, hok, hnk,
               contains_insert_iff hk _, t₀, '"' :: tok ++ ['"'], [], by simp, hkp,
               ⟨tok, held.reverse, rfl, hp, rfl⟩, ws_nil⟩
     · rename_i hc
@@ -1788,7 +1798,7 @@ private theorem number_inv {cs : List Char} {b : Nat} {fs : List Frame} {r : Opt
     exact ⟨pre, tok ++ [c], by simp, ho, numPre_step hp hn⟩
   · rename_i hn
     have hv := Val.number (numPre_number hp (numStep_stop hn))
-    have hd := deliver_inv ho hv (by simpa [numValue, depth_numberOf] using outer_length_le ho) (.number n)
+    have hd := deliver_inv ho hv (by simp [numValue, depth_numberOf]) (.number n)
     exact after_inv' (mode_deliver _ _) hd hs
   · cases hs
 
@@ -1819,22 +1829,33 @@ private theorem run_inv : ∀ {cs pre : List Char} {st st' : State}, Inv pre st 
       have := run_inv (step_inv h hs) hr
       simpa using this
 
-private theorem budget_closeArray {st st' : State} (h : closeArray st = some st') : st'.budget = st.budget := by
+@[simp] private theorem length_deliver (st : State) (v : Value) : (deliver st v).frames.length = st.frames.length := by
+  rcases st with ⟨b, fs, r, m⟩
+  cases fs with
+  | nil => rfl
+  | cons f fs => cases f <;> rfl
+
+private def Bound (st : State) : Nat := st.budget + st.frames.length
+
+private theorem bound_closeArray {st st' : State} (h : closeArray st = some st') : Bound st' = Bound st := by
   unfold closeArray at h
   split at h
-  · cases h
-    simp
+  · rename_i items fs hf
+    cases h
+    simp only [Bound, budget_deliver, length_deliver, hf, List.length_cons]
+    omega
   · cases h
 
-private theorem budget_closeTable {st st' : State} (h : closeTable st = some st') : st'.budget = st.budget := by
+private theorem bound_closeTable {st st' : State} (h : closeTable st = some st') : Bound st' = Bound st := by
   unfold closeTable at h
   split at h
-  · cases h
-    simp
+  · rename_i ms keys key fs hf
+    cases h
+    simp only [Bound, budget_deliver, length_deliver, hf, List.length_cons]
+    omega
   · cases h
 
-private theorem budget_stepAfter {st st' : State} {c : Char}
-    (h : stepAfter st c = some st') : st'.budget = st.budget := by
+private theorem bound_stepAfter {st st' : State} {c : Char} (h : stepAfter st c = some st') : Bound st' = Bound st := by
   unfold stepAfter at h
   split at h
   · cases h
@@ -1845,106 +1866,103 @@ private theorem budget_stepAfter {st st' : State} {c : Char}
       · cases h
         rfl
       · split at h
-        · exact budget_closeArray h
+        · exact bound_closeArray h
         · cases h
     · split at h
       · cases h
         rfl
       · split at h
-        · exact budget_closeTable h
+        · exact bound_closeTable h
         · cases h
 
-private theorem budget_openFrame {st st' : State} {f : Frame} {m : Mode} (h : openFrame st f m = some st') :
-    st'.budget = st.budget := by
+private theorem bound_openFrame {st st' : State} {f : Frame} {m : Mode} (h : openFrame st f m = some st') :
+    Bound st' = Bound st := by
   unfold openFrame at h
   split at h
-  · cases h
-    rfl
+  · rename_i hlt
+    cases h
+    simp only [Bound, List.length_cons]
+    omega
   · cases h
 
-private theorem budget_startValue {st st' : State} {c : Char}
-    (h : startValue st c = some st') : st'.budget = st.budget := by
+private theorem bound_startValue {st st' : State} {c : Char} (h : startValue st c = some st') : Bound st' = Bound st := by
   unfold startValue at h
   repeat' split at h
-  all_goals first | (cases h; rfl) | exact budget_openFrame h | cases h
+  all_goals first | (cases h; rfl) | exact bound_openFrame h | cases h
 
-private theorem budget_stepValue {st st' : State} {c : Char}
-    (h : stepValue st c = some st') : st'.budget = st.budget := by
+private theorem bound_stepValue {st st' : State} {c : Char} (h : stepValue st c = some st') : Bound st' = Bound st := by
   unfold stepValue at h
   split at h
   · cases h
     rfl
   · split at h
     · split at h
-      · exact budget_closeArray h
+      · exact bound_closeArray h
       · cases h
-    · exact budget_startValue h
+    · exact bound_startValue h
 
-private theorem budget_stepKey {st st' : State} {c : Char} (h : stepKey st c = some st') : st'.budget = st.budget := by
+private theorem bound_stepKey {st st' : State} {c : Char} (h : stepKey st c = some st') : Bound st' = Bound st := by
   unfold stepKey at h
   repeat' split at h
-  all_goals first | (cases h; rfl) | exact budget_closeTable h | cases h
+  all_goals first | (cases h; rfl) | exact bound_closeTable h | cases h
 
-private theorem budget_stepColon {st st' : State} {c : Char}
-    (h : stepColon st c = some st') : st'.budget = st.budget := by
+private theorem bound_stepColon {st st' : State} {c : Char} (h : stepColon st c = some st') : Bound st' = Bound st := by
   unfold stepColon at h
   repeat' split at h
   all_goals first | (cases h; rfl) | cases h
 
-private theorem budget_stepLiteral {st st' : State} {w : Word} {k : Nat} {c : Char}
-    (h : stepLiteral st w k c = some st') :
-    st'.budget = st.budget := by
+private theorem bound_stepLiteral {st st' : State} {w : Word} {k : Nat} {c : Char}
+    (h : stepLiteral st w k c = some st') : Bound st' = Bound st := by
   unfold stepLiteral at h
   repeat' split at h
-  all_goals first | (cases h; simp) | (cases h; rfl) | cases h
+  all_goals first | (cases h; simp [Bound]) | (cases h; rfl) | cases h
 
-private theorem budget_closeString {st st' : State} {key : Bool} {held : List Char}
-    (h : closeString st key held = some st') :
-    st'.budget = st.budget := by
+private theorem bound_closeString {st st' : State} {key : Bool} {held : List Char}
+    (h : closeString st key held = some st') : Bound st' = Bound st := by
   unfold closeString closeKey at h
   repeat' split at h
-  all_goals first | (cases h; simp) | (cases h; rfl) | cases h
+  all_goals first | (cases h; simp_all [Bound]) | (cases h; rfl) | cases h
 
-private theorem budget_map_string {st st' : State} {key : Bool} {x : Option (List Char × Escape)}
-    (h : x.map (fun p => ({ st with mode := .string key p.1 p.2 } : State)) = some st') : st'.budget = st.budget := by
+private theorem bound_map_string {st st' : State} {key : Bool} {x : Option (List Char × Escape)}
+    (h : x.map (fun p => ({ st with mode := .string key p.1 p.2 } : State)) = some st') : Bound st' = Bound st := by
   cases x with
   | none => cases h
   | some p =>
     cases h
     rfl
 
-private theorem budget_stepString {st st' : State} {key : Bool} {held : List Char} {e : Escape} {c : Char}
-    (h : stepString st key held e c = some st') : st'.budget = st.budget := by
+private theorem bound_stepString {st st' : State} {key : Bool} {held : List Char} {e : Escape} {c : Char}
+    (h : stepString st key held e c = some st') : Bound st' = Bound st := by
   unfold stepString at h
   cases e
   all_goals simp only at h
   · split at h
-    · exact budget_closeString h
-    · exact budget_map_string h
-  all_goals exact budget_map_string h
+    · exact bound_closeString h
+    · exact bound_map_string h
+  all_goals exact bound_map_string h
 
-private theorem budget_stepNumber {st st' : State} {n : Num} {c : Char} (h : stepNumber st n c = some st') :
-    st'.budget = st.budget := by
+private theorem bound_stepNumber {st st' : State} {n : Num} {c : Char} (h : stepNumber st n c = some st') :
+    Bound st' = Bound st := by
   unfold stepNumber stopNumber at h
   split at h
   · cases h
     rfl
-  · have := budget_stepAfter h
-    simpa using this
+  · have := bound_stepAfter h
+    simpa [Bound] using this
   · cases h
 
-private theorem step_budget {st st' : State} {c : Char} (hs : step st c = some st') : st'.budget = st.budget := by
+private theorem step_bound {st st' : State} {c : Char} (hs : step st c = some st') : Bound st' = Bound st := by
   unfold step at hs
   split at hs
-  · exact budget_stepValue hs
-  · exact budget_stepKey hs
-  · exact budget_stepColon hs
-  · exact budget_stepAfter hs
-  · exact budget_stepLiteral hs
-  · exact budget_stepNumber hs
-  · exact budget_stepString hs
+  · exact bound_stepValue hs
+  · exact bound_stepKey hs
+  · exact bound_stepColon hs
+  · exact bound_stepAfter hs
+  · exact bound_stepLiteral hs
+  · exact bound_stepNumber hs
+  · exact bound_stepString hs
 
-private theorem run_budget : ∀ {cs : List Char} {st st' : State}, run st cs = some st' → st'.budget = st.budget
+private theorem run_bound : ∀ {cs : List Char} {st st' : State}, run st cs = some st' → Bound st' = Bound st
   | [], st, st', h => by
     simp at h
     subst h
@@ -1955,7 +1973,21 @@ private theorem run_budget : ∀ {cs : List Char} {st st' : State}, run st cs = 
     | none => simp [hs] at h
     | some st₁ =>
       rw [hs] at h
-      rw [run_budget h, step_budget hs]
+      rw [run_bound h, step_bound hs]
+
+private theorem finish_frames {st : State} {v : Value} (h : finish st = some v) : st.frames = [] := by
+  rcases st with ⟨b, fs, r, m⟩
+  cases fs with
+  | nil => rfl
+  | cons f fs =>
+    exfalso
+    cases m with
+    | number n =>
+      simp only [finish, flush] at h
+      split at h
+      · cases f <;> simp [deliver, done] at h
+      · simp at h
+    | _ => cases f <;> simp [finish, flush, done] at h
 
 private theorem finish_inv {cs : List Char} {st : State} {v : Value} (h : Inv cs st) (hf : finish st = some v) :
     Text cs v ∧ v.depth ≤ st.budget := by
@@ -1994,9 +2026,9 @@ private theorem closer_number (f : Frame) : isNumberChar (closer f) = false := b
   cases f <;> rfl
 
 private theorem run_close : ∀ (fs : List Frame) (f : Frame) (b : Nat) (r : Option Value),
-    ∃ v, run ⟨b, f :: fs, r, .after⟩ ((f :: fs).map closer) = some ⟨b, [], some v, .after⟩
+    ∃ v, run ⟨b, f :: fs, r, .after⟩ ((f :: fs).map closer) = some ⟨b + fs.length + 1, [], some v, .after⟩
   | fs, f, b, r => by
-    induction fs generalizing f r with
+    induction fs generalizing f b r with
     | nil =>
       cases f with
       | array items =>
@@ -2006,26 +2038,27 @@ private theorem run_close : ∀ (fs : List Frame) (f : Frame) (b : Nat) (r : Opt
           [closer, run_cons, step, stepAfter, isWs, closeTable, deliver]⟩
     | cons f' fs ih =>
       have key : ∀ v : Value, ∃ f'', closer f'' = closer f' ∧
-          deliver ⟨b, f' :: fs, r, .after⟩ v = ⟨b, f'' :: fs, r, .after⟩ := by
+          deliver ⟨b + 1, f' :: fs, r, .after⟩ v = ⟨b + 1, f'' :: fs, r, .after⟩ := by
         intro v
         cases f' with
         | array items => exact ⟨.array (v :: items), rfl, rfl⟩
         | table ms keys k => exact ⟨.table ((k, v) :: ms) keys k, rfl, rfl⟩
+      have hlen : b + (f' :: fs).length + 1 = b + 1 + fs.length + 1 := by simp; omega
       cases f with
       | array items =>
         obtain ⟨f'', hc, hd⟩ := key (.array items.reverse.toArray)
-        obtain ⟨v, hv⟩ := ih f'' r
+        obtain ⟨v, hv⟩ := ih f'' (b + 1) r
         refine ⟨v, ?_⟩
-        rw [List.map_cons, run_cons]
+        rw [List.map_cons, run_cons, hlen]
         simp only [closer, step, stepAfter, isWs, closeArray]
         simp only [Char.reduceEq, ite_false, ite_true]
         rw [hd, List.map_cons, ← hc, ← List.map_cons]
         exact hv
       | table ms keys k =>
         obtain ⟨f'', hc, hd⟩ := key (.table (sortMembers ms.reverse).toArray)
-        obtain ⟨v, hv⟩ := ih f'' r
+        obtain ⟨v, hv⟩ := ih f'' (b + 1) r
         refine ⟨v, ?_⟩
-        rw [List.map_cons, run_cons]
+        rw [List.map_cons, run_cons, hlen]
         simp only [closer, step, stepAfter, isWs, closeTable]
         simp only [Char.reduceEq, ite_false, ite_true]
         rw [hd, List.map_cons, ← hc, ← List.map_cons]
@@ -2205,7 +2238,7 @@ private theorem finish_via {st st₁ : State} {w : List Char} (hr : run st w = s
 private theorem finish_deliver (st : State) (v : Value) : ∃ w u, (run (deliver st v) w).bind finish = some u :=
   finish_of_after (flush_after (mode_deliver _ _)) (mode_deliver _ _) (top_result _ _)
 
-private theorem run_key_fresh {b : Nat} {ms : List (String × Value)} {keys : Std.HashSet String} {pk : String}
+private theorem run_key_fresh {b : Nat} {ms : List (String × Value)} {keys : Std.TreeSet String compare} {pk : String}
     {fs : List Frame}
     {r : Option Value} (hk : KeysOf keys (ms.map (·.1))) (held : List Char) :
     ∃ w st₁, run ⟨b, .table ms keys pk :: fs, r, .string true held .none⟩ w = some st₁ ∧
@@ -2227,7 +2260,11 @@ private theorem run_key_fresh {b : Nat} {ms : List (String × Value)} {keys : St
   rw [run_append, h1]
   have hc' := hc
   simp at hc'
-  simp [run_cons, step, stepString, closeString, closeKey, hc', stepColon, isWs]
+  have hmem : String.ofList held.reverse ++ String.ofList (List.replicate n 'a') ∉ keys := by
+    intro h
+    rw [Std.TreeSet.mem_iff_contains, hc'] at h
+    cases h
+  simp [run_cons, step, stepString, closeString, closeKey, hmem, stepColon, isWs]
 
 private theorem complete_inv {cs : List Char} {st : State} (h : Inv cs st) : ∃ w v,
     (run st w).bind finish = some v := by
@@ -2245,7 +2282,7 @@ private theorem complete_inv {cs : List Char} {st : State} (h : Inv cs st) : ∃
     exact finish_via hr (finish_via (run_word _ rfl .null) (finish_deliver _ _))
   | key =>
     match fs, h with
-    | .table ms keys pk :: fs', ⟨_, _, _, _, _, _, hk, _⟩ =>
+    | .table ms keys pk :: fs', ⟨_, _, _, _, _, hk, _⟩ =>
       have hr : run ⟨b, .table ms keys pk :: fs', r, .key⟩ ['"'] =
           some ⟨b, .table ms keys pk :: fs', r, .string true [] .none⟩ := by
         simp [run_cons, step, stepKey, isWs]
@@ -2279,7 +2316,7 @@ private theorem complete_inv {cs : List Char} {st : State} (h : Inv cs st) : ∃
       exact finish_via h1 (finish_via h2 (finish_deliver _ _))
     | true =>
       match fs, h with
-      | .table ms keys pk :: fs', ⟨_, _, tok, _, _, _, _, hk, _, hp⟩ =>
+      | .table ms keys pk :: fs', ⟨_, _, tok, _, _, _, hk, _, hp⟩ =>
         obtain ⟨ext, held', hq, hs⟩ := strPre_close hp
         have h1 := run_strRun (b := b) (fs := .table ms keys pk :: fs') (r := r) (key := true) hq hs
         obtain ⟨w, st₁, h2, h3⟩ := run_key_fresh (b := b) (fs := fs') (r := r) (pk := pk) hk held'
@@ -2296,8 +2333,11 @@ theorem finish_run (d : Nat) (cs : List Char) (v : Value) :
     | some st =>
       rw [hr] at h
       have hinv : Inv cs st := by simpa using run_inv (inv_start d) hr
-      have := finish_inv hinv (by simpa using h)
-      rw [run_budget hr] at this
+      have hf : finish st = some v := by simpa using h
+      have := finish_inv hinv hf
+      have hb := run_bound hr
+      simp only [Bound, finish_frames hf, start, List.length_nil, Nat.add_zero] at hb
+      rw [hb] at this
       exact this
   · rintro ⟨ht, hd⟩
     exact text_run ht hd

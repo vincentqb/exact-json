@@ -1,7 +1,7 @@
 module
 
 public import ExactJSON.Rfc8259
-public import Std.Data.HashSet
+public import Std.Data.TreeSet
 
 @[expose] public section
 
@@ -61,7 +61,7 @@ inductive Mode where
 
 inductive Frame where
   | array (items : List Value)
-  | table (members : List (String × Value)) (keys : Std.HashSet String) (key : String)
+  | table (members : List (String × Value)) (keys : Std.TreeSet String compare) (key : String)
 
 structure State where
   budget : Nat
@@ -86,16 +86,17 @@ def deliver (st : State) (v : Value) : State :=
 
 def closeArray (st : State) : Option State :=
   match st.frames with
-  | .array items :: fs => some (deliver { st with frames := fs } (.array items.reverse.toArray))
+  | .array items :: fs => some (deliver { st with budget := st.budget + 1, frames := fs } (.array items.reverse.toArray))
   | _ => none
 
 def closeTable (st : State) : Option State :=
   match st.frames with
-  | .table ms _ _ :: fs => some (deliver { st with frames := fs } (.table (sortMembers ms.reverse).toArray))
+  | .table ms _ _ :: fs =>
+    some (deliver { st with budget := st.budget + 1, frames := fs } (.table (sortMembers ms.reverse).toArray))
   | _ => none
 
 def openFrame (st : State) (f : Frame) (m : Mode) : Option State :=
-  if st.frames.length < st.budget then some { st with frames := f :: st.frames, mode := m } else none
+  if 0 < st.budget then some { st with budget := st.budget - 1, frames := f :: st.frames, mode := m } else none
 
 def startNumber (negative : Bool) (whole : List Char) (phase : Phase) : Mode :=
   .number ⟨negative, whole, none, false, none, phase⟩
