@@ -33,8 +33,6 @@ the values whose parts its parts read; a finite float is written as the shortest
 back as it, the nearest of those, ties to an even last digit; derived instances write the shapes
 their examples state, and are lawful; and dates and times are written in one RFC 3339 form each and
 read in that form only.
-Not claimed: the readers' error messages; which `deriving` uses fail to compile; the library's
-definitions that no law names; and the command line tool beyond the functions it calls.
 -/
 
 namespace ExactJSON
