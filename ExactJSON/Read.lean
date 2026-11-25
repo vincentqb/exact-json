@@ -58,6 +58,7 @@ def Reader.finish (r : Reader) : Except ReadError Value :=
   | .idle, some v => .ok v
   | _, _ => .error ⟨r.offset, "the text ends early"⟩
 
+@[export exactjson_value_read]
 def Value.read (sp : Spelling) (maxDepth : Nat) (b : ByteArray) : Except ReadError Value :=
   b.foldlM Reader.step (Reader.start sp maxDepth) >>= Reader.finish
 

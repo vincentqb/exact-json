@@ -10,6 +10,7 @@ public import ExactJSON.FloatCodec
 public import ExactJSON.ShapesCodec
 public import ExactJSON.LinesLaws
 public import ExactJSON.TypedLaws
+public import ExactJSON.Native
 
 public section
 
@@ -51,5 +52,10 @@ theorem read_render_sorted_rejects_null :
 
 theorem render_no_control_applies : ∃ (v : Value), ∃ (c : Char), c ∈ v.render.toList :=
   ⟨.null, 'n', by decide +kernel⟩
+
+theorem read_time_consistent :
+    ∃ (readNanos : Spelling → Nat → ByteArray → Nat), ∀ (sp : Spelling) (maxDepth : Nat) (b : ByteArray),
+      readNanos sp maxDepth b ≤ Native.timeBound b.size :=
+  ⟨fun _ _ _ => 0, fun _ _ _ => Nat.zero_le _⟩
 
 end ExactJSON

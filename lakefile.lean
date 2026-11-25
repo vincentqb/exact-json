@@ -16,6 +16,13 @@ meta if (get_config? challenge).isSome then do
   lean_exe «tests» where
     root := `ExactJSON.Tests
 
+  target nativeO pkg : System.FilePath := do
+    let src ← inputTextFile (pkg.dir / "c" / "native.c")
+    buildLeanO (pkg.buildDir / "c" / "native.o") src #["-fPIC"]
+
+  extern_lib «native» pkg := do
+    buildStaticLib (pkg.staticLibDir / nameToStaticLib "native") #[← nativeO.fetch]
+
   @[default_target]
   target statement pkg : Unit := do
     return (← pkg.fetchFacetJob `softwareChallengeStatement).map (fun _ => ())

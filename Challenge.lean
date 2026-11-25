@@ -5,6 +5,7 @@ public import ExactJSON.Rfc8259
 public import ExactJSON.Canonical
 public import ExactJSON.Calendar
 public import ExactJSON.Shapes
+public import ExactJSON.Native
 meta import SoftwareChallenge
 
 public section
@@ -26,17 +27,18 @@ paragraph separator (U+2028, U+2029). Reading takes bytes in a spelling (`Spelli
 each as the value it holds; either takes only values no deeper than a given bound, and reads a byte
 at a time (`Reader`), so a text can arrive in pieces; in either spelling, reading fails at the first
 byte that no text of the spelling within the bound goes on with (`Spelling.Begins`), and its error's
-offset is the length of the longest prefix of the bytes that begins one. JSON Lines is texts each
-ended by a line feed, read line by line in either spelling. Typed decoding reads the canonical text
-of a value that the type writes and reads back as itself, so for a type whose instances are lawful
-(`LawfulValue`: they read back what they write, as valid values) it reads exactly what typed
-encoding writes. Each of the library's instances writes the value its codec law states and reads
-exactly what that law states: a scalar the value it writes, and a container (an array, a list, a
-pair, an option, a dictionary `Std.ExtTreeMap String α` with its keys increasing) the values whose
-parts its parts read; a finite float is written as the shortest decimal that reads back as it, the
-nearest of those, ties to an even last digit; derived instances write the shapes their examples
-state, and are lawful; and dates and times are written in one RFC 3339 form each and read in that
-form only.
+offset is the length of the longest prefix of the bytes that begins one. Reading n bytes natively
+takes at most `Native.timeBound n` nanoseconds, about 40·n·log²n (`Native.read_time`, a world claim
+the tests measure). JSON Lines is texts each ended by a line feed, read line by line in either
+spelling. Typed decoding reads the canonical text of a value that the type writes and reads back as
+itself, so for a type whose instances are lawful (`LawfulValue`: they read back what they write, as
+valid values) it reads exactly what typed encoding writes. Each of the library's instances writes
+the value its codec law states and reads exactly what that law states: a scalar the value it writes,
+and a container (an array, a list, a pair, an option, a dictionary `Std.ExtTreeMap String α` with
+its keys increasing) the values whose parts its parts read; a finite float is written as the
+shortest decimal that reads back as it, the nearest of those, ties to an even last digit; derived
+instances write the shapes their examples state, and are lawful; and dates and times are written in
+one RFC 3339 form each and read in that form only.
 -/
 
 namespace ExactJSON
@@ -627,6 +629,11 @@ theorem lawful_examples : LawfulValue Example.Point ∧ LawfulValue Example.Shap
 @[kills lawful_examples] theorem lawful_examples_rejects_failure :
     ¬ (@LawfulValue Example.Point Example.instToValuePoint ⟨fun _ => .error ""⟩ ∧ LawfulValue Example.Shape ∧
       LawfulValue Example.Envelope) := by
+  sorry
+
+@[consistent] theorem read_time_consistent :
+    ∃ (readNanos : Spelling → Nat → ByteArray → Nat), ∀ (sp : Spelling) (maxDepth : Nat) (b : ByteArray),
+      readNanos sp maxDepth b ≤ Native.timeBound b.size := by
   sorry
 
 @[witness read_refuses] theorem read_refuses_applies :
