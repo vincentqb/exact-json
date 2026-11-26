@@ -50,7 +50,7 @@ each and read in that form only.
 
 namespace ExactJSON
 
-universe u
+universe u v w
 
 def Value.render : Value → String := sorry
 
@@ -76,15 +76,15 @@ def encodeLines {α : Type u} [ToValue α] : Array α → String := sorry
 
 def decodeLines {α : Type u} [FromValue α] : Nat → ByteArray → Except String (Array α) := sorry
 
-def Lines (σ : Type) : Type := sorry
+def Lines (σ : Type u) : Type u := sorry
 
-def Lines.start {σ : Type} : σ → Lines σ := sorry
+def Lines.start {σ : Type u} : σ → Lines σ := sorry
 
-def Lines.step {σ ε β : Type} :
+def Lines.step {σ : Type u} {ε : Type v} {β : Type w} :
     (σ → UInt8 → Except ε σ) → (σ → Except ε β) → Lines σ → UInt8 → Lines σ × Option (Except ε β) := sorry
 
-def Lines.finish {σ ε β : Type} : (σ → UInt8 → Except ε σ) → (σ → Except ε β) → Lines σ → Option (Except ε β) :=
-  sorry
+def Lines.finish {σ : Type u} {ε : Type v} {β : Type w} :
+    (σ → UInt8 → Except ε σ) → (σ → Except ε β) → Lines σ → Option (Except ε β) := sorry
 
 instance Value.instDecidableEq : DecidableEq Value := sorry
 
@@ -333,17 +333,19 @@ theorem decodeLines_eq {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteAr
       ∃ vs, Value.readLines .canonical maxDepth b = .ok vs ∧ vs.toList.mapM fromValue? = .ok as.toList := by
   sorry
 
-theorem lines_stream {σ ε β : Type} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ)
-    (lines : List (List UInt8)) (rest : List UInt8) (hlines : ∀ l ∈ lines, 10 ∉ l) (hrest : 10 ∉ rest) :
+theorem lines_stream {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ)
+    (finish : σ → Except ε β) (s₀ : σ) (lines : List (List UInt8)) (rest : List UInt8) (hlines : ∀ l ∈ lines, 10 ∉ l)
+    (hrest : 10 ∉ rest) :
     (Lines.outputs (Lines.step step finish) (Lines.start s₀) ((lines.map (· ++ [10])).flatten ++ rest)).2 =
-      lines.map fun l => l.foldlM step s₀ >>= finish := by
+      lines.map fun l => (l.foldlM step s₀).bind finish := by
   sorry
 
-theorem lines_finish {σ ε β : Type} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ)
-    (lines : List (List UInt8)) (rest : List UInt8) (hlines : ∀ l ∈ lines, 10 ∉ l) (hrest : 10 ∉ rest) :
+theorem lines_finish {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ)
+    (finish : σ → Except ε β) (s₀ : σ) (lines : List (List UInt8)) (rest : List UInt8) (hlines : ∀ l ∈ lines, 10 ∉ l)
+    (hrest : 10 ∉ rest) :
     Lines.finish step finish
         (Lines.outputs (Lines.step step finish) (Lines.start s₀) ((lines.map (· ++ [10])).flatten ++ rest)).1 =
-      if rest = [] then none else some (rest.foldlM step s₀ >>= finish) := by
+      if rest = [] then none else some ((rest.foldlM step s₀).bind finish) := by
   sorry
 
 theorem dateTime_parse (s : String) (d : DateTime) : DateTime.parse? s = some d ↔ d.text = s := by
@@ -458,43 +460,45 @@ theorem view_envelope (w : Value) :
   sorry
 
 @[kills lines_stream] theorem lines_stream_rejects_silent :
-    ¬ ∀ {σ ε β : Type} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ)
+    ¬ ∀ {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ)
       (lines : List (List UInt8)) (rest : List UInt8), (∀ l ∈ lines, 10 ∉ l) → 10 ∉ rest →
       (Lines.outputs
-          ((fun {σ ε β : Type} (_ : σ → UInt8 → Except ε σ) (_ : σ → Except ε β) (l : Lines σ) (_ : UInt8) =>
-            ((l, none) : Lines σ × Option (Except ε β))) step finish)
+          ((fun {σ : Type u} {ε : Type v} {β : Type w} (_ : σ → UInt8 → Except ε σ) (_ : σ → Except ε β)
+              (l : Lines σ) (_ : UInt8) => ((l, none) : Lines σ × Option (Except ε β))) step finish)
           (Lines.start s₀) ((lines.map (· ++ [10])).flatten ++ rest)).2 =
-        lines.map fun l => l.foldlM step s₀ >>= finish := by
+        lines.map fun l => (l.foldlM step s₀).bind finish := by
   sorry
 
 @[kills lines_stream] theorem lines_stream_rejects_at_end :
-    ¬ ∀ {σ ε β : Type} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ)
+    ¬ ∀ {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ)
       (lines : List (List UInt8)) (rest : List UInt8), (∀ l ∈ lines, 10 ∉ l) → 10 ∉ rest →
       (Lines.outputs
-          ((fun {σ ε β : Type} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (l : Lines σ) (x : UInt8) =>
-            (((Lines.step step finish l x).1, none) : Lines σ × Option (Except ε β))) step finish)
+          ((fun {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β)
+              (l : Lines σ) (x : UInt8) => (((Lines.step step finish l x).1, none) : Lines σ × Option (Except ε β)))
+            step finish)
           (Lines.start s₀) ((lines.map (· ++ [10])).flatten ++ rest)).2 =
-        lines.map fun l => l.foldlM step s₀ >>= finish := by
+        lines.map fun l => (l.foldlM step s₀).bind finish := by
   sorry
 
 @[kills lines_stream] theorem lines_stream_rejects_unrestarted :
-    ¬ ∀ {σ ε β : Type} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ)
+    ¬ ∀ {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ)
       (lines : List (List UInt8)) (rest : List UInt8), (∀ l ∈ lines, 10 ∉ l) → 10 ∉ rest →
-      (@Lines.outputs ((fun (τ : Type) => τ) σ) (Except ε β)
-          ((fun {σ ε β : Type} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s : σ) (x : UInt8) =>
+      (@Lines.outputs ((fun (τ : Type u) => τ) σ) (Except ε β)
+          ((fun {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β)
+              (s : σ) (x : UInt8) =>
             ((if x = 10 then (s, some (finish s)) else ((step s x).toOption.getD s, none)) :
               σ × Option (Except ε β))) step finish)
-          ((fun {σ : Type} (s : σ) => s) s₀) ((lines.map (· ++ [10])).flatten ++ rest)).2 =
-        lines.map fun l => l.foldlM step s₀ >>= finish := by
+          ((fun {σ : Type u} (s : σ) => s) s₀) ((lines.map (· ++ [10])).flatten ++ rest)).2 =
+        lines.map fun l => (l.foldlM step s₀).bind finish := by
   sorry
 
 @[kills lines_finish] theorem lines_finish_rejects_none :
-    ¬ ∀ {σ ε β : Type} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ)
+    ¬ ∀ {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ)
       (lines : List (List UInt8)) (rest : List UInt8), (∀ l ∈ lines, 10 ∉ l) → 10 ∉ rest →
-      (fun {σ ε β : Type} (_ : σ → UInt8 → Except ε σ) (_ : σ → Except ε β) (_ : Lines σ) =>
+      (fun {σ : Type u} {ε : Type v} {β : Type w} (_ : σ → UInt8 → Except ε σ) (_ : σ → Except ε β) (_ : Lines σ) =>
           (none : Option (Except ε β))) step finish
           (Lines.outputs (Lines.step step finish) (Lines.start s₀) ((lines.map (· ++ [10])).flatten ++ rest)).1 =
-        if rest = [] then none else some (rest.foldlM step s₀ >>= finish) := by
+        if rest = [] then none else some ((rest.foldlM step s₀).bind finish) := by
   sorry
 
 @[kills read_render_sorted] theorem read_render_sorted_rejects_null :

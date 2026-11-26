@@ -8,23 +8,27 @@ public section
 
 namespace ExactJSON
 
-private def current {σ ε : Type} (step : σ → UInt8 → Except ε σ) : Lines σ → Except ε σ
+universe u v w
+
+variable {σ : Type u} {ε : Type v} {β : Type w}
+
+private def current (step : σ → UInt8 → Except ε σ) : Lines σ → Except ε σ
   | .reading _ s _ => .ok s
   | .failed _ b y => step b y
 
-private def startOf {σ : Type} : Lines σ → σ
+private def startOf : Lines σ → σ
   | .reading s₀ _ _ => s₀
   | .failed s₀ _ _ => s₀
 
-private def pendingOf {σ : Type} : Lines σ → Bool
+private def pendingOf : Lines σ → Bool
   | .reading _ _ p => p
   | .failed _ _ _ => true
 
-private def Good {σ ε : Type} (step : σ → UInt8 → Except ε σ) : Lines σ → Prop
+private def Good (step : σ → UInt8 → Except ε σ) : Lines σ → Prop
   | .reading _ _ _ => True
   | .failed _ b y => ∃ e, step b y = .error e
 
-private theorem step_other {σ ε β : Type} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (l : Lines σ)
+private theorem step_other (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (l : Lines σ)
     (hl : Good step l) {x : UInt8} (hx : x ≠ 10) :
     (Lines.step step finish l x).2 = none ∧ Good step (Lines.step step finish l x).1 ∧
       startOf (Lines.step step finish l x).1 = startOf l ∧
@@ -39,17 +43,17 @@ private theorem step_other {σ ε β : Type} (step : σ → UInt8 → Except ε 
     obtain ⟨e, he⟩ := hl
     simp [Lines.step, hx, he, Good, startOf, current, pendingOf, bind, Except.bind]
 
-private theorem step_ten {σ ε β : Type} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (l : Lines σ) :
-    Lines.step step finish l 10 = (Lines.start (startOf l), some (current step l >>= finish)) := by
-  cases l <;> simp [Lines.step, Lines.start, startOf, current, bind, Except.bind]
+private theorem step_ten (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (l : Lines σ) :
+    Lines.step step finish l 10 = (Lines.start (startOf l), some ((current step l).bind finish)) := by
+  cases l <;> simp [Lines.step, Lines.start, startOf, current, Except.bind]
 
-private theorem finish_eq {σ ε β : Type} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (l : Lines σ) :
-    Lines.finish step finish l = if pendingOf l then some (current step l >>= finish) else none := by
+private theorem finish_eq (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (l : Lines σ) :
+    Lines.finish step finish l = if pendingOf l then some ((current step l).bind finish) else none := by
   cases l with
   | reading _ s p => cases p <;> rfl
   | failed _ b y => rfl
 
-private theorem outputs_line {σ ε β : Type} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) :
+private theorem outputs_line (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) :
     ∀ (xs : List UInt8) (l : Lines σ), Good step l → 10 ∉ xs →
       (Lines.outputs (Lines.step step finish) l xs).2 = [] ∧ Good step (Lines.outputs (Lines.step step finish) l xs).1 ∧
         startOf (Lines.outputs (Lines.step step finish) l xs).1 = startOf l ∧
@@ -69,18 +73,18 @@ private theorem outputs_line {σ ε β : Type} (step : σ → UInt8 → Except �
       rw [ip, hp]
       simp
 
-theorem Lines.outputs_append {σ ο : Type} (step : σ → UInt8 → σ × Option ο) :
+theorem Lines.outputs_append {ο : Type v} (step : σ → UInt8 → σ × Option ο) :
     ∀ (s : σ) (a b : List UInt8), Lines.outputs step s (a ++ b) =
       ((Lines.outputs step (Lines.outputs step s a).1 b).1,
         (Lines.outputs step s a).2 ++ (Lines.outputs step (Lines.outputs step s a).1 b).2)
   | _, [], _ => by simp [Lines.outputs]
   | s, x :: a, b => by simp [Lines.outputs, Lines.outputs_append step (step s x).1 a b]
 
-private theorem outputs_lines {σ ε β : Type} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ) :
+private theorem outputs_lines (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ) :
     ∀ (lines : List (List UInt8)) (rest : List UInt8), (∀ l ∈ lines, 10 ∉ l) → 10 ∉ rest →
       Lines.outputs (Lines.step step finish) (Lines.start s₀) ((lines.map (· ++ [10])).flatten ++ rest) =
         ((Lines.outputs (Lines.step step finish) (Lines.start s₀) rest).1,
-          lines.map fun l => l.foldlM step s₀ >>= finish)
+          lines.map fun l => (l.foldlM step s₀).bind finish)
   | [], rest, _, hrest => by
     simp only [List.map_nil, List.flatten_nil, List.nil_append]
     exact Prod.ext rfl (outputs_line step finish rest (Lines.start s₀) trivial hrest).1
@@ -97,79 +101,87 @@ private theorem outputs_lines {σ ε β : Type} (step : σ → UInt8 → Except 
     rw [outputs_lines step finish s₀ ls rest hls hrest]
     simp [bind, Except.bind]
 
-theorem lines_stream {σ ε β : Type} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ)
-    (lines : List (List UInt8)) (rest : List UInt8) (hlines : ∀ l ∈ lines, 10 ∉ l) (hrest : 10 ∉ rest) :
+theorem lines_stream {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ)
+    (finish : σ → Except ε β) (s₀ : σ) (lines : List (List UInt8)) (rest : List UInt8) (hlines : ∀ l ∈ lines, 10 ∉ l)
+    (hrest : 10 ∉ rest) :
     (Lines.outputs (Lines.step step finish) (Lines.start s₀) ((lines.map (· ++ [10])).flatten ++ rest)).2 =
-      lines.map fun l => l.foldlM step s₀ >>= finish := by
+      lines.map fun l => (l.foldlM step s₀).bind finish := by
   rw [outputs_lines step finish s₀ lines rest hlines hrest]
 
-theorem lines_finish {σ ε β : Type} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ)
-    (lines : List (List UInt8)) (rest : List UInt8) (hlines : ∀ l ∈ lines, 10 ∉ l) (hrest : 10 ∉ rest) :
+theorem lines_finish {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ)
+    (finish : σ → Except ε β) (s₀ : σ) (lines : List (List UInt8)) (rest : List UInt8) (hlines : ∀ l ∈ lines, 10 ∉ l)
+    (hrest : 10 ∉ rest) :
     Lines.finish step finish
         (Lines.outputs (Lines.step step finish) (Lines.start s₀) ((lines.map (· ++ [10])).flatten ++ rest)).1 =
-      if rest = [] then none else some (rest.foldlM step s₀ >>= finish) := by
+      if rest = [] then none else some ((rest.foldlM step s₀).bind finish) := by
   rw [outputs_lines step finish s₀ lines rest hlines hrest]
   obtain ⟨-, -, -, oc, op⟩ := outputs_line step finish rest (Lines.start s₀) trivial hrest
   rw [finish_eq, oc, op]
   cases rest <;> simp [pendingOf, Lines.start, current, bind, Except.bind]
 
 theorem lines_stream_rejects_silent :
-    ¬ ∀ {σ ε β : Type} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ)
+    ¬ ∀ {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ)
       (lines : List (List UInt8)) (rest : List UInt8), (∀ l ∈ lines, 10 ∉ l) → 10 ∉ rest →
       (Lines.outputs
-          ((fun {σ ε β : Type} (_ : σ → UInt8 → Except ε σ) (_ : σ → Except ε β) (l : Lines σ) (_ : UInt8) =>
-            ((l, none) : Lines σ × Option (Except ε β))) step finish)
+          ((fun {σ : Type u} {ε : Type v} {β : Type w} (_ : σ → UInt8 → Except ε σ) (_ : σ → Except ε β)
+              (l : Lines σ) (_ : UInt8) => ((l, none) : Lines σ × Option (Except ε β))) step finish)
           (Lines.start s₀) ((lines.map (· ++ [10])).flatten ++ rest)).2 =
-        lines.map fun l => l.foldlM step s₀ >>= finish := by
+        lines.map fun l => (l.foldlM step s₀).bind finish := by
   intro h
-  have := h (σ := Unit) (ε := Unit) (β := Unit) (fun _ _ => .ok ()) (fun _ => .ok ()) () [[]] [] (by simp) (by simp)
+  have := h (σ := PUnit) (ε := PUnit) (β := PUnit) (fun _ _ => .ok ⟨⟩) (fun _ => .ok ⟨⟩) ⟨⟩ [[]] [] (by simp)
+    (by simp)
   simp [Lines.outputs] at this
 
 theorem lines_stream_rejects_at_end :
-    ¬ ∀ {σ ε β : Type} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ)
+    ¬ ∀ {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ)
       (lines : List (List UInt8)) (rest : List UInt8), (∀ l ∈ lines, 10 ∉ l) → 10 ∉ rest →
       (Lines.outputs
-          ((fun {σ ε β : Type} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (l : Lines σ) (x : UInt8) =>
-            (((Lines.step step finish l x).1, none) : Lines σ × Option (Except ε β))) step finish)
+          ((fun {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β)
+              (l : Lines σ) (x : UInt8) => (((Lines.step step finish l x).1, none) : Lines σ × Option (Except ε β)))
+            step finish)
           (Lines.start s₀) ((lines.map (· ++ [10])).flatten ++ rest)).2 =
-        lines.map fun l => l.foldlM step s₀ >>= finish := by
+        lines.map fun l => (l.foldlM step s₀).bind finish := by
   intro h
-  have := h (σ := Unit) (ε := Unit) (β := Unit) (fun _ _ => .ok ()) (fun _ => .ok ()) () [[]] [] (by simp) (by simp)
+  have := h (σ := PUnit) (ε := PUnit) (β := PUnit) (fun _ _ => .ok ⟨⟩) (fun _ => .ok ⟨⟩) ⟨⟩ [[]] [] (by simp)
+    (by simp)
   simp [Lines.outputs] at this
 
 theorem lines_stream_rejects_unrestarted :
-    ¬ ∀ {σ ε β : Type} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ)
+    ¬ ∀ {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ)
       (lines : List (List UInt8)) (rest : List UInt8), (∀ l ∈ lines, 10 ∉ l) → 10 ∉ rest →
-      (@Lines.outputs ((fun (τ : Type) => τ) σ) (Except ε β)
-          ((fun {σ ε β : Type} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s : σ) (x : UInt8) =>
+      (@Lines.outputs ((fun (τ : Type u) => τ) σ) (Except ε β)
+          ((fun {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β)
+              (s : σ) (x : UInt8) =>
             ((if x = 10 then (s, some (finish s)) else ((step s x).toOption.getD s, none)) :
               σ × Option (Except ε β))) step finish)
-          ((fun {σ : Type} (s : σ) => s) s₀) ((lines.map (· ++ [10])).flatten ++ rest)).2 =
-        lines.map fun l => l.foldlM step s₀ >>= finish := by
+          ((fun {σ : Type u} (s : σ) => s) s₀) ((lines.map (· ++ [10])).flatten ++ rest)).2 =
+        lines.map fun l => (l.foldlM step s₀).bind finish := by
   intro h
-  have := congrArg (List.map Except.toOption)
-    (h (σ := Nat) (ε := Unit) (β := Nat) (fun n _ => .ok (n + 1)) (fun n => .ok n) 0 [[0], [0]] [] (by decide)
-      (by decide))
+  have := congrArg (List.map fun r => r.toOption.map ULift.down)
+    (h (σ := ULift Nat) (ε := PUnit) (β := ULift Nat) (fun n _ => .ok ⟨n.down + 1⟩) (fun n => .ok ⟨n.down⟩) ⟨0⟩
+      [[0], [0]] [] (by decide) (by decide))
   revert this
   decide
 
 theorem lines_finish_rejects_none :
-    ¬ ∀ {σ ε β : Type} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ)
+    ¬ ∀ {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ)
       (lines : List (List UInt8)) (rest : List UInt8), (∀ l ∈ lines, 10 ∉ l) → 10 ∉ rest →
-      (fun {σ ε β : Type} (_ : σ → UInt8 → Except ε σ) (_ : σ → Except ε β) (_ : Lines σ) =>
+      (fun {σ : Type u} {ε : Type v} {β : Type w} (_ : σ → UInt8 → Except ε σ) (_ : σ → Except ε β) (_ : Lines σ) =>
           (none : Option (Except ε β))) step finish
           (Lines.outputs (Lines.step step finish) (Lines.start s₀) ((lines.map (· ++ [10])).flatten ++ rest)).1 =
-        if rest = [] then none else some (rest.foldlM step s₀ >>= finish) := by
+        if rest = [] then none else some ((rest.foldlM step s₀).bind finish) := by
   intro h
-  have := h (σ := Unit) (ε := Unit) (β := Unit) (fun _ _ => .ok ()) (fun _ => .ok ()) () [] [0] (by simp) (by decide)
+  have := h (σ := PUnit) (ε := PUnit) (β := PUnit) (fun _ _ => .ok ⟨⟩) (fun _ => .ok ⟨⟩) ⟨⟩ [] [0] (by simp)
+    (by decide)
   simp at this
 
-private theorem feed_list {σ ε β : Type} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) :
+private theorem feed_list (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) :
     ∀ (xs : List UInt8) (l : Lines σ) (acc : Array (Except ε β)),
       xs.foldl (fun acc x =>
           let r := Lines.step step finish acc.1 x
           (r.1, r.2.elim acc.2 acc.2.push)) (l, acc) =
-        ((Lines.outputs (Lines.step step finish) l xs).1, acc ++ (Lines.outputs (Lines.step step finish) l xs).2.toArray)
+        ((Lines.outputs (Lines.step step finish) l xs).1,
+          acc ++ (Lines.outputs (Lines.step step finish) l xs).2.toArray)
   | [], l, acc => by simp [Lines.outputs]
   | x :: xs, l, acc => by
     rw [List.foldl_cons]
@@ -177,7 +189,7 @@ private theorem feed_list {σ ε β : Type} (step : σ → UInt8 → Except ε �
     rw [feed_list step finish xs]
     cases h : (Lines.step step finish l x).2 <;> simp [Lines.outputs, h]
 
-theorem Lines.feed_eq {σ ε β : Type} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (l : Lines σ)
+theorem Lines.feed_eq (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (l : Lines σ)
     (b : ByteArray) :
     Lines.feed step finish l b =
       ((Lines.outputs (Lines.step step finish) l b.data.toList).1,
@@ -243,8 +255,9 @@ private theorem mapM_ok {α γ ε : Type} (f : α → Except ε γ) :
             rfl
 
 private theorem read_list (sp : Spelling) (maxDepth : Nat) (l : List UInt8) :
-    l.foldlM Reader.step (Reader.start sp maxDepth) >>= Reader.finish = Value.read sp maxDepth ⟨l.toArray⟩ := by
+    (l.foldlM Reader.step (Reader.start sp maxDepth)).bind Reader.finish = Value.read sp maxDepth ⟨l.toArray⟩ := by
   rw [Value.read, byteArray_foldlM]
+  rfl
 
 theorem readLines_stream (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (vs : Array Value)
     (hend : ∀ x ∈ b.data.toList.getLast?, x = 10) :
@@ -284,7 +297,7 @@ theorem readLines_stream (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (vs : 
     funext l
     simp only [Function.comp, read_list]
 
-private theorem foldlM_mapError {σ ε ε' : Type} (step : σ → UInt8 → Except ε σ) (g : ε → ε') :
+private theorem foldlM_mapError {ε' : Type w} (step : σ → UInt8 → Except ε σ) (g : ε → ε') :
     ∀ (l : List UInt8) (s : σ), l.foldlM (fun r x => (step r x).mapError g) s = (l.foldlM step s).mapError g
   | [], s => rfl
   | x :: l, s => by
@@ -293,15 +306,16 @@ private theorem foldlM_mapError {σ ε ε' : Type} (step : σ → UInt8 → Exce
     | error e => rfl
     | ok s' => exact foldlM_mapError step g l s'
 
-theorem decode_stream {α : Type} [FromValue α] (maxDepth : Nat) (l : List UInt8) :
-    l.foldlM Reader.stepText (Reader.start .canonical maxDepth) >>= Reader.decode = decode (α := α) maxDepth ⟨l.toArray⟩ := by
+theorem decode_stream {α : Type u} [FromValue α] (maxDepth : Nat) (l : List UInt8) :
+    (l.foldlM Reader.stepText (Reader.start .canonical maxDepth)).bind Reader.decode =
+      decode (α := α) maxDepth ⟨l.toArray⟩ := by
   have hstep : Reader.stepText = fun r x => (Reader.step r x).mapError ReadError.text := rfl
   rw [hstep, foldlM_mapError, decode, ← read_list]
   cases h : l.foldlM Reader.step (Reader.start .canonical maxDepth) with
   | error e => rfl
   | ok r =>
     cases hf : Reader.finish r with
-    | error e => simp [Reader.decode, hf, Except.mapError, bind, Except.bind]
-    | ok v => simp [Reader.decode, hf, Except.mapError, bind, Except.bind]
+    | error e => simp [Reader.decode, hf, Except.mapError, Except.bind]
+    | ok v => simp [Reader.decode, hf, Except.mapError, Except.bind]
 
 end ExactJSON

@@ -76,3 +76,21 @@ example (sp : Spelling) (b : ByteArray) (vs : Array Value) (h : ∀ x ∈ b.data
   readLines_stream sp 100 b vs h
 
 example (l : List UInt8) := decode_stream (α := Nat) 10 l
+
+instance : FromValue (ULift.{1} Nat) where
+  fromValue? v :=
+    match (fromValue? v : Except String Nat) with
+    | .ok n => .ok ⟨n⟩
+    | .error e => .error e
+
+structure Box1 (α : Type 1) where
+  x : α
+  deriving FromValue
+
+def decodedBoxes (b : ByteArray) : List (Option Nat) :=
+  (Lines.feed Reader.stepText (Reader.decode (α := Box1 (ULift.{1} Nat))) (Lines.start (Reader.start .canonical 10))
+    b).2.toList.map fun r => r.toOption.map (·.x.down)
+
+#guard decodedBoxes "{\"x\":1}\n{\"x\":\"y\"}\n{\"note\":0,\"x\":12}\n".toUTF8 == [some 1, none, some 12]
+
+example (l : List UInt8) := decode_stream (α := Box1 (ULift.{1} Nat)) 10 l

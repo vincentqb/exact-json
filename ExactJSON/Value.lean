@@ -176,7 +176,10 @@ class LawfulValue (α : Type u) [ToValue α] [FromValue α] : Prop where
 @[expose] def ExactCodec {α : Type u} [ToValue α] [FromValue α] (f : α → Value) : Prop :=
   ∀ a, toValue a = f a ∧ ∀ w : Value, fromValue? w = .ok a ↔ w = f a
 
-@[expose] def Lines.outputs {σ ο : Type} (step : σ → UInt8 → σ × Option ο) (s : σ) : List UInt8 → σ × List ο
+universe v
+
+@[expose] def Lines.outputs {σ : Type u} {ο : Type v} (step : σ → UInt8 → σ × Option ο) (s : σ) :
+    List UInt8 → σ × List ο
   | [] => (s, [])
   | x :: xs =>
     let r := step s x

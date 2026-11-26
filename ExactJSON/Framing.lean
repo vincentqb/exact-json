@@ -6,15 +6,19 @@ public import ExactJSON.Read
 
 namespace ExactJSON
 
-inductive LinesState (σ : Type) where
+universe u v w
+
+variable {σ : Type u} {ε : Type v} {β : Type w}
+
+inductive LinesState (σ : Type u) where
   | reading (start current : σ) (pending : Bool)
   | failed (start before : σ) (byte : UInt8)
 
-abbrev Lines (σ : Type) : Type := LinesState σ
+abbrev Lines (σ : Type u) : Type u := LinesState σ
 
-def Lines.start {σ : Type} (s : σ) : Lines σ := .reading s s false
+def Lines.start (s : σ) : Lines σ := .reading s s false
 
-@[inline] def Lines.step {σ ε β : Type} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) :
+@[inline] def Lines.step (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) :
     Lines σ → UInt8 → Lines σ × Option (Except ε β)
   | .reading s₀ s _, x =>
     if x = 10 then (.reading s₀ s₀ false, some (finish s))
@@ -22,14 +26,15 @@ def Lines.start {σ : Type} (s : σ) : Lines σ := .reading s s false
       match step s x with
       | .ok s' => (.reading s₀ s' true, none)
       | .error _ => (.failed s₀ s x, none)
-  | .failed s₀ b y, x => if x = 10 then (.reading s₀ s₀ false, some (step b y >>= finish)) else (.failed s₀ b y, none)
+  | .failed s₀ b y, x =>
+    if x = 10 then (.reading s₀ s₀ false, some ((step b y).bind finish)) else (.failed s₀ b y, none)
 
-def Lines.finish {σ ε β : Type} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) :
+def Lines.finish (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) :
     Lines σ → Option (Except ε β)
   | .reading _ s p => if p then some (finish s) else none
-  | .failed _ b y => some (step b y >>= finish)
+  | .failed _ b y => some ((step b y).bind finish)
 
-def Lines.feed {σ ε β : Type} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (l : Lines σ)
+def Lines.feed (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (l : Lines σ)
     (b : ByteArray) : Lines σ × Array (Except ε β) :=
   b.foldl (fun acc x =>
     let r := Lines.step step finish acc.1 x
@@ -39,7 +44,7 @@ def Value.readStream (sp : Spelling) (maxDepth : Nat) : Lines Reader := Lines.st
 
 def Reader.stepText (r : Reader) (x : UInt8) : Except String Reader := (Reader.step r x).mapError ReadError.text
 
-def Reader.decode {α : Type} [FromValue α] (r : Reader) : Except String α :=
-  (Reader.finish r).mapError ReadError.text >>= fromValue?
+def Reader.decode {α : Type u} [FromValue α] (r : Reader) : Except String α :=
+  ((Reader.finish r).mapError ReadError.text).bind fromValue?
 
 end ExactJSON
