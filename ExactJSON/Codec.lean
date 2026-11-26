@@ -31,13 +31,13 @@ def typeMismatch {α : Type u} (what : String) (v : Value) : Except String α :=
   .error s!"expected {what}, found {v.typeName} {v.render}"
 
 instance : ToValue String := ⟨.string⟩
-instance : FromValue String := ⟨fun | .string s => pure s | v => typeMismatch "a string" v⟩
+instance : FromValue String := ⟨fun | .string s => pure s | v => typeMismatch "a string" v, id⟩
 
 instance : ToValue Bool := ⟨.boolean⟩
-instance : FromValue Bool := ⟨fun | .boolean b => pure b | v => typeMismatch "a boolean" v⟩
+instance : FromValue Bool := ⟨fun | .boolean b => pure b | v => typeMismatch "a boolean" v, id⟩
 
 instance : ToValue Int := ⟨.integer⟩
-instance : FromValue Int := ⟨fun | .integer n => pure n | v => typeMismatch "an integer" v⟩
+instance : FromValue Int := ⟨fun | .integer n => pure n | v => typeMismatch "an integer" v, id⟩
 
 instance : ToValue Nat := ⟨fun n => .integer n⟩
 instance : FromValue Nat where
@@ -50,21 +50,21 @@ def Value.intInRange (lo hi : Int) (name : String) : Value → Except String Int
   | v => typeMismatch s!"an integer ({name})" v
 
 instance : ToValue UInt8 := ⟨fun n => .integer n.toNat⟩
-instance : FromValue UInt8 := ⟨fun v => (Value.intInRange 0 (2 ^ 8 - 1) "UInt8" v).map (·.toNat.toUInt8)⟩
+instance : FromValue UInt8 := ⟨fun v => (Value.intInRange 0 (2 ^ 8 - 1) "UInt8" v).map (·.toNat.toUInt8), id⟩
 instance : ToValue UInt16 := ⟨fun n => .integer n.toNat⟩
-instance : FromValue UInt16 := ⟨fun v => (Value.intInRange 0 (2 ^ 16 - 1) "UInt16" v).map (·.toNat.toUInt16)⟩
+instance : FromValue UInt16 := ⟨fun v => (Value.intInRange 0 (2 ^ 16 - 1) "UInt16" v).map (·.toNat.toUInt16), id⟩
 instance : ToValue UInt32 := ⟨fun n => .integer n.toNat⟩
-instance : FromValue UInt32 := ⟨fun v => (Value.intInRange 0 (2 ^ 32 - 1) "UInt32" v).map (·.toNat.toUInt32)⟩
+instance : FromValue UInt32 := ⟨fun v => (Value.intInRange 0 (2 ^ 32 - 1) "UInt32" v).map (·.toNat.toUInt32), id⟩
 instance : ToValue UInt64 := ⟨fun n => .integer n.toNat⟩
-instance : FromValue UInt64 := ⟨fun v => (Value.intInRange 0 (2 ^ 64 - 1) "UInt64" v).map (·.toNat.toUInt64)⟩
+instance : FromValue UInt64 := ⟨fun v => (Value.intInRange 0 (2 ^ 64 - 1) "UInt64" v).map (·.toNat.toUInt64), id⟩
 instance : ToValue Int8 := ⟨fun n => .integer n.toInt⟩
-instance : FromValue Int8 := ⟨fun v => (Value.intInRange (-2 ^ 7) (2 ^ 7 - 1) "Int8" v).map Int8.ofInt⟩
+instance : FromValue Int8 := ⟨fun v => (Value.intInRange (-2 ^ 7) (2 ^ 7 - 1) "Int8" v).map Int8.ofInt, id⟩
 instance : ToValue Int16 := ⟨fun n => .integer n.toInt⟩
-instance : FromValue Int16 := ⟨fun v => (Value.intInRange (-2 ^ 15) (2 ^ 15 - 1) "Int16" v).map Int16.ofInt⟩
+instance : FromValue Int16 := ⟨fun v => (Value.intInRange (-2 ^ 15) (2 ^ 15 - 1) "Int16" v).map Int16.ofInt, id⟩
 instance : ToValue Int32 := ⟨fun n => .integer n.toInt⟩
-instance : FromValue Int32 := ⟨fun v => (Value.intInRange (-2 ^ 31) (2 ^ 31 - 1) "Int32" v).map Int32.ofInt⟩
+instance : FromValue Int32 := ⟨fun v => (Value.intInRange (-2 ^ 31) (2 ^ 31 - 1) "Int32" v).map Int32.ofInt, id⟩
 instance : ToValue Int64 := ⟨fun n => .integer n.toInt⟩
-instance : FromValue Int64 := ⟨fun v => (Value.intInRange (-2 ^ 63) (2 ^ 63 - 1) "Int64" v).map Int64.ofInt⟩
+instance : FromValue Int64 := ⟨fun v => (Value.intInRange (-2 ^ 63) (2 ^ 63 - 1) "Int64" v).map Int64.ofInt, id⟩
 
 instance : ToValue Float where
   toValue x :=
@@ -88,7 +88,7 @@ instance : FromValue Float where
     | v => typeMismatch "a float" v
 
 instance : ToValue Decimal := ⟨.decimal⟩
-instance : FromValue Decimal := ⟨fun | .decimal d => pure d | v => typeMismatch "a decimal" v⟩
+instance : FromValue Decimal := ⟨fun | .decimal d => pure d | v => typeMismatch "a decimal" v, id⟩
 
 instance : ToValue Char := ⟨fun c => .string (String.singleton c)⟩
 instance : FromValue Char where
@@ -103,10 +103,13 @@ instance {α : Type u} [FromValue α] : FromValue (Array α) where
   fromValue?
     | .array items => items.mapIdxM fun i v => withContext s!"[{i}]" (fromValue? v)
     | v => typeMismatch "an array" v
+  view
+    | .array items => .array (items.map (FromValue.view (α := α)))
+    | v => v
 
 instance {α : Type u} [ToValue α] : ToValue (List α) := ⟨fun xs => toValue xs.toArray⟩
 instance {α : Type u} [FromValue α] : FromValue (List α) :=
-  ⟨fun v => Array.toList <$> (fromValue? v : Except String (Array α))⟩
+  ⟨fun v => Array.toList <$> (fromValue? v : Except String (Array α)), FromValue.view (α := Array α)⟩
 
 instance {α : Type u} {β : Type u} [ToValue α] [ToValue β] : ToValue (α × β) :=
   ⟨fun (a, b) => .array #[toValue a, toValue b]⟩
@@ -114,11 +117,22 @@ instance {α : Type u} {β : Type u} [FromValue α] [FromValue β] : FromValue (
   fromValue?
     | .array #[a, b] => return (← withContext "[0]" (fromValue? a), ← withContext "[1]" (fromValue? b))
     | v => typeMismatch "an array of two items" v
+  view
+    | .array #[a, b] => .array #[FromValue.view (α := α) a, FromValue.view (α := β) b]
+    | v => v
 
 instance {α : Type u} [ToValue α] [NotNull α] : ToValue (Option α) :=
   ⟨fun | none => .null | some a => toValue a⟩
-instance {α : Type u} [ToValue α] [FromValue α] [NotNull α] : FromValue (Option α) :=
-  ⟨fun | .null => pure none | v => some <$> fromValue? v⟩
+instance {α : Type u} [ToValue α] [FromValue α] [NotNull α] : FromValue (Option α) where
+  fromValue?
+    | .null => pure none
+    | v => some <$> fromValue? v
+  view
+    | .null => .null
+    | v =>
+      match FromValue.view (α := α) v with
+      | .null => v
+      | w => w
 
 instance {α : Type u} [ToValue α] : ToValue (Std.ExtTreeMap String α) :=
   ⟨fun m => .table (m.toList.map fun (k, v) => (k, toValue v)).toArray⟩
@@ -129,6 +143,9 @@ instance {α : Type u} [FromValue α] : FromValue (Std.ExtTreeMap String α) whe
         (Std.ExtTreeMap.ofList · compare) <$> members.toList.mapM fun (k, v) => (k, ·) <$> withContext k (fromValue? v)
       else typeMismatch "a table whose keys increase" (.table members)
     | v => typeMismatch "a table" v
+  view
+    | .table members => .table (members.map fun (k, v) => (k, FromValue.view (α := α) v))
+    | v => v
 
 instance : NotNull String := ⟨fun _ h => nomatch h⟩
 instance : NotNull Bool := ⟨fun _ h => nomatch h⟩
@@ -155,17 +172,10 @@ instance {α : Type u} [ToValue α] : NotNull (Std.ExtTreeMap String α) := ⟨f
 
 def encode {α : Type u} [ToValue α] (a : α) : String := (toValue a).render
 
-def typed {α : Type u} [ToValue α] [FromValue α] (v : Value) : Except String α :=
-  match fromValue? v with
-  | .error e => .error e
-  | .ok a =>
-    if toValue a == v then .ok a
-    else .error s!"not the text of a value of this type: it would be written {encode a}"
-
 def decode {α : Type u} [ToValue α] [FromValue α] (maxDepth : Nat) (b : ByteArray) : Except String α :=
   match Value.read .canonical maxDepth b with
   | .error e => .error e.text
-  | .ok v => typed v
+  | .ok v => fromValue? v
 
 def encodeLines {α : Type u} [ToValue α] (as : Array α) : String :=
   as.foldl (fun out a => (Value.renderTo out (toValue a)).push '\n') ""
@@ -174,7 +184,7 @@ def decodeLines {α : Type u} [ToValue α] [FromValue α] (maxDepth : Nat) (b : 
     Except String (Array α) :=
   match Value.readLines .canonical maxDepth b with
   | .error e => .error e
-  | .ok vs => List.toArray <$> vs.toList.mapM typed
+  | .ok vs => List.toArray <$> vs.toList.mapM fromValue?
 
 private theorem keysIncreaseFrom_iff (k : String) (l : List String) :
     keysIncreaseFrom k l = true ↔ (k :: l).Pairwise (· < ·) := by
@@ -196,6 +206,14 @@ theorem keysIncrease_iff (l : List String) : keysIncrease l = true ↔ l.Pairwis
   cases l with
   | nil => simp [keysIncrease]
   | cons k rest => exact keysIncreaseFrom_iff k rest
+
+theorem LawfulValue.fromValue_toValue {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] (a : α) :
+    fromValue? (toValue a) = .ok a :=
+  (LawfulValue.fromValue_iff a _).mpr (LawfulValue.view_toValue a)
+
+theorem LawfulValue.fromValue_exact {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] (a : α) (w : Value)
+    (h : fromValue? w = .ok a) : FromValue.view (α := α) w = toValue a :=
+  (LawfulValue.fromValue_iff a w).mp h
 
 theorem nodup_of_increase {l : List String} (h : keysIncrease l = true) : l.Nodup :=
   List.Pairwise.imp (R := (· < ·)) (fun {a b} (hab : a < b) (heq : a = b) => by subst heq; exact Std.lt_irrefl hab) ((keysIncrease_iff l).mp h)

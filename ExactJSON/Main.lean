@@ -38,7 +38,10 @@ public section
 
 def checkAs (α : Type) [ToValue α] [FromValue α] (value : Bool) (maxDepth : Nat) (b : ByteArray) :
     Except String Nat :=
-  if value then (decode (α := α) maxDepth b).map fun _ => 1
+  if value then do
+    let a ← decode (α := α) maxDepth b
+    let v ← (Value.read .canonical maxDepth b).mapError ReadError.text
+    if toValue a == v then pure 1 else throw s!"not the text of a value of this type: it would be written {encode a}"
   else do
     let as ← decodeLines (α := α) maxDepth b
     if (encodeLines as).toUTF8 == b then pure as.size else throw "the decoded lines are written differently"

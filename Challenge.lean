@@ -30,15 +30,18 @@ byte that no text of the spelling within the bound goes on with (`Spelling.Begin
 offset is the length of the longest prefix of the bytes that begins one. Reading n bytes natively
 takes at most `Native.timeBound n` nanoseconds, about 40·n·log²n (`Native.read_time`, a world claim
 the tests measure). JSON Lines is texts each ended by a line feed, read line by line in either
-spelling. Typed decoding reads the canonical text of a value that the type writes and reads back as
-itself, so for a type whose instances are lawful (`LawfulValue`: they read exactly what they write, as
-valid values) it reads exactly what typed encoding writes. Each of the library's instances writes
-the value its codec law states and reads exactly what that law states: a scalar the value it writes
-(`ExactCodec`), and a container (an array, a list, a pair, an option, a dictionary
+spelling. A type's reader sees part of a value, its view (`FromValue.view`), and reads that part
+exactly: for a type whose instances are lawful (`LawfulValue`), a value reads as `a` exactly when its
+view is what `a` writes, a valid value that the view keeps whole. Typed decoding reads a canonical
+text and then the value it holds as the type, so it takes texts with keys that the type does not
+see, as a newer writer adds them, and texts without its optional keys. Each of the library's
+instances writes the value its codec law states and reads exactly what that law states: a scalar the
+value it writes (`ExactCodec`), and a container (an array, a list, a pair, an option, a dictionary
 `Std.ExtTreeMap String α` with its keys increasing) the values whose parts its parts read; a finite
 float is written as the shortest decimal that reads back as it, the nearest of those, ties to an
-even last digit; derived instances write the shapes their examples state, and are lawful; and dates
-and times are written in one RFC 3339 form each and read in that form only.
+even last digit; derived instances write the shapes their examples state, see the keys their
+examples state and no others, and are lawful; and dates and times are written in one RFC 3339 form
+each and read in that form only.
 -/
 
 namespace ExactJSON
@@ -214,8 +217,7 @@ theorem encode_eq {α : Type u} [ToValue α] (a : α) : encode a = (toValue a).r
   sorry
 
 theorem decode_eq {α : Type u} [ToValue α] [FromValue α] (maxDepth : Nat) (b : ByteArray) (a : α) :
-    decode maxDepth b = .ok a ↔
-      Value.read .canonical maxDepth b = .ok (toValue a) ∧ fromValue? (toValue a) = .ok a := by
+    decode maxDepth b = .ok a ↔ ∃ v, Value.read .canonical maxDepth b = .ok v ∧ fromValue? v = .ok a := by
   sorry
 
 theorem render_composes (v : Value) : v.render = write v := by
@@ -314,7 +316,7 @@ theorem encodeLines_eq {α : Type u} [ToValue α] (as : Array α) :
 
 theorem decodeLines_eq {α : Type u} [ToValue α] [FromValue α] (maxDepth : Nat) (b : ByteArray) (as : Array α) :
     decodeLines maxDepth b = .ok as ↔
-      Value.readLines .canonical maxDepth b = .ok (as.map toValue) ∧ ∀ a ∈ as, fromValue? (toValue a) = .ok a := by
+      ∃ vs, Value.readLines .canonical maxDepth b = .ok vs ∧ vs.toList.mapM fromValue? = .ok as.toList := by
   sorry
 
 theorem dateTime_parse (s : String) (d : DateTime) : DateTime.parse? s = some d ↔ d.text = s := by
@@ -359,6 +361,21 @@ theorem codec_envelope (e : Example.Envelope) :
 theorem lawful_examples : LawfulValue Example.Point ∧ LawfulValue Example.Shape ∧ LawfulValue Example.Envelope := by
   sorry
 
+theorem view_point (w : Value) :
+    FromValue.view (α := Example.Point) w = Value.keepWith [("label", id), ("x", id), ("y", id)] w := by
+  sorry
+
+theorem view_shape (w : Value) :
+    FromValue.view (α := Example.Shape) w = Value.keepWith [("circle", Value.keepWith [("radius", id)]), ("dot", id),
+      ("pair", id), ("rect", Value.keepWith [("height", id), ("width", id)]),
+      ("scaled", Value.keepWith [("factor", id), ("inner", FromValue.view (α := Example.Shape))]), ("tagged", id)] w := by
+  sorry
+
+theorem view_envelope (w : Value) :
+    FromValue.view (α := Example.Envelope) w =
+      Value.keepWith [("id", id), ("note", id), ("shape", FromValue.view (α := Example.Shape))] w := by
+  sorry
+
 @[kills read_spelling] theorem read_spelling_rejects_null :
     ¬ ∀ (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (v : Value),
       (fun (_ : Spelling) (_ : Nat) (_ : ByteArray) => (Except.ok Value.null : Except ReadError Value)) sp maxDepth b =
@@ -395,7 +412,7 @@ theorem lawful_examples : LawfulValue Example.Point ∧ LawfulValue Example.Shap
     ¬ ∀ {α : Type u} [ToValue α] [FromValue α] (maxDepth : Nat) (b : ByteArray) (a : α),
       (fun {β : Type u} [ToValue β] [FromValue β] (_ : Nat) (_ : ByteArray) => (Except.error "" : Except String β))
           maxDepth b = .ok a ↔
-        Value.read .canonical maxDepth b = .ok (toValue a) ∧ fromValue? (toValue a) = .ok a := by
+        ∃ v, Value.read .canonical maxDepth b = .ok v ∧ fromValue? v = .ok a := by
   sorry
 
 @[kills readLines_framing] theorem readLines_framing_rejects_empty :
@@ -410,7 +427,7 @@ theorem lawful_examples : LawfulValue Example.Point ∧ LawfulValue Example.Shap
     ¬ ∀ {α : Type u} [ToValue α] [FromValue α] (maxDepth : Nat) (b : ByteArray) (as : Array α),
       (fun {β : Type u} [ToValue β] [FromValue β] (_ : Nat) (_ : ByteArray) =>
           (Except.error "" : Except String (Array β))) maxDepth b = .ok as ↔
-        Value.readLines .canonical maxDepth b = .ok (as.map toValue) ∧ ∀ a ∈ as, fromValue? (toValue a) = .ok a := by
+        ∃ vs, Value.readLines .canonical maxDepth b = .ok vs ∧ vs.toList.mapM fromValue? = .ok as.toList := by
   sorry
 
 @[kills read_render_sorted] theorem read_render_sorted_rejects_null :
@@ -427,59 +444,59 @@ theorem lawful_examples : LawfulValue Example.Point ∧ LawfulValue Example.Shap
   sorry
 
 @[kills codec_string] theorem codec_string_rejects_null :
-    ¬ @ExactCodec String ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ Value.string := by
+    ¬ @ExactCodec String ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ Value.string := by
   sorry
 
 @[kills codec_bool] theorem codec_bool_rejects_null :
-    ¬ @ExactCodec Bool ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ Value.boolean := by
+    ¬ @ExactCodec Bool ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ Value.boolean := by
   sorry
 
 @[kills codec_int] theorem codec_int_rejects_null :
-    ¬ @ExactCodec Int ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ Value.integer := by
+    ¬ @ExactCodec Int ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ Value.integer := by
   sorry
 
 @[kills codec_nat] theorem codec_nat_rejects_null :
-    ¬ @ExactCodec Nat ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun n : Nat => Value.integer n) := by
+    ¬ @ExactCodec Nat ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ (fun n : Nat => Value.integer n) := by
   sorry
 
 @[kills codec_uInt8] theorem codec_uInt8_rejects_null :
-    ¬ @ExactCodec UInt8 ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun n : UInt8 => Value.integer n.toNat) := by
+    ¬ @ExactCodec UInt8 ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ (fun n : UInt8 => Value.integer n.toNat) := by
   sorry
 
 @[kills codec_uInt16] theorem codec_uInt16_rejects_null :
-    ¬ @ExactCodec UInt16 ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun n : UInt16 => Value.integer n.toNat) := by
+    ¬ @ExactCodec UInt16 ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ (fun n : UInt16 => Value.integer n.toNat) := by
   sorry
 
 @[kills codec_uInt32] theorem codec_uInt32_rejects_null :
-    ¬ @ExactCodec UInt32 ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun n : UInt32 => Value.integer n.toNat) := by
+    ¬ @ExactCodec UInt32 ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ (fun n : UInt32 => Value.integer n.toNat) := by
   sorry
 
 @[kills codec_uInt64] theorem codec_uInt64_rejects_null :
-    ¬ @ExactCodec UInt64 ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun n : UInt64 => Value.integer n.toNat) := by
+    ¬ @ExactCodec UInt64 ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ (fun n : UInt64 => Value.integer n.toNat) := by
   sorry
 
 @[kills codec_int8] theorem codec_int8_rejects_null :
-    ¬ @ExactCodec Int8 ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun n : Int8 => Value.integer n.toInt) := by
+    ¬ @ExactCodec Int8 ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ (fun n : Int8 => Value.integer n.toInt) := by
   sorry
 
 @[kills codec_int16] theorem codec_int16_rejects_null :
-    ¬ @ExactCodec Int16 ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun n : Int16 => Value.integer n.toInt) := by
+    ¬ @ExactCodec Int16 ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ (fun n : Int16 => Value.integer n.toInt) := by
   sorry
 
 @[kills codec_int32] theorem codec_int32_rejects_null :
-    ¬ @ExactCodec Int32 ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun n : Int32 => Value.integer n.toInt) := by
+    ¬ @ExactCodec Int32 ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ (fun n : Int32 => Value.integer n.toInt) := by
   sorry
 
 @[kills codec_int64] theorem codec_int64_rejects_null :
-    ¬ @ExactCodec Int64 ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun n : Int64 => Value.integer n.toInt) := by
+    ¬ @ExactCodec Int64 ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ (fun n : Int64 => Value.integer n.toInt) := by
   sorry
 
 @[kills codec_decimal] theorem codec_decimal_rejects_null :
-    ¬ @ExactCodec Decimal ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ Value.decimal := by
+    ¬ @ExactCodec Decimal ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ Value.decimal := by
   sorry
 
 @[kills codec_char] theorem codec_char_rejects_null :
-    ¬ @ExactCodec Char ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun c : Char => Value.string (String.singleton c)) := by
+    ¬ @ExactCodec Char ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ (fun c : Char => Value.string (String.singleton c)) := by
   sorry
 
 @[kills codec_float] theorem codec_float_rejects_null :
@@ -487,14 +504,14 @@ theorem lawful_examples : LawfulValue Example.Point ∧ LawfulValue Example.Shap
       (if x.isNaN then @toValue Float ⟨fun _ => .null⟩ x = .string "NaN"
         else if x.isInf then @toValue Float ⟨fun _ => .null⟩ x = .string (if x > 0 then "Infinity" else "-Infinity")
         else ∃ d : Decimal, @toValue Float ⟨fun _ => .null⟩ x = .decimal d ∧ d.IsShortest x) ∧
-        ∀ w : Value, @fromValue? Float ⟨fun _ => .error ""⟩ w = .ok x ↔ w = @toValue Float ⟨fun _ => .null⟩ x := by
+        ∀ w : Value, @fromValue? Float ⟨fun _ => .error "", id⟩ w = .ok x ↔ w = @toValue Float ⟨fun _ => .null⟩ x := by
   sorry
 
 @[kills codec_array] theorem codec_array_rejects_null :
     ¬ ∀ {α : Type u} [ToValue α] [FromValue α] (xs : Array α),
       @toValue (Array α) ((fun {β : Type u} [ToValue β] => (⟨fun _ => .null⟩ : ToValue (Array β))) (β := α)) xs =
           .array (xs.map toValue) ∧
-        ∀ w : Value, @fromValue? (Array α) ((fun {β : Type u} [FromValue β] => (⟨fun _ => .error ""⟩ : FromValue (Array β))) (β := α)) w = .ok xs ↔
+        ∀ w : Value, @fromValue? (Array α) ((fun {β : Type u} [FromValue β] => (⟨fun _ => .error "", id⟩ : FromValue (Array β))) (β := α)) w = .ok xs ↔
           ∃ vs : Array Value, w = .array vs ∧ vs.toList.mapM fromValue? = .ok xs.toList := by
   sorry
 
@@ -502,7 +519,7 @@ theorem lawful_examples : LawfulValue Example.Point ∧ LawfulValue Example.Shap
     ¬ ∀ {α : Type u} [ToValue α] [FromValue α] (xs : List α),
       @toValue (List α) ((fun {β : Type u} [ToValue β] => (⟨fun _ => .null⟩ : ToValue (List β))) (β := α)) xs =
           .array (xs.map toValue).toArray ∧
-        ∀ w : Value, @fromValue? (List α) ((fun {β : Type u} [FromValue β] => (⟨fun _ => .error ""⟩ : FromValue (List β))) (β := α)) w = .ok xs ↔
+        ∀ w : Value, @fromValue? (List α) ((fun {β : Type u} [FromValue β] => (⟨fun _ => .error "", id⟩ : FromValue (List β))) (β := α)) w = .ok xs ↔
           ∃ vs : Array Value, w = .array vs ∧ vs.toList.mapM fromValue? = .ok xs := by
   sorry
 
@@ -510,7 +527,7 @@ theorem lawful_examples : LawfulValue Example.Point ∧ LawfulValue Example.Shap
     ¬ ∀ {α β : Type u} [ToValue α] [ToValue β] [FromValue α] [FromValue β] (a : α) (b : β),
       @toValue (α × β) ((fun {γ δ : Type u} [ToValue γ] [ToValue δ] => (⟨fun _ => .null⟩ : ToValue (γ × δ))) (γ := α) (δ := β)) (a, b) =
           .array #[toValue a, toValue b] ∧
-        ∀ w : Value, @fromValue? (α × β) ((fun {γ δ : Type u} [FromValue γ] [FromValue δ] => (⟨fun _ => .error ""⟩ : FromValue (γ × δ))) (γ := α) (δ := β)) w = .ok (a, b) ↔
+        ∀ w : Value, @fromValue? (α × β) ((fun {γ δ : Type u} [FromValue γ] [FromValue δ] => (⟨fun _ => .error "", id⟩ : FromValue (γ × δ))) (γ := α) (δ := β)) w = .ok (a, b) ↔
           ∃ va vb : Value, w = .array #[va, vb] ∧ fromValue? va = .ok a ∧ fromValue? vb = .ok b := by
   sorry
 
@@ -518,7 +535,7 @@ theorem lawful_examples : LawfulValue Example.Point ∧ LawfulValue Example.Shap
     ¬ ∀ {α : Type u} [ToValue α] [FromValue α] [NotNull α] (o : Option α),
       @toValue (Option α) ((fun {β : Type u} [ToValue β] [NotNull β] => (⟨fun _ => .null⟩ : ToValue (Option β))) (β := α)) o =
           (match o with | none => .null | some a => toValue a) ∧
-        ∀ w : Value, @fromValue? (Option α) ((fun {β : Type u} [ToValue β] [FromValue β] [NotNull β] => (⟨fun _ => .ok none⟩ : FromValue (Option β))) (β := α)) w = .ok o ↔
+        ∀ w : Value, @fromValue? (Option α) ((fun {β : Type u} [ToValue β] [FromValue β] [NotNull β] => (⟨fun _ => .ok none, id⟩ : FromValue (Option β))) (β := α)) w = .ok o ↔
           (match o with | none => w = .null | some a => w ≠ .null ∧ fromValue? w = .ok a) := by
   sorry
 
@@ -526,7 +543,7 @@ theorem lawful_examples : LawfulValue Example.Point ∧ LawfulValue Example.Shap
     ¬ ∀ {α : Type u} [ToValue α] [FromValue α] (m : Std.ExtTreeMap String α compare),
       @toValue (Std.ExtTreeMap String α) ((fun {β : Type u} [ToValue β] => (⟨fun _ => .null⟩ : ToValue (Std.ExtTreeMap String β))) (β := α)) m =
           .table (m.toList.map fun (k, a) => (k, toValue a)).toArray ∧
-        ∀ w : Value, @fromValue? (Std.ExtTreeMap String α) ((fun {β : Type u} [FromValue β] => (⟨fun _ => .error ""⟩ : FromValue (Std.ExtTreeMap String β))) (β := α)) w = .ok m ↔
+        ∀ w : Value, @fromValue? (Std.ExtTreeMap String α) ((fun {β : Type u} [FromValue β] => (⟨fun _ => .error "", id⟩ : FromValue (Std.ExtTreeMap String β))) (β := α)) w = .ok m ↔
           ∃ ms : Array (String × Value), w = .table ms ∧ ms.toList.mapM (fun (k, v) => (k, ·) <$> fromValue? v) = .ok m.toList := by
   sorry
 
@@ -544,23 +561,23 @@ theorem lawful_examples : LawfulValue Example.Point ∧ LawfulValue Example.Shap
   sorry
 
 @[kills codec_localDate] theorem codec_localDate_rejects_null :
-    ¬ @ExactCodec LocalDate ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun d : LocalDate => Value.string d.text) := by
+    ¬ @ExactCodec LocalDate ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ (fun d : LocalDate => Value.string d.text) := by
   sorry
 
 @[kills codec_localTime] theorem codec_localTime_rejects_null :
-    ¬ @ExactCodec LocalTime ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun t : LocalTime => Value.string t.text) := by
+    ¬ @ExactCodec LocalTime ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ (fun t : LocalTime => Value.string t.text) := by
   sorry
 
 @[kills codec_localDateTime] theorem codec_localDateTime_rejects_null :
-    ¬ @ExactCodec LocalDateTime ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun dt : LocalDateTime => Value.string dt.text) := by
+    ¬ @ExactCodec LocalDateTime ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ (fun dt : LocalDateTime => Value.string dt.text) := by
   sorry
 
 @[kills codec_offsetDateTime] theorem codec_offsetDateTime_rejects_null :
-    ¬ @ExactCodec OffsetDateTime ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun dt : OffsetDateTime => Value.string dt.text) := by
+    ¬ @ExactCodec OffsetDateTime ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ (fun dt : OffsetDateTime => Value.string dt.text) := by
   sorry
 
 @[kills codec_dateTime] theorem codec_dateTime_rejects_null :
-    ¬ @ExactCodec DateTime ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun d : DateTime => Value.string d.text) := by
+    ¬ @ExactCodec DateTime ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ (fun d : DateTime => Value.string d.text) := by
   sorry
 
 @[kills codec_point] theorem codec_point_rejects_null :
@@ -589,8 +606,47 @@ theorem lawful_examples : LawfulValue Example.Point ∧ LawfulValue Example.Shap
   sorry
 
 @[kills lawful_examples] theorem lawful_examples_rejects_failure :
-    ¬ (@LawfulValue Example.Point Example.instToValuePoint ⟨fun _ => .error ""⟩ ∧ LawfulValue Example.Shape ∧
+    ¬ (@LawfulValue Example.Point Example.instToValuePoint ⟨fun _ => .error "", id⟩ ∧ LawfulValue Example.Shape ∧
       LawfulValue Example.Envelope) := by
+  sorry
+
+@[kills view_point] theorem view_point_rejects_strict :
+    ¬ ∀ (w : Value), @FromValue.view Example.Point ⟨fun _ => .error "", id⟩ w =
+      Value.keepWith [("label", id), ("x", id), ("y", id)] w := by
+  sorry
+
+@[kills view_point] theorem view_point_rejects_dropped :
+    ¬ ∀ (w : Value), @FromValue.view Example.Point ⟨fun _ => .error "", Value.keepWith [("x", id), ("y", id)]⟩ w =
+      Value.keepWith [("label", id), ("x", id), ("y", id)] w := by
+  sorry
+
+@[kills view_shape] theorem view_shape_rejects_strict :
+    ¬ ∀ (w : Value), @FromValue.view Example.Shape ⟨fun _ => .error "", id⟩ w = Value.keepWith
+      [("circle", Value.keepWith [("radius", id)]), ("dot", id), ("pair", id),
+        ("rect", Value.keepWith [("height", id), ("width", id)]),
+        ("scaled", Value.keepWith [("factor", id), ("inner", @FromValue.view Example.Shape ⟨fun _ => .error "", id⟩)]),
+        ("tagged", id)] w := by
+  sorry
+
+@[kills view_shape] theorem view_shape_rejects_dropped :
+    ¬ ∀ (w : Value), @FromValue.view Example.Shape ⟨fun _ => .error "", Value.keepWith [("circle", id)]⟩ w =
+      Value.keepWith [("circle", Value.keepWith [("radius", id)]), ("dot", id), ("pair", id),
+        ("rect", Value.keepWith [("height", id), ("width", id)]),
+        ("scaled", Value.keepWith [("factor", id),
+          ("inner", @FromValue.view Example.Shape ⟨fun _ => .error "", Value.keepWith [("circle", id)]⟩)]),
+        ("tagged", id)] w := by
+  sorry
+
+@[kills view_envelope] theorem view_envelope_rejects_strict :
+    ¬ ∀ (w : Value), @FromValue.view Example.Envelope ⟨fun _ => .error "", id⟩ w =
+      Value.keepWith [("id", id), ("note", id), ("shape", FromValue.view (α := Example.Shape))] w := by
+  sorry
+
+@[kills view_envelope] theorem view_envelope_rejects_dropped :
+    ¬ ∀ (w : Value),
+      @FromValue.view Example.Envelope ⟨fun _ => .error "",
+          Value.keepWith [("id", id), ("shape", FromValue.view (α := Example.Shape))]⟩ w =
+        Value.keepWith [("id", id), ("note", id), ("shape", FromValue.view (α := Example.Shape))] w := by
   sorry
 
 @[consistent] theorem read_time_consistent :

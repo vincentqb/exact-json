@@ -168,7 +168,7 @@ theorem codec_float_rejects_null :
       (if x.isNaN then @toValue Float ⟨fun _ => .null⟩ x = .string "NaN"
         else if x.isInf then @toValue Float ⟨fun _ => .null⟩ x = .string (if x > 0 then "Infinity" else "-Infinity")
         else ∃ d : Decimal, @toValue Float ⟨fun _ => .null⟩ x = .decimal d ∧ d.IsShortest x) ∧
-        ∀ w : Value, @fromValue? Float ⟨fun _ => .error ""⟩ w = .ok x ↔ w = @toValue Float ⟨fun _ => .null⟩ x := by
+        ∀ w : Value, @fromValue? Float ⟨fun _ => .error "", id⟩ w = .ok x ↔ w = @toValue Float ⟨fun _ => .null⟩ x := by
   intro h
   exact absurd (((h 0.0).2 .null).mpr rfl) (fun e => by cases e)
 

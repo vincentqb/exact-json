@@ -450,27 +450,27 @@ theorem dateTime_parse_rejects_none :
   cases (h (DateTime.localDate default).text (.localDate default)).mpr rfl
 
 theorem codec_localDate_rejects_null :
-    ¬ @ExactCodec LocalDate ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun d : LocalDate => Value.string d.text) := by
+    ¬ @ExactCodec LocalDate ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ (fun d : LocalDate => Value.string d.text) := by
   intro h
   nomatch (h default).1
 
 theorem codec_localTime_rejects_null :
-    ¬ @ExactCodec LocalTime ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun t : LocalTime => Value.string t.text) := by
+    ¬ @ExactCodec LocalTime ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ (fun t : LocalTime => Value.string t.text) := by
   intro h
   nomatch (h default).1
 
 theorem codec_localDateTime_rejects_null :
-    ¬ @ExactCodec LocalDateTime ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun dt : LocalDateTime => Value.string dt.text) := by
+    ¬ @ExactCodec LocalDateTime ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ (fun dt : LocalDateTime => Value.string dt.text) := by
   intro h
   nomatch (h default).1
 
 theorem codec_offsetDateTime_rejects_null :
-    ¬ @ExactCodec OffsetDateTime ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun dt : OffsetDateTime => Value.string dt.text) := by
+    ¬ @ExactCodec OffsetDateTime ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ (fun dt : OffsetDateTime => Value.string dt.text) := by
   intro h
   nomatch (h default).1
 
 theorem codec_dateTime_rejects_null :
-    ¬ @ExactCodec DateTime ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun d : DateTime => Value.string d.text) := by
+    ¬ @ExactCodec DateTime ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ (fun d : DateTime => Value.string d.text) := by
   intro h
   nomatch (h default).1
 

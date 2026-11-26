@@ -32,6 +32,28 @@ theorem codec_envelope (e : Example.Envelope) :
 theorem lawful_examples : LawfulValue Example.Point ∧ LawfulValue Example.Shape ∧ LawfulValue Example.Envelope :=
   ⟨inferInstance, inferInstance, inferInstance⟩
 
+theorem view_point (w : Value) :
+    FromValue.view (α := Example.Point) w = Value.keepWith [("label", id), ("x", id), ("y", id)] w :=
+  Derive.keepWith_agree (.cons (fun _ _ => rfl) (.cons (fun _ _ => rfl) (.cons (fun _ _ => rfl) .nil)))
+
+theorem view_shape (w : Value) :
+    FromValue.view (α := Example.Shape) w = Value.keepWith [("circle", Value.keepWith [("radius", id)]), ("dot", id),
+      ("pair", id), ("rect", Value.keepWith [("height", id), ("width", id)]),
+      ("scaled", Value.keepWith [("factor", id), ("inner", FromValue.view (α := Example.Shape))]), ("tagged", id)] w := by
+  rw [Example.exactJSON.ExactJSON.Example.Shape.view_eq]
+  exact Derive.keepWith_agree
+    (.cons (fun _ _ => Derive.keepWith_agree (.cons (fun _ _ => rfl) .nil))
+    (.cons (fun _ _ => rfl)
+    (.cons (fun u _ => by rcases u with _ | _ | _ | _ | _ | ⟨⟨_ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩ | _ <;> rfl)
+    (.cons (fun _ _ => Derive.keepWith_agree (.cons (fun _ _ => rfl) (.cons (fun _ _ => rfl) .nil)))
+    (.cons (fun _ _ => Derive.keepWith_agree (.cons (fun _ _ => rfl) (.cons (fun _ _ => rfl) .nil)))
+    (.cons (fun _ _ => rfl) .nil))))))
+
+theorem view_envelope (w : Value) :
+    FromValue.view (α := Example.Envelope) w =
+      Value.keepWith [("id", id), ("note", id), ("shape", FromValue.view (α := Example.Shape))] w :=
+  Derive.keepWith_agree (.cons (fun _ _ => rfl) (.cons (fun u _ => by cases u <;> rfl) (.cons (fun _ _ => rfl) .nil)))
+
 theorem codec_point_rejects_null :
     ¬ ∀ (p : Example.Point),
       @toValue Example.Point ⟨fun _ => .null⟩ p = .table ((match p.label? with | none => #[] | some l => #[("label", toValue l)]) ++
@@ -61,9 +83,54 @@ theorem codec_envelope_rejects_null :
   cases h ⟨0, none, .dot⟩
 
 theorem lawful_examples_rejects_failure :
-    ¬ (@LawfulValue Example.Point Example.instToValuePoint ⟨fun _ => .error ""⟩ ∧ LawfulValue Example.Shape ∧
+    ¬ (@LawfulValue Example.Point Example.instToValuePoint ⟨fun _ => .error "", id⟩ ∧ LawfulValue Example.Shape ∧
       LawfulValue Example.Envelope) := by
   intro ⟨h, _, _⟩
-  cases h.fromValue_toValue ⟨0, 0, none⟩
+  cases (@LawfulValue.fromValue_toValue Example.Point Example.instToValuePoint ⟨fun _ => .error "", id⟩ h ⟨0, 0, none⟩)
+
+theorem view_point_rejects_strict :
+    ¬ ∀ (w : Value), @FromValue.view Example.Point ⟨fun _ => .error "", id⟩ w =
+      Value.keepWith [("label", id), ("x", id), ("y", id)] w := by
+  intro h
+  exact absurd (h (.table #[("z", .null)])) (by decide)
+
+theorem view_point_rejects_dropped :
+    ¬ ∀ (w : Value), @FromValue.view Example.Point ⟨fun _ => .error "", Value.keepWith [("x", id), ("y", id)]⟩ w =
+      Value.keepWith [("label", id), ("x", id), ("y", id)] w := by
+  intro h
+  exact absurd (h (.table #[("label", .null)])) (by decide)
+
+theorem view_shape_rejects_strict :
+    ¬ ∀ (w : Value), @FromValue.view Example.Shape ⟨fun _ => .error "", id⟩ w = Value.keepWith
+      [("circle", Value.keepWith [("radius", id)]), ("dot", id), ("pair", id),
+        ("rect", Value.keepWith [("height", id), ("width", id)]),
+        ("scaled", Value.keepWith [("factor", id), ("inner", @FromValue.view Example.Shape ⟨fun _ => .error "", id⟩)]),
+        ("tagged", id)] w := by
+  intro h
+  exact absurd (h (.table #[("z", .null)])) (by decide)
+
+theorem view_shape_rejects_dropped :
+    ¬ ∀ (w : Value), @FromValue.view Example.Shape ⟨fun _ => .error "", Value.keepWith [("circle", id)]⟩ w =
+      Value.keepWith [("circle", Value.keepWith [("radius", id)]), ("dot", id), ("pair", id),
+        ("rect", Value.keepWith [("height", id), ("width", id)]),
+        ("scaled", Value.keepWith [("factor", id),
+          ("inner", @FromValue.view Example.Shape ⟨fun _ => .error "", Value.keepWith [("circle", id)]⟩)]),
+        ("tagged", id)] w := by
+  intro h
+  exact absurd (h (.table #[("dot", .null)])) (by decide)
+
+theorem view_envelope_rejects_strict :
+    ¬ ∀ (w : Value), @FromValue.view Example.Envelope ⟨fun _ => .error "", id⟩ w =
+      Value.keepWith [("id", id), ("note", id), ("shape", FromValue.view (α := Example.Shape))] w := by
+  intro h
+  exact absurd (h (.table #[("z", .null)])) (by decide)
+
+theorem view_envelope_rejects_dropped :
+    ¬ ∀ (w : Value),
+      @FromValue.view Example.Envelope ⟨fun _ => .error "",
+          Value.keepWith [("id", id), ("shape", FromValue.view (α := Example.Shape))]⟩ w =
+        Value.keepWith [("id", id), ("note", id), ("shape", FromValue.view (α := Example.Shape))] w := by
+  intro h
+  exact absurd (h (.table #[("note", .null)])) (by decide)
 
 end ExactJSON

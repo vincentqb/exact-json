@@ -276,7 +276,11 @@ def instanceLaws (seed count : Nat) : IO Unit := do
     match (fromValue? v : Except String Sample) with
     | .ok b => check (toValue b == v) s!"fromValue? ∘ toValue changes {v.render}"
     | .error e => throw (IO.userError s!"fromValue? rejects {v.render}: {e}")
-    let bad := [setKey v "zz" .null, setKey v "count" (.decimal ⟨false, 1, 0, by decide⟩), setKey v "label" (.integer 1)] ++
+    let added := setKey v "zz" .null
+    match (fromValue? added : Except String Sample) with
+    | .ok b => check (toValue b == v) s!"fromValue? does not see past an unknown key in {added.render}"
+    | .error e => throw (IO.userError s!"fromValue? rejects an unknown key in {added.render}: {e}")
+    let bad := [setKey v "count" (.decimal ⟨false, 1, 0, by decide⟩), setKey v "label" (.integer 1)] ++
       (if a.note?.isNone then [setKey v "note" .null] else [])
     for w in bad do
       check (!(fromValue? w : Except String Sample).isOk) s!"fromValue? accepts {w.render}"
@@ -295,6 +299,10 @@ def typedLaws (seed count : Nat) : IO Unit := do
     match (decodeText text : Except String SampleV2) with
     | .ok b => check (b.added?.isNone && encode b.toSample == text) s!"the new type reads {text} wrongly"
     | .error e => throw (IO.userError s!"the new type rejects the old text {text}: {e}")
+    let newer := encode ({ a2 with added? := some "x" } : SampleV2)
+    match (decodeText newer : Except String Sample) with
+    | .ok b => check (encode b == text) s!"the old type reads the newer text {newer} wrongly"
+    | .error e => throw (IO.userError s!"the old type rejects the newer text {newer}: {e}")
 
 def dateLaws (seed count : Nat) : IO Unit := do
   for i in [0:count] do

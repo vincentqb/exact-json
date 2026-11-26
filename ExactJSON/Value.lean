@@ -132,6 +132,7 @@ class ToValue (α : Type u) where
 
 class FromValue (α : Type u) where
   fromValue? : Value → Except String α
+  view : Value → Value := id
 
 export ToValue (toValue)
 export FromValue (fromValue?)
@@ -140,9 +141,13 @@ class NotNull (α : Type u) [ToValue α] : Prop where
   toValue_ne_null : ∀ a : α, toValue a ≠ .null
 
 class LawfulValue (α : Type u) [ToValue α] [FromValue α] : Prop where
-  fromValue_toValue : ∀ a : α, fromValue? (toValue a) = .ok a
+  fromValue_iff : ∀ (a : α) (w : Value), fromValue? w = .ok a ↔ FromValue.view (α := α) w = toValue a
+  view_toValue : ∀ a : α, FromValue.view (α := α) (toValue a) = toValue a
   toValue_valid : ∀ a : α, (toValue a).Valid
-  fromValue_exact : ∀ (a : α) (w : Value), fromValue? w = .ok a → w = toValue a
+
+@[expose] def Value.keepWith (keys : List (String × (Value → Value))) : Value → Value
+  | .table ⟨ms⟩ => .table ⟨ms.filterMap fun (k, v) => (List.lookup k keys).map fun f => (k, f v)⟩
+  | v => v
 
 @[expose] def ExactCodec {α : Type u} [ToValue α] [FromValue α] (f : α → Value) : Prop :=
   ∀ a, toValue a = f a ∧ ∀ w : Value, fromValue? w = .ok a ↔ w = f a

@@ -449,72 +449,72 @@ theorem codec_extTreeMap {α : Type u} [ToValue α] [FromValue α] (m : Std.ExtT
     · rintro ⟨_, h, -⟩; cases h
 
 theorem codec_string_rejects_null :
-    ¬ @ExactCodec String ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ Value.string := by
+    ¬ @ExactCodec String ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ Value.string := by
   intro h
   cases (h "").1
 
 theorem codec_decimal_rejects_null :
-    ¬ @ExactCodec Decimal ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ Value.decimal := by
+    ¬ @ExactCodec Decimal ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ Value.decimal := by
   intro h
   cases (h default).1
 
 theorem codec_bool_rejects_null :
-    ¬ @ExactCodec Bool ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ Value.boolean := by
+    ¬ @ExactCodec Bool ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ Value.boolean := by
   intro h
   cases (h true).1
 
 theorem codec_int_rejects_null :
-    ¬ @ExactCodec Int ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ Value.integer := by
+    ¬ @ExactCodec Int ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ Value.integer := by
   intro h
   cases (h 0).1
 
 theorem codec_nat_rejects_null :
-    ¬ @ExactCodec Nat ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun n : Nat => Value.integer n) := by
+    ¬ @ExactCodec Nat ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ (fun n : Nat => Value.integer n) := by
   intro h
   cases (h 0).1
 
 theorem codec_uInt8_rejects_null :
-    ¬ @ExactCodec UInt8 ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun n : UInt8 => Value.integer n.toNat) := by
+    ¬ @ExactCodec UInt8 ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ (fun n : UInt8 => Value.integer n.toNat) := by
   intro h
   cases (h 0).1
 
 theorem codec_uInt16_rejects_null :
-    ¬ @ExactCodec UInt16 ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun n : UInt16 => Value.integer n.toNat) := by
+    ¬ @ExactCodec UInt16 ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ (fun n : UInt16 => Value.integer n.toNat) := by
   intro h
   cases (h 0).1
 
 theorem codec_uInt32_rejects_null :
-    ¬ @ExactCodec UInt32 ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun n : UInt32 => Value.integer n.toNat) := by
+    ¬ @ExactCodec UInt32 ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ (fun n : UInt32 => Value.integer n.toNat) := by
   intro h
   cases (h 0).1
 
 theorem codec_uInt64_rejects_null :
-    ¬ @ExactCodec UInt64 ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun n : UInt64 => Value.integer n.toNat) := by
+    ¬ @ExactCodec UInt64 ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ (fun n : UInt64 => Value.integer n.toNat) := by
   intro h
   cases (h 0).1
 
 theorem codec_int8_rejects_null :
-    ¬ @ExactCodec Int8 ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun n : Int8 => Value.integer n.toInt) := by
+    ¬ @ExactCodec Int8 ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ (fun n : Int8 => Value.integer n.toInt) := by
   intro h
   cases (h 0).1
 
 theorem codec_int16_rejects_null :
-    ¬ @ExactCodec Int16 ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun n : Int16 => Value.integer n.toInt) := by
+    ¬ @ExactCodec Int16 ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ (fun n : Int16 => Value.integer n.toInt) := by
   intro h
   cases (h 0).1
 
 theorem codec_int32_rejects_null :
-    ¬ @ExactCodec Int32 ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun n : Int32 => Value.integer n.toInt) := by
+    ¬ @ExactCodec Int32 ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ (fun n : Int32 => Value.integer n.toInt) := by
   intro h
   cases (h 0).1
 
 theorem codec_int64_rejects_null :
-    ¬ @ExactCodec Int64 ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun n : Int64 => Value.integer n.toInt) := by
+    ¬ @ExactCodec Int64 ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ (fun n : Int64 => Value.integer n.toInt) := by
   intro h
   cases (h 0).1
 
 theorem codec_char_rejects_null :
-    ¬ @ExactCodec Char ⟨fun _ => .null⟩ ⟨fun _ => .error ""⟩ (fun c : Char => Value.string (String.singleton c)) := by
+    ¬ @ExactCodec Char ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ (fun c : Char => Value.string (String.singleton c)) := by
   intro h
   cases (h 'a').1
 
@@ -522,46 +522,46 @@ theorem codec_array_rejects_null :
     ¬ ∀ {α : Type u} [ToValue α] [FromValue α] (xs : Array α),
       @toValue (Array α) ((fun {β : Type u} [ToValue β] => (⟨fun _ => .null⟩ : ToValue (Array β))) (β := α)) xs =
           .array (xs.map toValue) ∧
-        ∀ w : Value, @fromValue? (Array α) ((fun {β : Type u} [FromValue β] => (⟨fun _ => .error ""⟩ : FromValue (Array β))) (β := α)) w = .ok xs ↔
+        ∀ w : Value, @fromValue? (Array α) ((fun {β : Type u} [FromValue β] => (⟨fun _ => .error "", id⟩ : FromValue (Array β))) (β := α)) w = .ok xs ↔
           ∃ vs : Array Value, w = .array vs ∧ vs.toList.mapM fromValue? = .ok xs.toList := by
   intro h
-  cases (@h PUnit ⟨fun _ => .null⟩ ⟨fun _ => .ok ⟨⟩⟩ #[]).1
+  cases (@h PUnit ⟨fun _ => .null⟩ ⟨fun _ => .ok ⟨⟩, id⟩ #[]).1
 
 theorem codec_list_rejects_null :
     ¬ ∀ {α : Type u} [ToValue α] [FromValue α] (xs : List α),
       @toValue (List α) ((fun {β : Type u} [ToValue β] => (⟨fun _ => .null⟩ : ToValue (List β))) (β := α)) xs =
           .array (xs.map toValue).toArray ∧
-        ∀ w : Value, @fromValue? (List α) ((fun {β : Type u} [FromValue β] => (⟨fun _ => .error ""⟩ : FromValue (List β))) (β := α)) w = .ok xs ↔
+        ∀ w : Value, @fromValue? (List α) ((fun {β : Type u} [FromValue β] => (⟨fun _ => .error "", id⟩ : FromValue (List β))) (β := α)) w = .ok xs ↔
           ∃ vs : Array Value, w = .array vs ∧ vs.toList.mapM fromValue? = .ok xs := by
   intro h
-  cases (@h PUnit ⟨fun _ => .null⟩ ⟨fun _ => .ok ⟨⟩⟩ []).1
+  cases (@h PUnit ⟨fun _ => .null⟩ ⟨fun _ => .ok ⟨⟩, id⟩ []).1
 
 theorem codec_prod_rejects_null :
     ¬ ∀ {α β : Type u} [ToValue α] [ToValue β] [FromValue α] [FromValue β] (a : α) (b : β),
       @toValue (α × β) ((fun {γ δ : Type u} [ToValue γ] [ToValue δ] => (⟨fun _ => .null⟩ : ToValue (γ × δ))) (γ := α) (δ := β)) (a, b) =
           .array #[toValue a, toValue b] ∧
-        ∀ w : Value, @fromValue? (α × β) ((fun {γ δ : Type u} [FromValue γ] [FromValue δ] => (⟨fun _ => .error ""⟩ : FromValue (γ × δ))) (γ := α) (δ := β)) w = .ok (a, b) ↔
+        ∀ w : Value, @fromValue? (α × β) ((fun {γ δ : Type u} [FromValue γ] [FromValue δ] => (⟨fun _ => .error "", id⟩ : FromValue (γ × δ))) (γ := α) (δ := β)) w = .ok (a, b) ↔
           ∃ va vb : Value, w = .array #[va, vb] ∧ fromValue? va = .ok a ∧ fromValue? vb = .ok b := by
   intro h
-  cases (@h PUnit PUnit ⟨fun _ => .null⟩ ⟨fun _ => .null⟩ ⟨fun _ => .ok ⟨⟩⟩ ⟨fun _ => .ok ⟨⟩⟩ ⟨⟩ ⟨⟩).1
+  cases (@h PUnit PUnit ⟨fun _ => .null⟩ ⟨fun _ => .null⟩ ⟨fun _ => .ok ⟨⟩, id⟩ ⟨fun _ => .ok ⟨⟩, id⟩ ⟨⟩ ⟨⟩).1
 
 theorem codec_option_rejects_constant :
     ¬ ∀ {α : Type u} [ToValue α] [FromValue α] [NotNull α] (o : Option α),
       @toValue (Option α) ((fun {β : Type u} [ToValue β] [NotNull β] => (⟨fun _ => .null⟩ : ToValue (Option β))) (β := α)) o =
           (match o with | none => .null | some a => toValue a) ∧
-        ∀ w : Value, @fromValue? (Option α) ((fun {β : Type u} [ToValue β] [FromValue β] [NotNull β] => (⟨fun _ => .ok none⟩ : FromValue (Option β))) (β := α)) w = .ok o ↔
+        ∀ w : Value, @fromValue? (Option α) ((fun {β : Type u} [ToValue β] [FromValue β] [NotNull β] => (⟨fun _ => .ok none, id⟩ : FromValue (Option β))) (β := α)) w = .ok o ↔
           (match o with | none => w = .null | some a => w ≠ .null ∧ fromValue? w = .ok a) := by
   intro h
-  have := ((@h PUnit ⟨fun _ => .boolean true⟩ ⟨fun _ => .ok ⟨⟩⟩ (@NotNull.mk PUnit ⟨fun _ => .boolean true⟩ fun _ h => nomatch h) none).2 (.integer 0)).mp rfl
+  have := ((@h PUnit ⟨fun _ => .boolean true⟩ ⟨fun _ => .ok ⟨⟩, id⟩ (@NotNull.mk PUnit ⟨fun _ => .boolean true⟩ fun _ h => nomatch h) none).2 (.integer 0)).mp rfl
   cases this
 
 theorem codec_extTreeMap_rejects_null :
     ¬ ∀ {α : Type u} [ToValue α] [FromValue α] (m : Std.ExtTreeMap String α compare),
       @toValue (Std.ExtTreeMap String α) ((fun {β : Type u} [ToValue β] => (⟨fun _ => .null⟩ : ToValue (Std.ExtTreeMap String β))) (β := α)) m =
           .table (m.toList.map fun (k, a) => (k, toValue a)).toArray ∧
-        ∀ w : Value, @fromValue? (Std.ExtTreeMap String α) ((fun {β : Type u} [FromValue β] => (⟨fun _ => .error ""⟩ : FromValue (Std.ExtTreeMap String β))) (β := α)) w = .ok m ↔
+        ∀ w : Value, @fromValue? (Std.ExtTreeMap String α) ((fun {β : Type u} [FromValue β] => (⟨fun _ => .error "", id⟩ : FromValue (Std.ExtTreeMap String β))) (β := α)) w = .ok m ↔
           ∃ ms : Array (String × Value), w = .table ms ∧ ms.toList.mapM (fun (k, v) => (k, ·) <$> fromValue? v) = .ok m.toList := by
   intro h
-  cases (@h PUnit ⟨fun _ => .null⟩ ⟨fun _ => .ok ⟨⟩⟩ ∅).1
+  cases (@h PUnit ⟨fun _ => .null⟩ ⟨fun _ => .ok ⟨⟩, id⟩ ∅).1
 
 end ExactJSON

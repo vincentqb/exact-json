@@ -180,8 +180,8 @@ def run : Run := { name := "a", iters := 3, time? := some 2.0, day := { year := 
   (encode { run with time? := none })
 #guard errorOf (decodeText "{\"day\":\"2024-02-29\",\"iters\":3,\"name\":\"a\",\"time\":2}" : Except String Run) ==
   "time: expected a float, found integer 2"
-#guard errorOf (decodeText "{\"day\":\"2024-02-29\",\"iters\":3,\"name\":\"a\",\"x\":0}" : Except String Run) ==
-  "Run has no field \"x\""
+#guard gives ((decodeText "{\"day\":\"2024-02-29\",\"iters\":3,\"name\":\"a\",\"x\":0}" : Except String Run).map encode)
+  "{\"day\":\"2024-02-29\",\"iters\":3,\"name\":\"a\"}"
 #guard errorOf (decodeText "{\"day\":\"2024-02-29\",\"iters\":3,\"name\":\"a\",\"time\":null}" : Except String Run) ==
   "time: expected a float, found null null"
 #guard errorOf (decodeText "{\"day\":\"2024-02-29\",\"name\":\"a\"}" : Except String Run) == "missing key \"iters\""
@@ -225,8 +225,8 @@ inductive Shape where
 #guard [Shape.circle 1, .rect 2 0.5, .pair 7 "s", .dot].map encode ==
   ["{\"circle\":{\"radius\":1.0}}", "{\"rect\":{\"h\":0.5,\"w\":2.0}}", "{\"pair\":[7,\"s\"]}", "\"dot\""]
 #guard errorOf (decodeText "{\"rect\":{\"w\":1.0}}" : Except String Shape) == "rect: missing key \"h\""
-#guard errorOf (decodeText "{\"circle\":{\"r\":1.0,\"radius\":1.0}}" : Except String Shape) ==
-  "circle: circle has no field \"r\""
+#guard gives ((decodeText "{\"circle\":{\"r\":1.0,\"radius\":1.0}}" : Except String Shape).map encode)
+  "{\"circle\":{\"radius\":1.0}}"
 #guard errorOf (decodeText "\"square\"" : Except String Shape) == "unknown constructor \"square\""
 
 inductive Cmd where

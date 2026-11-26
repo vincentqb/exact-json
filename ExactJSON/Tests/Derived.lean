@@ -101,28 +101,44 @@ example : labels ["a", "b", "c", "d"] = labels ["c", "a", "d", "b"] := by decide
 #guard ((decodeText (encode wide) : Except String Wide).map encode).toOption == some (encode wide)
 #guard !(decodeText "{\"fst\":1,\"snd\":null}" : Except String (Pair Nat String)).isOk
 #guard !(decodeText "{\"snd\":\"s\"}" : Except String (Pair Nat String)).isOk
-#guard !(decodeText "{\"fst\":1,\"zz\":0}" : Except String (Pair Nat String)).isOk
+#guard ((decodeText "{\"fst\":1,\"zz\":0}" : Except String (Pair Nat String)).map encode).toOption == some "{\"fst\":1}"
 #guard !(decodeText "{\"lit\":1,\"neg\":2}" : Except String Op).isOk
 #guard !(decodeText "{\"call\":[\"f\",[1]]}" : Except String Op).isOk
 
 def rejects (α : Type) [FromValue α] (v : Value) : Bool := !(fromValue? v : Except String α).isOk
 
-example (p : Pair Nat String) (w : Value) (h : fromValue? w = .ok p) : w = toValue p := LawfulValue.fromValue_exact p w h
-example : ExactCodec (toValue : Chain (Pair Int Bool) → Value) := LawfulValue.exactCodec
-example : ExactCodec (toValue : Op → Value) := LawfulValue.exactCodec
-example : ExactCodec (toValue : Wide → Value) := LawfulValue.exactCodec
+def keeps (α : Type) [ToValue α] [FromValue α] (v w : Value) : Bool :=
+  (fromValue? v : Except String α).toOption.map toValue == some w
 
-#guard rejects (Pair Nat String) (.table #[("fst", .integer 1), ("zz", .integer 0)])
+example (p : Pair Nat String) (w : Value) (h : fromValue? w = .ok p) :
+    FromValue.view (α := Pair Nat String) w = toValue p := LawfulValue.fromValue_exact p w h
+example (c : Chain (Pair Int Bool)) (w : Value) :
+    fromValue? w = .ok c ↔ FromValue.view (α := Chain (Pair Int Bool)) w = toValue c := LawfulValue.fromValue_iff c w
+example (o : Op) (w : Value) : fromValue? w = .ok o ↔ FromValue.view (α := Op) w = toValue o := LawfulValue.fromValue_iff o w
+example : ExactCodec (toValue : LocalDate → Value) := LawfulValue.exactCodec fun _ => rfl
+example (x : Wide) (w : Value) : fromValue? w = .ok x ↔ FromValue.view (α := Wide) w = toValue x :=
+  LawfulValue.fromValue_iff x w
+
+#guard FromValue.view (α := Pair Nat String) (.table #[("fst", .integer 1), ("zz", .integer 0)]) ==
+  .table #[("fst", .integer 1)]
+#guard keeps (Pair Nat String) (.table #[("fst", .integer 1), ("zz", .integer 0)]) (.table #[("fst", .integer 1)])
+#guard keeps (Pair Nat String) (.table #[("a", .null), ("fst", .integer 1), ("snd", .string "s"), ("zz", .integer 0)])
+  (.table #[("fst", .integer 1), ("snd", .string "s")])
+#guard keeps Empty0 (.table #[("x", .null)]) (.table #[])
+#guard keeps Op (.table #[("add", .table #[("lhs", .string "nop"), ("rhs", .string "nop"), ("zz", .null)])])
+  (.table #[("add", .table #[("lhs", .string "nop"), ("rhs", .string "nop")])])
+#guard keeps Op (.table #[("lit", .integer 1), ("zz", .null)]) (.table #[("lit", .integer 1)])
+#guard keeps (Chain Nat) (.table #[("link", .table #[("head", .integer 1), ("rest", .string "done"), ("z", .null)])])
+  (toValue (Chain.link 1 .done))
+#guard rejects (Pair Nat String) (.table #[("snd", .string "s")])
 #guard rejects (Pair Nat String) (.table #[("fst", .integer 1), ("snd", .null)])
 #guard rejects (Pair Nat String) (.table #[("snd", .string "s"), ("fst", .integer 1)])
 #guard rejects (Pair Nat String) (.table #[("fst", .integer 1), ("fst", .integer 1)])
-#guard rejects Empty0 (.table #[("x", .null)])
 #guard rejects Op (.table #[("nop", .null)])
 #guard rejects Op (.string "lit")
 #guard rejects Op (.table #[("lit", .string "1")])
 #guard rejects Op (.table #[("call", .array #[.string "f", .array #[]])])
 #guard rejects Op (.table #[("call", .array #[.string "f", .array #[], .null, .null])])
-#guard rejects Op (.table #[("add", .table #[("lhs", .string "nop"), ("rhs", .string "nop"), ("zz", .null)])])
 #guard rejects Op (.table #[("lit", .integer 1), ("neg", .string "nop")])
 #guard rejects Op (.string "other")
 #guard rejects (Chain Nat) (.table #[("link", .table #[("head", .integer 1), ("rest", .table #[("done", .null)])])])
@@ -210,9 +226,25 @@ example (x : Tree) (h : (toValue x).depth ≤ 64) : decode 64 (encode x).toUTF8 
 #guard !(decodeText "{\"a\":1,\"b\":null}" : Except String Req2).isOk
 #guard !(decodeText "{\"b\":\"x\"}" : Except String Req2).isOk
 
-example : ExactCodec (toValue : Shapes → Value) := LawfulValue.exactCodec
-example : ExactCodec (toValue : Tree → Value) := LawfulValue.exactCodec
-example : ExactCodec (toValue : OptOpt → Value) := LawfulValue.exactCodec
+example (s : Shapes) (w : Value) : fromValue? w = .ok s ↔ FromValue.view (α := Shapes) w = toValue s :=
+  LawfulValue.fromValue_iff s w
+example (t : Tree) (w : Value) : fromValue? w = .ok t ↔ FromValue.view (α := Tree) w = toValue t :=
+  LawfulValue.fromValue_iff t w
+example (x : OptOpt) (w : Value) : fromValue? w = .ok x ↔ FromValue.view (α := OptOpt) w = toValue x :=
+  LawfulValue.fromValue_iff x w
+
+#guard ((decodeText "{\"a\":1,\"z\":true}" : Except String Req1).map encode).toOption == some "{\"a\":1}"
+#guard ((decodeText "{}" : Except String Opt1).map (·.a?.isNone)).toOption == some true
+#guard ((decodeText "{\"b\":true}" : Except String OptOpt).map (·.a?.isNone)).toOption == some true
+#guard ((decodeText "{\"inner\":{\"a\":1,\"b\":\"s\",\"c\":2},\"items\":[{\"a\":2,\"d\":[]}],\"map\":{\"k\":{\"a\":3,\"e\":1}},\"pair\":[{\"a\":4,\"f\":0},0.5],\"z\":null}" :
+    Except String ReqNested).map encode).toOption ==
+  some "{\"inner\":{\"a\":1,\"b\":\"s\"},\"items\":[{\"a\":2}],\"map\":{\"k\":{\"a\":3}},\"pair\":[{\"a\":4},0.5]}"
+#guard keeps Tree (.table #[("node", .table #[("left", .string "leaf"), ("right", .table #[("wrap", .string "leaf"),
+    ("x", .null)]), ("value", .integer 3), ("w", .null)])])
+  (toValue (Tree.node .leaf 3 (.wrap .leaf)))
+#guard keeps Shapes (.table #[("namedMixed", .table #[("a", .integer 5), ("c", .null)]), ("other", .null)])
+  (toValue (Shapes.namedMixed 5 none))
+#guard rejects Shapes (.table #[("named1", .table #[("a", .integer 1)]), ("single", .integer 2)])
 
 #guard rejects Opt1 (.table #[("a", .null)])
 #guard !rejects OptOpt (.table #[("a", .null), ("b", .boolean true)])
