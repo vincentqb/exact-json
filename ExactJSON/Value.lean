@@ -140,9 +140,33 @@ export FromValue (fromValue?)
 class NotNull (α : Type u) [ToValue α] : Prop where
   toValue_ne_null : ∀ a : α, toValue a ≠ .null
 
+mutual
+
+inductive Value.Part : Value → Value → Prop
+  | null : Value.Part .null .null
+  | string (s : String) : Value.Part (.string s) (.string s)
+  | integer (n : Int) : Value.Part (.integer n) (.integer n)
+  | decimal (d : Decimal) : Value.Part (.decimal d) (.decimal d)
+  | boolean (b : Bool) : Value.Part (.boolean b) (.boolean b)
+  | array {xs ys : List Value} : ItemsPart xs ys → Value.Part (.array ⟨xs⟩) (.array ⟨ys⟩)
+  | table {ms ns : List (String × Value)} : MembersPart ms ns → Value.Part (.table ⟨ms⟩) (.table ⟨ns⟩)
+
+inductive ItemsPart : List Value → List Value → Prop
+  | nil : ItemsPart [] []
+  | cons {x y : Value} {xs ys : List Value} : Value.Part x y → ItemsPart xs ys → ItemsPart (x :: xs) (y :: ys)
+
+inductive MembersPart : List (String × Value) → List (String × Value) → Prop
+  | nil : MembersPart [] []
+  | keep {k : String} {v w : Value} {ms ns : List (String × Value)} :
+    Value.Part v w → MembersPart ms ns → MembersPart ((k, v) :: ms) ((k, w) :: ns)
+  | drop {m : String × Value} {ms ns : List (String × Value)} : MembersPart ms ns → MembersPart ms (m :: ns)
+
+end
+
 class LawfulValue (α : Type u) [ToValue α] [FromValue α] : Prop where
   fromValue_iff : ∀ (a : α) (w : Value), fromValue? w = .ok a ↔ FromValue.view (α := α) w = toValue a
   view_toValue : ∀ a : α, FromValue.view (α := α) (toValue a) = toValue a
+  view_part : ∀ w : Value, (FromValue.view (α := α) w).Part w
   toValue_valid : ∀ a : α, (toValue a).Valid
 
 @[expose] def Value.keepWith (keys : List (String × (Value → Value))) : Value → Value

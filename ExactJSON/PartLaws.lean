@@ -1,0 +1,89 @@
+module
+
+public import ExactJSON.Value
+
+public section
+
+namespace ExactJSON
+
+mutual
+
+theorem Value.Part.refl : ∀ v : Value, v.Part v
+  | .null => .null
+  | .string s => .string s
+  | .integer n => .integer n
+  | .decimal d => .decimal d
+  | .boolean b => .boolean b
+  | .array ⟨xs⟩ => .array (ItemsPart.refl xs)
+  | .table ⟨ms⟩ => .table (MembersPart.refl ms)
+
+theorem ItemsPart.refl : ∀ xs : List Value, ItemsPart xs xs
+  | [] => .nil
+  | x :: xs => .cons (Value.Part.refl x) (ItemsPart.refl xs)
+
+theorem MembersPart.refl : ∀ ms : List (String × Value), MembersPart ms ms
+  | [] => .nil
+  | (_, v) :: ms => .keep (Value.Part.refl v) (MembersPart.refl ms)
+
+end
+
+mutual
+
+theorem Value.Part.trans : ∀ {u v w : Value}, u.Part v → v.Part w → u.Part w
+  | _, _, _, .null, .null => .null
+  | _, _, _, .string _, .string s => .string s
+  | _, _, _, .integer _, .integer n => .integer n
+  | _, _, _, .decimal _, .decimal d => .decimal d
+  | _, _, _, .boolean _, .boolean b => .boolean b
+  | _, _, _, .array h, .array h' => .array (ItemsPart.trans h h')
+  | _, _, _, .table h, .table h' => .table (MembersPart.trans h h')
+
+theorem ItemsPart.trans : ∀ {xs ys zs : List Value}, ItemsPart xs ys → ItemsPart ys zs → ItemsPart xs zs
+  | _, _, _, .nil, .nil => .nil
+  | _, _, _, .cons h t, .cons h' t' => .cons (Value.Part.trans h h') (ItemsPart.trans t t')
+
+theorem MembersPart.trans : ∀ {ms ns ps : List (String × Value)},
+    MembersPart ms ns → MembersPart ns ps → MembersPart ms ps
+  | _, _, _, h, .drop h' => .drop (MembersPart.trans h h')
+  | _, _, _, .keep h t, .keep h' t' => .keep (Value.Part.trans h h') (MembersPart.trans t t')
+  | _, _, _, .drop t, .keep _ t' => .drop (MembersPart.trans t t')
+  | _, _, _, .nil, .nil => .nil
+
+end
+
+theorem Value.Part.null_iff {v w : Value} (h : v.Part w) : v = .null ↔ w = .null := by
+  cases h <;> simp
+
+private theorem lookup_mem {k : String} {f : Value → Value} :
+    ∀ {keys : List (String × (Value → Value))}, List.lookup k keys = some f → (k, f) ∈ keys
+  | (k', f') :: keys, h => by
+    by_cases hk : k = k'
+    · subst hk
+      simp only [List.lookup, beq_self_eq_true, Option.some.injEq] at h
+      subst h
+      exact List.mem_cons_self
+    · simp only [List.lookup, beq_false_of_ne hk] at h
+      exact List.mem_cons_of_mem _ (lookup_mem h)
+
+private theorem filterMap_part {keys : List (String × (Value → Value))} (h : ∀ p ∈ keys, ∀ u, (p.2 u).Part u) :
+    ∀ ms : List (String × Value),
+      MembersPart (ms.filterMap fun (k, v) => (List.lookup k keys).map fun f => (k, f v)) ms
+  | [] => .nil
+  | (k, v) :: ms => by
+    cases hl : List.lookup k keys with
+    | none =>
+      simp only [List.filterMap_cons, hl, Option.map_none]
+      exact .drop (filterMap_part h ms)
+    | some f =>
+      simp only [List.filterMap_cons, hl, Option.map_some]
+      exact .keep (h (k, f) (lookup_mem hl) v) (filterMap_part h ms)
+
+theorem Value.keepWith_part {keys : List (String × (Value → Value))} (h : ∀ p ∈ keys, ∀ u, (p.2 u).Part u)
+    (w : Value) : (Value.keepWith keys w).Part w := by
+  cases w with
+  | table ms =>
+    obtain ⟨ms⟩ := ms
+    exact .table (filterMap_part h ms)
+  | _ => exact Value.Part.refl _
+
+end ExactJSON

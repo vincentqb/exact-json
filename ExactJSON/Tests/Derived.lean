@@ -116,6 +116,11 @@ example (c : Chain (Pair Int Bool)) (w : Value) :
     fromValue? w = .ok c ↔ FromValue.view (α := Chain (Pair Int Bool)) w = toValue c := LawfulValue.fromValue_iff c w
 example (o : Op) (w : Value) : fromValue? w = .ok o ↔ FromValue.view (α := Op) w = toValue o := LawfulValue.fromValue_iff o w
 example : ExactCodec (toValue : LocalDate → Value) := LawfulValue.exactCodec fun _ => rfl
+example (w : Value) : (Value.keepWith [("x", id), ("y", id)] w).Part w :=
+  Value.keepWith_part (fun p hp u => by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl | rfl <;> exact Value.Part.refl u) w
+example : ¬ (Value.string "1").Part (.integer 1) := nofun
 example (x : Wide) (w : Value) : fromValue? w = .ok x ↔ FromValue.view (α := Wide) w = toValue x :=
   LawfulValue.fromValue_iff x w
 

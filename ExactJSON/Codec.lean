@@ -1,6 +1,7 @@
 module
 
 public import ExactJSON.Read
+public import ExactJSON.PartLaws
 public import ExactJSON.Equality
 public import ExactJSON.Float
 public import Std.Data.ExtTreeMap
@@ -127,12 +128,7 @@ instance {α : Type u} [ToValue α] [FromValue α] [NotNull α] : FromValue (Opt
   fromValue?
     | .null => pure none
     | v => some <$> fromValue? v
-  view
-    | .null => .null
-    | v =>
-      match FromValue.view (α := α) v with
-      | .null => v
-      | w => w
+  view := FromValue.view (α := α)
 
 instance {α : Type u} [ToValue α] : ToValue (Std.ExtTreeMap String α) :=
   ⟨fun m => .table (m.toList.map fun (k, v) => (k, toValue v)).toArray⟩
@@ -172,7 +168,7 @@ instance {α : Type u} [ToValue α] : NotNull (Std.ExtTreeMap String α) := ⟨f
 
 def encode {α : Type u} [ToValue α] (a : α) : String := (toValue a).render
 
-def decode {α : Type u} [ToValue α] [FromValue α] (maxDepth : Nat) (b : ByteArray) : Except String α :=
+def decode {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) : Except String α :=
   match Value.read .canonical maxDepth b with
   | .error e => .error e.text
   | .ok v => fromValue? v
@@ -180,7 +176,7 @@ def decode {α : Type u} [ToValue α] [FromValue α] (maxDepth : Nat) (b : ByteA
 def encodeLines {α : Type u} [ToValue α] (as : Array α) : String :=
   as.foldl (fun out a => (Value.renderTo out (toValue a)).push '\n') ""
 
-def decodeLines {α : Type u} [ToValue α] [FromValue α] (maxDepth : Nat) (b : ByteArray) :
+def decodeLines {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) :
     Except String (Array α) :=
   match Value.readLines .canonical maxDepth b with
   | .error e => .error e

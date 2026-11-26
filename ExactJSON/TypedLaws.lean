@@ -12,7 +12,7 @@ universe u
 
 theorem encode_eq {α : Type u} [ToValue α] (a : α) : encode a = (toValue a).render := rfl
 
-theorem decode_eq {α : Type u} [ToValue α] [FromValue α] (maxDepth : Nat) (b : ByteArray) (a : α) :
+theorem decode_eq {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) (a : α) :
     decode maxDepth b = .ok a ↔ ∃ v, Value.read .canonical maxDepth b = .ok v ∧ fromValue? v = .ok a := by
   unfold decode
   constructor
@@ -25,7 +25,7 @@ theorem decode_eq {α : Type u} [ToValue α] [FromValue α] (maxDepth : Nat) (b 
     rw [hv]
     exact ha
 
-theorem decodeLines_eq {α : Type u} [ToValue α] [FromValue α] (maxDepth : Nat) (b : ByteArray) (as : Array α) :
+theorem decodeLines_eq {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) (as : Array α) :
     decodeLines maxDepth b = .ok as ↔
       ∃ vs, Value.readLines .canonical maxDepth b = .ok vs ∧ vs.toList.mapM fromValue? = .ok as.toList := by
   unfold decodeLines
@@ -153,22 +153,22 @@ theorem encode_eq_rejects_empty :
   exact absurd this (by decide)
 
 theorem decode_eq_rejects_failure :
-    ¬ ∀ {α : Type u} [ToValue α] [FromValue α] (maxDepth : Nat) (b : ByteArray) (a : α),
-      (fun {β : Type u} [ToValue β] [FromValue β] (_ : Nat) (_ : ByteArray) => (Except.error "" : Except String β))
+    ¬ ∀ {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) (a : α),
+      (fun {β : Type u} [FromValue β] (_ : Nat) (_ : ByteArray) => (Except.error "" : Except String β))
           maxDepth b = .ok a ↔
         ∃ v, Value.read .canonical maxDepth b = .ok v ∧ fromValue? v = .ok a := by
   intro h
-  have := (@h PUnit ⟨fun _ => .null⟩ ⟨fun _ => .ok ⟨⟩, id⟩ 0 "null".toUTF8 ⟨⟩).mpr
+  have := (@h PUnit ⟨fun _ => .ok ⟨⟩, id⟩ 0 "null".toUTF8 ⟨⟩).mpr
     ⟨.null, (read_spelling .canonical 0 _ _).mpr ⟨⟨rfl, rfl⟩, Nat.zero_le _⟩, rfl⟩
   cases this
 
 theorem decodeLines_eq_rejects_failure :
-    ¬ ∀ {α : Type u} [ToValue α] [FromValue α] (maxDepth : Nat) (b : ByteArray) (as : Array α),
-      (fun {β : Type u} [ToValue β] [FromValue β] (_ : Nat) (_ : ByteArray) =>
+    ¬ ∀ {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) (as : Array α),
+      (fun {β : Type u} [FromValue β] (_ : Nat) (_ : ByteArray) =>
           (Except.error "" : Except String (Array β))) maxDepth b = .ok as ↔
         ∃ vs, Value.readLines .canonical maxDepth b = .ok vs ∧ vs.toList.mapM fromValue? = .ok as.toList := by
   intro h
-  have := (@h PUnit ⟨fun _ => .null⟩ ⟨fun _ => .ok ⟨⟩, id⟩ 0 ByteArray.empty #[]).mpr
+  have := (@h PUnit ⟨fun _ => .ok ⟨⟩, id⟩ 0 ByteArray.empty #[]).mpr
     ⟨#[], (readLines_framing .canonical 0 _ _).mpr ⟨[], rfl, by simp, by simp [pure, Except.pure]⟩, rfl⟩
   cases this
 

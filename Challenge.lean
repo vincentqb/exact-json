@@ -30,9 +30,10 @@ byte that no text of the spelling within the bound goes on with (`Spelling.Begin
 offset is the length of the longest prefix of the bytes that begins one. Reading n bytes natively
 takes at most `Native.timeBound n` nanoseconds, about 40·n·log²n (`Native.read_time`, a world claim
 the tests measure). JSON Lines is texts each ended by a line feed, read line by line in either
-spelling. A type's reader sees part of a value, its view (`FromValue.view`), and reads that part
-exactly: for a type whose instances are lawful (`LawfulValue`), a value reads as `a` exactly when its
-view is what `a` writes, a valid value that the view keeps whole. Typed decoding reads a canonical
+spelling. A type's reader sees a part of a value (`Value.Part`: the value with some of its tables'
+members left out), its view (`FromValue.view`), and reads that part exactly: for a type whose
+instances are lawful (`LawfulValue`), a value reads as `a` exactly when its view is what `a` writes,
+a valid value that the view keeps whole. Typed decoding reads a canonical
 text and then the value it holds as the type, so it takes texts with keys that the type does not
 see, as a newer writer adds them, and texts without its optional keys. Each of the library's
 instances writes the value its codec law states and reads exactly what that law states: a scalar the
@@ -66,11 +67,11 @@ def Value.readLines : Spelling → Nat → ByteArray → Except String (Array Va
 
 def encode {α : Type u} [ToValue α] : α → String := sorry
 
-def decode {α : Type u} [ToValue α] [FromValue α] : Nat → ByteArray → Except String α := sorry
+def decode {α : Type u} [FromValue α] : Nat → ByteArray → Except String α := sorry
 
 def encodeLines {α : Type u} [ToValue α] : Array α → String := sorry
 
-def decodeLines {α : Type u} [ToValue α] [FromValue α] : Nat → ByteArray → Except String (Array α) := sorry
+def decodeLines {α : Type u} [FromValue α] : Nat → ByteArray → Except String (Array α) := sorry
 
 instance Value.instDecidableEq : DecidableEq Value := sorry
 
@@ -216,7 +217,7 @@ theorem render_no_control (v : Value) :
 theorem encode_eq {α : Type u} [ToValue α] (a : α) : encode a = (toValue a).render := by
   sorry
 
-theorem decode_eq {α : Type u} [ToValue α] [FromValue α] (maxDepth : Nat) (b : ByteArray) (a : α) :
+theorem decode_eq {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) (a : α) :
     decode maxDepth b = .ok a ↔ ∃ v, Value.read .canonical maxDepth b = .ok v ∧ fromValue? v = .ok a := by
   sorry
 
@@ -314,7 +315,7 @@ theorem encodeLines_eq {α : Type u} [ToValue α] (as : Array α) :
     encodeLines as = Value.renderLines (as.map toValue) := by
   sorry
 
-theorem decodeLines_eq {α : Type u} [ToValue α] [FromValue α] (maxDepth : Nat) (b : ByteArray) (as : Array α) :
+theorem decodeLines_eq {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) (as : Array α) :
     decodeLines maxDepth b = .ok as ↔
       ∃ vs, Value.readLines .canonical maxDepth b = .ok vs ∧ vs.toList.mapM fromValue? = .ok as.toList := by
   sorry
@@ -409,8 +410,8 @@ theorem view_envelope (w : Value) :
   sorry
 
 @[kills decode_eq] theorem decode_eq_rejects_failure :
-    ¬ ∀ {α : Type u} [ToValue α] [FromValue α] (maxDepth : Nat) (b : ByteArray) (a : α),
-      (fun {β : Type u} [ToValue β] [FromValue β] (_ : Nat) (_ : ByteArray) => (Except.error "" : Except String β))
+    ¬ ∀ {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) (a : α),
+      (fun {β : Type u} [FromValue β] (_ : Nat) (_ : ByteArray) => (Except.error "" : Except String β))
           maxDepth b = .ok a ↔
         ∃ v, Value.read .canonical maxDepth b = .ok v ∧ fromValue? v = .ok a := by
   sorry
@@ -424,8 +425,8 @@ theorem view_envelope (w : Value) :
   sorry
 
 @[kills decodeLines_eq] theorem decodeLines_eq_rejects_failure :
-    ¬ ∀ {α : Type u} [ToValue α] [FromValue α] (maxDepth : Nat) (b : ByteArray) (as : Array α),
-      (fun {β : Type u} [ToValue β] [FromValue β] (_ : Nat) (_ : ByteArray) =>
+    ¬ ∀ {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) (as : Array α),
+      (fun {β : Type u} [FromValue β] (_ : Nat) (_ : ByteArray) =>
           (Except.error "" : Except String (Array β))) maxDepth b = .ok as ↔
         ∃ vs, Value.readLines .canonical maxDepth b = .ok vs ∧ vs.toList.mapM fromValue? = .ok as.toList := by
   sorry

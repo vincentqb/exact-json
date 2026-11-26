@@ -782,6 +782,88 @@ theorem firstView_agree {n : Nat} {views views' : List (String × (Value → Val
   | nil => rfl
   | cons hf _ => exact hf u hu
 
+inductive PartsBelow (n : Nat) : List (String × (Value → Value)) → Prop
+  | nil : PartsBelow n []
+  | cons {k : String} {f : Value → Value} {vs : List (String × (Value → Value))} :
+    (∀ u : Value, u.depth < n → (f u).Part u) → PartsBelow n vs → PartsBelow n ((k, f) :: vs)
+
+theorem PartsBelow.mono {n m : Nat} (hle : n ≤ m) : ∀ {vs : List (String × (Value → Value))},
+    PartsBelow m vs → PartsBelow n vs
+  | _, .nil => .nil
+  | _, .cons h t => .cons (fun u hu => h u (by omega)) (t.mono hle)
+
+private theorem PartsBelow.lookup {n : Nat} {k : String} {f : Value → Value} :
+    ∀ {vs : List (String × (Value → Value))}, PartsBelow n vs → List.lookup k vs = some f →
+      ∀ u : Value, u.depth < n → (f u).Part u
+  | _, .nil, h => by cases h
+  | _, .cons (k := k') hf t, h => by
+    by_cases hk : k = k'
+    · subst hk
+      rw [lookup_cons_self] at h
+      cases h
+      exact hf
+    · rw [lookup_cons_ne hk] at h
+      exact t.lookup h
+
+private theorem filterMap_partBelow {views : List (String × (Value → Value))} {n : Nat} (h : PartsBelow n views) :
+    ∀ ms : List (String × Value), (∀ m ∈ ms, m.2.depth < n) →
+      MembersPart (ms.filterMap fun (k, v) => (List.lookup k views).map fun f => (k, f v)) ms
+  | [], _ => .nil
+  | (k, v) :: ms, hd => by
+    cases hl : List.lookup k views with
+    | none =>
+      simp only [List.filterMap_cons, hl, Option.map_none]
+      exact .drop (filterMap_partBelow h ms fun m hm => hd m (List.mem_cons_of_mem _ hm))
+    | some f =>
+      simp only [List.filterMap_cons, hl, Option.map_some]
+      exact .keep (h.lookup hl v (hd (k, v) List.mem_cons_self))
+        (filterMap_partBelow h ms fun m hm => hd m (List.mem_cons_of_mem _ hm))
+
+theorem keepWith_partBelow {views : List (String × (Value → Value))} {v : Value} (h : PartsBelow v.depth views) :
+    (Value.keepWith views v).Part v := by
+  cases v with
+  | table ms =>
+    obtain ⟨ms⟩ := ms
+    exact .table (filterMap_partBelow h ms fun ⟨k, u⟩ hm => by
+      have := depth_le_members hm
+      simp only [Value.depth]
+      omega)
+  | _ => exact Value.Part.refl _
+
+private theorem mapItems_partBelow {n : Nat} : ∀ {views : List (String × (Value → Value))} {xs : List Value},
+    PartsBelow n views → (∀ x ∈ xs, x.depth < n) → ItemsPart (mapItems views xs) xs
+  | [], xs, _, _ => ItemsPart.refl xs
+  | _ :: _, [], _, _ => .nil
+  | (_, _) :: _, x :: _, .cons hf t, hx =>
+    .cons (hf x (hx x List.mem_cons_self)) (mapItems_partBelow t fun y hy => hx y (List.mem_cons_of_mem _ hy))
+
+theorem itemsView_partBelow {views : List (String × (Value → Value))} {v : Value} (h : PartsBelow v.depth views) :
+    (itemsView views v).Part v := by
+  cases v with
+  | array xs =>
+    obtain ⟨xs⟩ := xs
+    exact .array (mapItems_partBelow h fun x hx => by
+      have := depth_le_items hx
+      simp only [Value.depth]
+      omega)
+  | _ => exact Value.Part.refl _
+
+theorem firstView_partBelow {n : Nat} {views : List (String × (Value → Value))} (h : PartsBelow n views)
+    (u : Value) (hu : u.depth < n) : (firstView views u).Part u := by
+  cases h with
+  | nil => exact Value.Part.refl u
+  | cons hf _ => exact hf u hu
+
+theorem fixView_part {step : (Value → Value) → Value → Value}
+    (hs : ∀ (self : Value → Value) (v : Value), (∀ u, u.depth < v.depth → (self u).Part u) → (step self v).Part v)
+    (w : Value) : (fixView step w).Part w := by
+  have key : ∀ (n : Nat) (v : Value), v.depth < n → (fuelView step n v).Part v := by
+    intro n
+    induction n with
+    | zero => exact fun v h => absurd h (Nat.not_lt_zero _)
+    | succ n ih => exact fun v _ => hs _ v fun u hu => ih u (by omega)
+  exact key _ w (Nat.lt_succ_self _)
+
 theorem some_of_map {f : Value → Value} {p : Option Value} {q : Value} (h : p.map f = some q) :
     ∃ v, p = some v ∧ f v = q := by
   cases p with
@@ -1585,7 +1667,14 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
   let h ← fresh `h
   let hw ← fresh `hw
   let lawfulField : Term := ⟨mkIdent ``ExactJSON.LawfulValue.fromValue_iff⟩
-  let mkCmds (iff rt valid : Term) : TermElabM (Array Command) := do
+  let fieldPart (h : Option Ident) (f : Fld) : TermElabM Term :=
+    if f.recursive then pure ⟨h.get!⟩ else `(fun u _ => ExactJSON.LawfulValue.view_part u)
+  let chainPart (h : Option Ident) (fields : Array Fld) (order : Array Nat) : TermElabM Term := do
+    let mut t ← `(ExactJSON.Derive.PartsBelow.nil)
+    for i in order.reverse do
+      t ← `(ExactJSON.Derive.PartsBelow.cons $(← fieldPart h fields[i]!) $t)
+    return t
+  let mkCmds (iff rt viewPart valid : Term) : TermElabM (Array Command) := do
     return #[
       ← `(theorem $auxIff:ident $binders:bracketedBinder* ($x : $(ps.indType)) ($w : ExactJSON.Value) :
         ExactJSON.fromValue? $w = .ok $x ↔ ExactJSON.FromValue.view (α := $(ps.indType)) $w = ExactJSON.toValue $x :=
@@ -1595,6 +1684,7 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
       ← `(instance $instName:ident $binders:bracketedBinder* : ExactJSON.LawfulValue $(ps.indType) where
         fromValue_iff := $auxIff
         view_toValue := fun $x => ($auxIff $x _).mp ($auxRT $x)
+        view_part := $viewPart
         toValue_valid := $valid)]
   let idView ← `(id)
   if isStructure (← getEnv) declName then
@@ -1621,7 +1711,8 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
     let rt ← `(ExactJSON.Derive.decodeFields_record (name := $name) (schema := $schema) (es := [$es,*]) (r := $r)
       (b := $b) $sorted $(← fitsTerm fields order) $reads)
     let validT ← `(fun $x => ExactJSON.Derive.valid_record (schema := $schema) $sorted $valid)
-    return ← mkCmds iff rt validT
+    let viewPart ← `(fun $w => ExactJSON.Derive.keepWith_partBelow $(← chainPart none fields order))
+    return ← mkCmds iff rt viewPart validT
   let ctors ← ctorsOf indVal
   let sorted := sortByKey ctors (·.tag)
   let tags := sorted.map (strLit ·.tag)
@@ -1813,6 +1904,21 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
     rtAlts := rtAlts.push (← `(matchAltExpr| | $pat:term => $(← roundTrip ctor vars)))
     vAlts := vAlts.push (← `(matchAltExpr| | $pat:term => $(← validity ctor vars)))
     bwdAlts := bwdAlts.push (← `(matchAltExpr| | $pat:term, $hw:ident => $(← ctorBackward ctor vars)))
+  let payloadPart (h : Option Ident) (c : Ctor) : TermElabM Term := do
+    let u ← fresh `u
+    let hu ← fresh `hu
+    match c.shape with
+    | .noArgs => `(fun $u _ => ExactJSON.Value.Part.refl $u)
+    | .single => `(fun $u $hu => ExactJSON.Derive.firstView_partBelow $(← chainPart h c.fields #[0]) $u $hu)
+    | .positional => `(fun $u $hu => ExactJSON.Derive.itemsView_partBelow
+        (ExactJSON.Derive.PartsBelow.mono (Nat.le_of_lt $hu) $(← chainPart h c.fields (Array.range c.fields.size))))
+    | .named => `(fun $u $hu => ExactJSON.Derive.keepWith_partBelow
+        (ExactJSON.Derive.PartsBelow.mono (Nat.le_of_lt $hu) $(← chainPart h c.fields (keyOrder c.fields))))
+  let avPart (h : Option Ident) : TermElabM Term := do
+    let mut t ← `(ExactJSON.Derive.PartsBelow.nil)
+    for c in sorted.reverse do
+      t ← `(ExactJSON.Derive.PartsBelow.cons $(← payloadPart h c) $t)
+    return t
   let names ← `([$tags,*])
   let hnProof ← keysSortedProof (sorted.map (·.tag))
   let body ← `(⟨fun $h => ExactJSON.Derive.decodeTagged_sound (alts := $altsList) (views := $viewsList) $altsView $x $w $h,
@@ -1822,13 +1928,20 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
       $body)
     let rt ← `(have $hn : ExactJSON.keysIncrease $names = true := $hnProof
       match $x:ident with $rtAlts:matchAlt*)
-    return ← mkCmds iff rt (← `(fun $x => match $x:ident with $vAlts:matchAlt*))
+    return ← mkCmds iff rt (← `(fun $w => ExactJSON.Derive.keepWith_partBelow $(← avPart none)))
+      (← `(fun $x => match $x:ident with $vAlts:matchAlt*))
   let iff ← `(have $hn : ExactJSON.keysIncrease $names = true := $hnProof
     ExactJSON.Derive.fix_iff $auxStep $(← viewStepTerm sorted ps.indType) $auxTo
       (fun $a => ExactJSON.NotNull.toValue_ne_null $a) (fun $decode $view $ihv $x $w => $body) $x $w)
   let rt ← `(have $hn : ExactJSON.keysIncrease $names = true := $hnProof
     ExactJSON.Derive.fix_ok $auxStep $auxTo (fun $decode $a $ih => match $a:ident with $rtAlts:matchAlt*) $x)
-  return ← mkCmds iff rt (← `(ExactJSON.Derive.valid_of_depth $auxTo (fun $a $ih => match $a:ident with $vAlts:matchAlt*)))
+  let pself ← fresh `self
+  let pv ← fresh `v
+  let ph ← fresh `h
+  let viewPart ← `(ExactJSON.Derive.fixView_part (step := $(← viewStepTerm sorted ps.indType))
+    (fun $pself $pv $ph => ExactJSON.Derive.keepWith_partBelow (v := $pv) $(← avPart (some ph))))
+  return ← mkCmds iff rt viewPart
+    (← `(ExactJSON.Derive.valid_of_depth $auxTo (fun $a $ih => match $a:ident with $vAlts:matchAlt*)))
 
 def runHandler (mk : Name → TermElabM (Array Command)) (declNames : Array Name) : CommandElabM Bool := do
   if declNames.isEmpty || !(← declNames.allM isInductive) then return false
