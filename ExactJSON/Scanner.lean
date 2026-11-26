@@ -89,7 +89,8 @@ def short? (c : Char) : Option Char :=
 def lowerHex? (c : Char) : Option Nat :=
   if '0' ≤ c ∧ c ≤ '9' then some (c.toNat - 48) else if 'a' ≤ c ∧ c ≤ 'f' then some (c.toNat - 87) else none
 
-def canonicalChar (held : List Char) (e : Escape) (o : Order) (c : Char) : Option (List Char × Escape × Order) :=
+@[inline] def canonicalChar (held : List Char) (e : Escape) (o : Order) (c : Char) :
+    Option (List Char × Escape × Order) :=
   let add (d : Char) : Option (List Char × Escape × Order) := (o.next d).map fun o' => (d :: held, .none, o')
   match e with
   | .none =>
@@ -112,7 +113,7 @@ def canonicalChar (held : List Char) (e : Escape) (o : Order) (c : Char) : Optio
       else none
   | _ => none
 
-def strChar : Spelling → List Char → Escape → Order → Char → Option (List Char × Escape × Order)
+@[inline] def strChar : Spelling → List Char → Escape → Order → Char → Option (List Char × Escape × Order)
   | .any, held, e, o, c => (anyChar held e c).map fun p => (p.1, p.2, o)
   | .canonical, held, e, o, c => canonicalChar held e o c
 
@@ -238,15 +239,15 @@ inductive Numeral where
   | any (n : Num)
   | canonical (n : Figure)
 
-def Numeral.step : Numeral → Char → Option Numeral
+@[inline] def Numeral.step : Numeral → Char → Option Numeral
   | .any n, c => (n.step c).map .any
   | .canonical n, c => (n.step c).map .canonical
 
-def Numeral.value? : Numeral → Option Value
+@[inline] def Numeral.value? : Numeral → Option Value
   | .any n => if canEnd n.phase then some n.value else none
   | .canonical n => n.value?
 
-def numStart : Spelling → Char → Option Numeral
+@[inline] def numStart : Spelling → Char → Option Numeral
   | .any, c =>
     if c = '-' then some (.any ⟨true, [], none, false, none, .minus⟩)
     else if c = '0' then some (.any ⟨false, ['0'], none, false, none, .zero⟩)
@@ -293,7 +294,7 @@ structure State where
   result : Option Value
   mode : Mode
 
-def gap : Spelling → Char → Bool
+@[inline] def gap : Spelling → Char → Bool
   | .any, c => c == ' ' || c == '\t' || c == '\n' || c == '\r'
   | .canonical, _ => false
 
@@ -304,11 +305,11 @@ def arrange : Spelling → List (String × Value) → List (String × Value)
   | .any, ms => sortMembers ms
   | .canonical, ms => ms
 
-def addKey : Spelling → Std.TreeSet String compare → String → Option (Std.TreeSet String compare)
+@[inline] def addKey : Spelling → Std.TreeSet String compare → String → Option (Std.TreeSet String compare)
   | .any, keys, s => if keys.contains s then none else some (keys.insert s)
   | .canonical, keys, _ => some keys
 
-def keyOrder : Spelling → List Frame → Order
+@[inline] def keyOrder : Spelling → List Frame → Order
   | .canonical, .table ((k, _) :: _) _ _ :: _ => .pre k.toList
   | _, _ => .free
 
