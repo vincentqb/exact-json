@@ -182,7 +182,7 @@ private theorem hex4_some {a b c d : Char} {u : Nat} (h : hex4? a b c d = some u
 private theorem step_plain (st : State) (hsp : st.spelling = .any) (key : Bool) (acc : List Char) (o : Order)
     {c : Char} (h1 : 0x20 ≤ c.toNat) (h2 : c ≠ '"') (h3 : c ≠ '\\') :
     step { st with mode := .string key acc .none o } c = some { st with mode := .string key (c :: acc) .none o } := by
-  simp [step, stepString, strChar, hsp, anyChar, h2, h3, Nat.not_lt.mpr h1]
+  simp [step, stepString, strStep, strChar, hsp, anyChar, h2, h3, Nat.not_lt.mpr h1]
 
 private theorem run_escape (st : State) (hsp : st.spelling = .any) (key : Bool) (acc : List Char) (o : Order)
     {e c : Char} (he : unescape? e = some c) (t : List Char) :
@@ -191,7 +191,7 @@ private theorem run_escape (st : State) (hsp : st.spelling = .any) (key : Bool) 
   have hu : e ≠ 'u' := by
     rintro rfl
     simp [unescape?] at he
-  simp [run_cons, step, stepString, strChar, hsp, anyChar, hu, he]
+  simp [run_cons, step, stepString, strStep, strChar, hsp, anyChar, hu, he]
 
 private theorem run_unicode (st : State) (hsp : st.spelling = .any) (key : Bool) (acc : List Char) (o : Order)
     {a b c d : Char} {u : Nat} (hu : hex4? a b c d = some u) (hr : u < 0xD800 ∨ 0xE000 ≤ u) (t : List Char) :
@@ -205,7 +205,7 @@ private theorem run_unicode (st : State) (hsp : st.spelling = .any) (key : Bool)
   have h1 : ¬(0xDC ≤ ha * 16 + hb ∧ ha * 16 + hb ≤ 0xDF) := by omega
   have h3 : ((ha * 16 + hb) * 16 + hc) * 16 + hd = ha * 4096 + hb * 256 + hc * 16 + hd := by omega
   have h4 : ¬(0xD800 ≤ ha * 4096 + hb * 256 + hc * 16 + hd ∧ ha * 4096 + hb * 256 + hc * 16 + hd < 0xDC00) := by omega
-  simp [run_cons, step, stepString, strChar, hsp, anyChar, hha, hhb, hhc, hhd, h1, h3, h4]
+  simp [run_cons, step, stepString, strStep, strChar, hsp, anyChar, hha, hhb, hhc, hhd, h1, h3, h4]
 
 private theorem run_surrogates (st : State) (hsp : st.spelling = .any) (key : Bool) (acc : List Char) (o : Order)
     {a b c d e f g h : Char} {high low : Nat} (hh : hex4? a b c d = some high) (h1 : 0xD800 ≤ high)
@@ -230,7 +230,7 @@ private theorem run_surrogates (st : State) (hsp : st.spelling = .any) (key : Bo
   have k5 : ((0xD * 16 + y2) * 16 + y3) * 16 + y4 = 0xD * 4096 + y2 * 256 + y3 * 16 + y4 := by omega
   have k6 : ((x1 * 16 + x2) * 16 + x3) * 16 + x4 = x1 * 4096 + x2 * 256 + x3 * 16 + x4 := by omega
   have k7 : 0xD800 ≤ x1 * 4096 + x2 * 256 + x3 * 16 + x4 ∧ x1 * 4096 + x2 * 256 + x3 * 16 + x4 < 0xDC00 := by omega
-  simp [run_cons, step, stepString, strChar, hsp, anyChar, e1, e2, e3, e4, f1, f2, f3, f4, k1, k4, pairChar, k5, k6,
+  simp [run_cons, step, stepString, strStep, strChar, hsp, anyChar, e1, e2, e3, e4, f1, f2, f3, f4, k1, k4, pairChar, k5, k6,
     k7]
 
 private theorem chars_run : ∀ {t held : List Char}, Chars t held → ∀ (st : State), st.spelling = .any →
@@ -406,11 +406,11 @@ private theorem run_escapeChar (st : State) (hsp : st.spelling = .canonical) (ke
   · rw [he]
     have h1 : c ≠ '"' := by intro e; subst e; simp [raw] at hr
     have h2 : c ≠ '\\' := by intro e; subst e; simp [raw] at hr
-    simp [run_cons, step, stepString, strChar, hsp, canonicalChar, h1, h2, hr, h]
+    simp [run_cons, step, stepString, strStep, strChar, hsp, canonicalChar, h1, h2, hr, h]
   · rw [he]
     have hl := short_lt hx
     have hxu : x ≠ 'u' := by intro e; subst e; simp [short?] at hx
-    simp [run_cons, step, stepString, strChar, hsp, canonicalChar, hxu, hx, h, show floor o ≤ 0x2029 by omega]
+    simp [run_cons, step, stepString, strStep, strChar, hsp, canonicalChar, hxu, hx, h, show floor o ≤ 0x2029 by omega]
   · rw [he]
     have hlt := uCode_lt hu
     have d1 : c.toNat / 4096 < 16 := by omega
@@ -429,7 +429,7 @@ private theorem run_escapeChar (st : State) (hsp : st.spelling = .canonical) (ke
       uAny_of (n := c.toNat) (by simp; omega) (by simp; omega) hu
     simp only [hexDigits, Nat.div_div_eq_div_mul, List.nil_append, List.cons_append]
     rw [show 16 * 16 = 256 by rfl, show 256 * 16 = 4096 by rfl, Nat.mod_eq_of_lt d1]
-    simp only [run_cons, step, stepString, strChar, hsp, canonicalChar, show floor o ≤ 0x2029 by omega, ite_true,
+    simp only [run_cons, step, stepString, strStep, strChar, hsp, canonicalChar, show floor o ≤ 0x2029 by omega, ite_true,
       Option.bind_some, show ('\\' : Char) ≠ '"' by decide, lowerHex_hexChar d1, lowerHex_hexChar d2,
       lowerHex_hexChar d3, lowerHex_hexChar d4, ite_false, show (0 : Nat) ≠ 3 by decide, show (1 : Nat) ≠ 3 by decide,
       show (2 : Nat) ≠ 3 by decide, e1, e2, e3, e4, u1, u2, u3, hu, hc, h, Option.map_some, run_nil]
@@ -533,14 +533,14 @@ private theorem str_run {st : State} {cs : List Char} {s : String} (h : Str st.s
     rw [hsp] at h
     obtain ⟨t, held, rfl, ht, rfl⟩ := h
     rw [List.cons_append, run_cons, quote_value hm, Option.bind_some, run_append, chars_run ht st hsp false [] .free]
-    simp [run_cons, step, stepString, closeString]
+    simp [run_cons, step, stepString, strStep, closeString]
   | canonical =>
     rw [hsp] at h
     have h' : cs = '"' :: (escText s.toList ++ ['"']) := by rw [h]; exact stringText_toList s
     subst h'
     rw [run_cons, quote_value hm, Option.bind_some, run_append,
       run_escText st hsp false s.toList [] (orun_free _)]
-    simp [run_cons, step, stepString, closeString, String.ofList_toList]
+    simp [run_cons, step, stepString, strStep, closeString, String.ofList_toList]
 
 private theorem key_run {st : State} {k : List Char} {key : String} (h : Str st.spelling k key)
     {ms : List (String × Value)} {keys : Std.TreeSet String compare} {pending : String} {fs : List Frame}
@@ -559,7 +559,7 @@ private theorem key_run {st : State} {k : List Char} {key : String} (h : Str st.
       rw [Std.TreeSet.mem_iff_contains]
       intro hc
       exact hk ((hkeys _).mp hc)
-    simp [run_cons, step, stepString, closeString, closeKey, hf, hsp, keyOrder, addKey, hk', Order.closes]
+    simp [run_cons, step, stepString, strStep, closeString, closeKey, hf, hsp, keyOrder, addKey, hk', Order.closes]
   | canonical =>
     rw [hsp] at h hk
     refine ⟨keys, ?_, trivial⟩
@@ -569,7 +569,7 @@ private theorem key_run {st : State} {k : List Char} {key : String} (h : Str st.
       rw [hsp, hf]
       exact keyOrder_lt hk
     rw [run_cons, quote_key hm, Option.bind_some, run_append, run_escText st hsp true key.toList [] ho]
-    simp [run_cons, step, stepString, closeString, closeKey, hf, hsp, addKey, Order.closes, String.ofList_toList]
+    simp [run_cons, step, stepString, strStep, closeString, closeKey, hf, hsp, addKey, Order.closes, String.ofList_toList]
 
 private theorem not_number {c : Char} (h : isNumberChar c = false) :
     c.isDigit = false ∧ c ≠ '.' ∧ c ≠ 'e' ∧ c ≠ 'E' ∧ c ≠ '+' ∧ c ≠ '-' := by
@@ -3211,7 +3211,7 @@ private theorem string_inv {sp : Spelling} {cs : List Char} {b : Nat} {fs : List
       exact cont hq hstr hm.symm
   cases e with
   | none =>
-    simp only [stepString] at hs
+    simp only [stepString, strStep] at hs
     split at hs
     · rename_i hc
       subst hc
@@ -3347,7 +3347,7 @@ private theorem spelling_step {st st' : State} {c : Char} (hs : step st c = some
       | some v =>
         rw [hv, Option.bind_some] at hs
         simpa using spelling_stepAfter hs
-  · unfold stepString at hs
+  · unfold stepString strStep at hs
     have hn : ∀ {x : Option (List Char × Escape × Order)} {key : Bool},
         x.map (fun p => ({ st with mode := .string key p.1 p.2.1 p.2.2 } : State)) = some st' →
         st'.spelling = st.spelling := by
@@ -3492,7 +3492,7 @@ private theorem bound_stepString {st st' : State} {key : Bool} {held : List Char
     intro x hx
     obtain ⟨p, -, rfl⟩ := Option.map_eq_some_iff.mp hx
     rfl
-  unfold stepString at h
+  unfold stepString strStep at h
   cases e
   all_goals simp only at h
   · split at h
@@ -3643,7 +3643,7 @@ private theorem run_hex (b : Nat) (fs : List Frame) (r : Option Value) (key : Bo
   intro n hn3
   rw [hexDigits_four x (by omega)]
   rcases (show n = 0 ∨ n = 1 ∨ n = 2 ∨ n = 3 by omega) with rfl | rfl | rfl | rfl <;>
-    simp only [List.drop_zero, List.drop_succ_cons, run_cons, step, stepString, strChar, canonicalChar,
+    simp only [List.drop_zero, List.drop_succ_cons, run_cons, step, stepString, strStep, strChar, canonicalChar,
       lowerHex_hexChar d1,
       lowerHex_hexChar d2, lowerHex_hexChar d3, lowerHex_hexChar d4, ite_false, ite_true,
       show (0 : Nat) ≠ 3 by decide, show (1 : Nat) ≠ 3 by decide, show (2 : Nat) ≠ 3 by decide, Option.bind_some,
@@ -3660,7 +3660,7 @@ private theorem esc_complete (b : Nat) (fs : List Frame) (r : Option Value) (key
     obtain ⟨o', ho'⟩ := next_floor (c := Char.ofNat 0x2029) (by rw [hv]; exact he)
     refine ⟨'u' :: hexDigits 4 0x2029, Char.ofNat 0x2029 :: held, o', ?_⟩
     rw [run_cons]
-    simp only [step, stepString, strChar, canonicalChar, ite_true, Option.map_some, Option.bind_some]
+    simp only [step, stepString, strStep, strChar, canonicalChar, ite_true, Option.map_some, Option.bind_some]
     exact run_hex b fs r key held (x := 0x2029) rfl he ho' 0 (by decide)
   | unicode n code =>
     obtain ⟨hn, x, hu, hf, hx⟩ := he
@@ -3810,7 +3810,7 @@ private theorem step_string_noquote {b : Nat} {fs : List Frame} {r : Option Valu
     {e : Escape} {o : Order} {c : Char} (hq : c ≠ '"') :
     step ⟨.any, b, fs, r, .string key held e o⟩ c =
       (anyChar held e c).map fun p => ⟨.any, b, fs, r, .string key p.1 p.2 o⟩ := by
-  cases e <;> simp [step, stepString, strChar, hq, Option.map_map, Function.comp_def]
+  cases e <;> simp [step, stepString, strStep, strChar, hq, Option.map_map, Function.comp_def]
 
 private theorem run_strRun {b : Nat} {fs : List Frame} {r : Option Value} {key : Bool} {o : Order} :
     ∀ {ext held : List Char} {e : Escape} {held' : List Char} {e' : Escape}, (∀ c ∈ ext, c ≠ '"') →
@@ -3928,7 +3928,7 @@ private theorem any_key_complete {b : Nat} {ms : List (String × Value)} {keys :
   refine ⟨List.replicate n 'a' ++ ['"'], keys.insert (String.ofList (List.replicate n 'a' ++ held).reverse),
     String.ofList (List.replicate n 'a' ++ held).reverse, ?_⟩
   rw [run_append, h1]
-  simp only [Option.bind_some, run_cons, step, stepString, ite_true, closeString, Order.closes, closeKey, addKey, hc,
+  simp only [Option.bind_some, run_cons, step, stepString, strStep, ite_true, closeString, Order.closes, closeKey, addKey, hc,
     Bool.false_eq_true, ite_false, Option.map_some, run_nil]
 
 private theorem canonical_key_complete {b : Nat} {ms : List (String × Value)} {keys : Std.TreeSet String compare}
@@ -4282,7 +4282,7 @@ private theorem step_wide_iff (st : State) {c : Char} (hc : 0x80 ≤ c.toNat) :
   | string key held e o =>
     cases e with
     | none =>
-      simp only [step, stepString, ne '"' (by decide), ite_false, Option.isSome_map]
+      simp only [step, stepString, strStep, ne '"' (by decide), ite_false, Option.isSome_map]
       constructor
       · intro h
         exact ⟨key, held, o, rfl, h⟩
@@ -4293,7 +4293,7 @@ private theorem step_wide_iff (st : State) {c : Char} (hc : 0x80 ≤ c.toNat) :
       have hs : ∀ e', e' ≠ Escape.none → strChar sp held e' o c = none →
           step ⟨sp, b, fs, r, .string key held e' o⟩ c = none := by
         intro e' he' h
-        cases e' <;> simp_all [step, stepString]
+        cases e' <;> simp_all [step, stepString, strStep]
       rw [hs _ (by simp) (by
         cases sp <;> simp [strChar, anyChar, canonicalChar, ne 'u' (by decide), ne '\\' (by decide),
           hexValue_wide hc, lowerHex_wide hc, unescape_wide hc, short_wide hc])]

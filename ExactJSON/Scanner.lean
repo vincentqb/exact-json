@@ -27,7 +27,7 @@ def floor : Order → Nat
   | .pre (d :: _) => d.toNat
   | _ => 0
 
-def Order.next : Order → Char → Option Order
+@[inline] def Order.next : Order → Char → Option Order
   | .free, _ => some .free
   | .pre [], _ => some .free
   | .pre (d :: r), c => if d < c then some .free else if c = d then some (.pre r) else none
@@ -38,7 +38,7 @@ def Order.closes : Order → Bool
 
 def pairChar (high low : Nat) : Char := Char.ofNat (0x10000 + (high - 0xD800) * 0x400 + (low - 0xDC00))
 
-def anyChar (held : List Char) (e : Escape) (c : Char) : Option (List Char × Escape) :=
+@[inline] def anyChar (held : List Char) (e : Escape) (c : Char) : Option (List Char × Escape) :=
   match e with
   | .none =>
     if c = '\\' then some (held, .backslash)
@@ -91,23 +91,25 @@ def lowerHex? (c : Char) : Option Nat :=
 
 @[inline] def canonicalChar (held : List Char) (e : Escape) (o : Order) (c : Char) :
     Option (List Char × Escape × Order) :=
-  let add (d : Char) : Option (List Char × Escape × Order) := (o.next d).map fun o' => (d :: held, .none, o')
   match e with
   | .none =>
     if c = '\\' then (if floor o ≤ 0x2029 then some (held, .backslash, o) else none)
-    else if raw c then add c
+    else if raw c then (o.next c).map fun o' => (c :: held, .none, o')
     else none
   | .backslash =>
     if c = 'u' then some (held, .unicode 0 0, o)
     else
       match short? c with
-      | some d => add d
+      | some d => (o.next d).map fun o' => (d :: held, .none, o')
       | none => none
   | .unicode n code =>
     match lowerHex? c with
     | none => none
     | some h =>
-      if n = 3 then (if uCode (code * 16 + h) then add (Char.ofNat (code * 16 + h)) else none)
+      if n = 3 then
+        (if uCode (code * 16 + h) then
+          (o.next (Char.ofNat (code * 16 + h))).map fun o' => (Char.ofNat (code * 16 + h) :: held, .none, o')
+        else none)
       else if uAny (max ((code * 16 + h) * 16 ^ (3 - n)) (floor o)) ((code * 16 + h + 1) * 16 ^ (3 - n) - 1) then
         some (held, .unicode (n + 1) (code * 16 + h), o)
       else none
@@ -139,7 +141,7 @@ structure Num where
   power : Option (List Char)
   phase : Phase
 
-def Num.step (n : Num) (c : Char) : Option Num :=
+@[inline] def Num.step (n : Num) (c : Char) : Option Num :=
   match n.phase with
   | .minus =>
     if c = '0' then some { n with whole := ['0'], phase := .zero }
@@ -197,7 +199,7 @@ structure Figure where
   frac : Nat
   lastZero : Bool
 
-def Figure.step (n : Figure) (c : Char) : Option Figure :=
+@[inline] def Figure.step (n : Figure) (c : Char) : Option Figure :=
   let push (p : Figure.Phase) (n' : Figure) : Option Figure := some { n' with token := c :: n.token, phase := p }
   match n.phase with
   | .minus =>
@@ -388,13 +390,16 @@ def closeString (st : State) (key : Bool) (held : List Char) (o : Order) : Optio
   if key then (if o.closes then closeKey st (String.ofList held.reverse) else none)
   else some (deliver st (.string (String.ofList held.reverse)))
 
+def strStep (st : State) (key : Bool) (held : List Char) (e : Escape) (o : Order) (c : Char) : Option State :=
+  (strChar st.spelling held e o c).map fun p => { st with mode := .string key p.1 p.2.1 p.2.2 }
+
 def stepString (st : State) (key : Bool) (held : List Char) (e : Escape) (o : Order) (c : Char) : Option State :=
-  let next := (strChar st.spelling held e o c).map fun p => { st with mode := .string key p.1 p.2.1 p.2.2 }
   match e with
-  | .none => if c = '"' then closeString st key held o else next
-  | _ => next
+  | .none => if c = '"' then closeString st key held o else strStep st key held e o c
+  | _ => strStep st key held e o c
 
 def stepNumber (st : State) (n : Numeral) (c : Char) : Option State :=
+  let st := { st with mode := .value }
   if isNumberChar c then (n.step c).map fun n' => { st with mode := .number n' }
   else n.value?.bind fun v => stepAfter (deliver st v) c
 
