@@ -10,6 +10,7 @@ public import ExactJSON.FloatCodec
 public import ExactJSON.ShapesCodec
 public import ExactJSON.LinesLaws
 public import ExactJSON.TypedLaws
+public import ExactJSON.FramingLaws
 public import ExactJSON.Native
 
 public section

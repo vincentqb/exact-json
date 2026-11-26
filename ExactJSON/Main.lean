@@ -1,6 +1,7 @@
 module
 
 public import ExactJSON.Codec
+public import ExactJSON.Framing
 public import ExactJSON.DateTime
 public import ExactJSON.ShapesDerived
 
@@ -24,6 +25,25 @@ def readValue (sp : Spelling) (maxDepth : Nat) : IO (Except String Value) := do
     | .ok r => reader := r
     | .error e => return .error e.text
   return (reader.finish).mapError ReadError.text
+
+def readLinesStream (sp : Spelling) (maxDepth : Nat) (emit : Value → IO Unit) : IO (Except String Nat) := do
+  let stdin ← IO.getStdin
+  let mut lines := Value.readStream sp maxDepth
+  let mut count := 0
+  repeat
+    let chunk ← stdin.read 65536
+    if chunk.isEmpty then break
+    let (next, results) := Lines.feed Reader.step Reader.finish lines chunk
+    lines := next
+    for result in results do
+      match result with
+      | .ok v =>
+        emit v
+        count := count + 1
+      | .error e => return .error s!"line {count + 1}: {e.text}"
+  match Lines.finish Reader.step Reader.finish lines with
+  | none => return .ok count
+  | some _ => return .error "the last line has no line feed at its end"
 
 def readBytes : IO ByteArray := do
   let stdin ← IO.getStdin
@@ -99,13 +119,16 @@ def main (args : List String) : IO UInt32 := do
       | ["--lines"] => some true
       | _ => none)
       | do IO.eprint usage; return 2
-    let result : Except String String ←
-      if lines then pure ((Value.readLines .any maxDepth (← readBytes)).map Value.renderLines)
-      else pure ((← readValue .any maxDepth).map fun v => Value.renderLines #[v])
+    let result : Except String Unit ←
+      if lines then (·.map fun _ => ()) <$> readLinesStream .any maxDepth fun v => IO.print (Value.renderLines #[v])
+      else do
+        match ← readValue .any maxDepth with
+        | .ok v =>
+          IO.print (Value.renderLines #[v])
+          pure (.ok ())
+        | .error e => pure (.error e)
     match result with
-    | .ok text =>
-      IO.print text
-      return 0
+    | .ok () => return 0
     | .error e =>
       IO.eprintln s!"exactjson: {e}"
       return 1
@@ -117,7 +140,7 @@ def main (args : List String) : IO UInt32 := do
     match flags with
     | [] =>
       if value then finish ((← readValue .canonical maxDepth).map fun _ => 1)
-      else finish ((Value.readLines .canonical maxDepth (← readBytes)).map Array.size)
+      else finish (← readLinesStream .canonical maxDepth fun _ => pure ())
     | ["--as", type] =>
       match typedCheck type with
       | some check => finish (check value maxDepth (← readBytes))
