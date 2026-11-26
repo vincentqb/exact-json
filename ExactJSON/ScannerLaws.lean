@@ -179,24 +179,24 @@ private theorem hex4_some {a b c d : Char} {u : Nat} (h : hex4? a b c d = some u
   cases ha : hexValue? a <;> cases hb : hexValue? b <;> cases hc : hexValue? c <;> cases hd : hexValue? d <;>
     simp_all [bind, Option.bind, pure]
 
-private theorem step_plain (st : State) (hsp : st.spelling = .any) (key : Bool) (acc : List Char) (o : Order)
+private theorem step_plain (st : State) (hsp : st.spelling = .any) (key : Bool) (acc : String) (o : Order)
     {c : Char} (h1 : 0x20 ≤ c.toNat) (h2 : c ≠ '"') (h3 : c ≠ '\\') :
-    step { st with mode := .string key acc .none o } c = some { st with mode := .string key (c :: acc) .none o } := by
+    step { st with mode := .string key acc .none o } c = some { st with mode := .string key (acc.push c) .none o } := by
   simp [step, stepString, strStep, strChar, hsp, anyChar, h2, h3, Nat.not_lt.mpr h1]
 
-private theorem run_escape (st : State) (hsp : st.spelling = .any) (key : Bool) (acc : List Char) (o : Order)
+private theorem run_escape (st : State) (hsp : st.spelling = .any) (key : Bool) (acc : String) (o : Order)
     {e c : Char} (he : unescape? e = some c) (t : List Char) :
     run { st with mode := .string key acc .none o } ('\\' :: e :: t) =
-      run { st with mode := .string key (c :: acc) .none o } t := by
+      run { st with mode := .string key (acc.push c) .none o } t := by
   have hu : e ≠ 'u' := by
     rintro rfl
     simp [unescape?] at he
   simp [run_cons, step, stepString, strStep, strChar, hsp, anyChar, hu, he]
 
-private theorem run_unicode (st : State) (hsp : st.spelling = .any) (key : Bool) (acc : List Char) (o : Order)
+private theorem run_unicode (st : State) (hsp : st.spelling = .any) (key : Bool) (acc : String) (o : Order)
     {a b c d : Char} {u : Nat} (hu : hex4? a b c d = some u) (hr : u < 0xD800 ∨ 0xE000 ≤ u) (t : List Char) :
     run { st with mode := .string key acc .none o } ('\\' :: 'u' :: a :: b :: c :: d :: t) =
-      run { st with mode := .string key (Char.ofNat u :: acc) .none o } t := by
+      run { st with mode := .string key (acc.push (Char.ofNat u)) .none o } t := by
   obtain ⟨ha, hb, hc, hd, hha, hhb, hhc, hhd, rfl⟩ := hex4_some hu
   have la := hexValue_lt hha
   have lb := hexValue_lt hhb
@@ -207,12 +207,12 @@ private theorem run_unicode (st : State) (hsp : st.spelling = .any) (key : Bool)
   have h4 : ¬(0xD800 ≤ ha * 4096 + hb * 256 + hc * 16 + hd ∧ ha * 4096 + hb * 256 + hc * 16 + hd < 0xDC00) := by omega
   simp [run_cons, step, stepString, strStep, strChar, hsp, anyChar, hha, hhb, hhc, hhd, h1, h3, h4]
 
-private theorem run_surrogates (st : State) (hsp : st.spelling = .any) (key : Bool) (acc : List Char) (o : Order)
+private theorem run_surrogates (st : State) (hsp : st.spelling = .any) (key : Bool) (acc : String) (o : Order)
     {a b c d e f g h : Char} {high low : Nat} (hh : hex4? a b c d = some high) (h1 : 0xD800 ≤ high)
     (h2 : high < 0xDC00) (hl : hex4? e f g h = some low) (h3 : 0xDC00 ≤ low) (h4 : low < 0xE000) (t : List Char) :
     run { st with mode := .string key acc .none o }
       ('\\' :: 'u' :: a :: b :: c :: d :: '\\' :: 'u' :: e :: f :: g :: h :: t) =
-      run { st with mode := .string key (pairChar high low :: acc) .none o } t := by
+      run { st with mode := .string key (acc.push (pairChar high low)) .none o } t := by
   obtain ⟨x1, x2, x3, x4, e1, e2, e3, e4, rfl⟩ := hex4_some hh
   obtain ⟨y1, y2, y3, y4, f1, f2, f3, f4, rfl⟩ := hex4_some hl
   have l1 := hexValue_lt e1
@@ -233,24 +233,25 @@ private theorem run_surrogates (st : State) (hsp : st.spelling = .any) (key : Bo
   simp [run_cons, step, stepString, strStep, strChar, hsp, anyChar, e1, e2, e3, e4, f1, f2, f3, f4, k1, k4, pairChar, k5, k6,
     k7]
 
+private theorem push_ofList (acc : String) (c : Char) (l : List Char) :
+    acc.push c ++ String.ofList l = acc ++ String.ofList (c :: l) :=
+  String.toList_inj.mp (by simp)
+
 private theorem chars_run : ∀ {t held : List Char}, Chars t held → ∀ (st : State), st.spelling = .any →
-    ∀ (key : Bool) (acc : List Char) (o : Order),
+    ∀ (key : Bool) (acc : String) (o : Order),
     run { st with mode := .string key acc .none o } t =
-      some { st with mode := .string key (held.reverse ++ acc) .none o }
-  | _, _, .nil, st, _, key, acc, o => by simp
+      some { st with mode := .string key (acc ++ String.ofList held) .none o }
+  | _, _, .nil, st, _, key, acc, o => by simp [String.toList_inj.mp (show (acc ++ String.ofList []).toList = acc.toList by simp)]
   | _, _, .plain h1 h2 h3 ht, st, hsp, key, acc, o => by
     rw [run_cons, step_plain st hsp key acc o h1 h2 h3]
     simp only [Option.bind_some]
-    rw [chars_run ht st hsp key]
-    simp
+    rw [chars_run ht st hsp key, push_ofList]
   | _, _, .escape he ht, st, hsp, key, acc, o => by
-    rw [run_escape st hsp key acc o he, chars_run ht st hsp key]
-    simp
+    rw [run_escape st hsp key acc o he, chars_run ht st hsp key, push_ofList]
   | _, _, .unicode hu hr ht, st, hsp, key, acc, o => by
-    rw [run_unicode st hsp key acc o hu hr, chars_run ht st hsp key]
-    simp
+    rw [run_unicode st hsp key acc o hu hr, chars_run ht st hsp key, push_ofList]
   | _, _, .surrogates hh h1 h2 hl h3 h4 ht, st, hsp, key, acc, o => by
-    rw [run_surrogates st hsp key acc o hh h1 h2 hl h3 h4, chars_run ht st hsp key]
+    rw [run_surrogates st hsp key acc o hh h1 h2 hl h3 h4, chars_run ht st hsp key, push_ofList]
     simp [pairChar]
 
 private def escText (cs : List Char) : List Char := cs.flatMap fun c => (escapeChar c).toList
@@ -397,10 +398,10 @@ private theorem uAny_of {lo hi n : Nat} (h1 : lo ≤ n) (h2 : n ≤ hi) (h : uCo
   simp only [uAny, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]
   omega
 
-private theorem run_escapeChar (st : State) (hsp : st.spelling = .canonical) (key : Bool) (held : List Char)
+private theorem run_escapeChar (st : State) (hsp : st.spelling = .canonical) (key : Bool) (held : String)
     {o o' : Order} {c : Char} (h : o.next c = some o') :
     run { st with mode := .string key held .none o } (escapeChar c).toList =
-      some { st with mode := .string key (c :: held) .none o' } := by
+      some { st with mode := .string key (held.push c) .none o' } := by
   have hf := floor_le h
   rcases escape_cases c with ⟨hr, he⟩ | ⟨x, hx, he⟩ | ⟨hu, hc, he⟩
   · rw [he]
@@ -489,13 +490,16 @@ private theorem orun_spec : ∀ {p l : List Char} {o : Order}, orun (.pre p) l =
         · exact .inr ⟨r, rfl, rfl⟩
       · cases h
 
+private theorem append_ofList_nil (s : String) : s ++ String.ofList [] = s := String.toList_inj.mp (by simp)
+
 private theorem run_escText (st : State) (hsp : st.spelling = .canonical) (key : Bool) :
-    ∀ (cs held : List Char) {o o' : Order}, orun o cs = some o' →
+    ∀ (cs : List Char) (held : String) {o o' : Order}, orun o cs = some o' →
       run { st with mode := .string key held .none o } (escText cs) =
-        some { st with mode := .string key (cs.reverse ++ held) .none o' }
+        some { st with mode := .string key (held ++ String.ofList cs) .none o' }
   | [], held, o, o', h => by
     simp only [orun, List.foldlM_nil] at h
     cases h
+    rw [append_ofList_nil]
     rfl
   | c :: cs, held, o, o', h => by
     rw [orun_cons] at h
@@ -504,10 +508,9 @@ private theorem run_escText (st : State) (hsp : st.spelling = .canonical) (key :
     | some o₁ =>
       rw [hn, Option.bind_some] at h
       rw [escText_cons, run_append, run_escapeChar st hsp key held hn, Option.bind_some]
-      rw [show ({ st with mode := .string key (c :: held) .none o₁ } : State) =
-        { { st with mode := .string key (c :: held) .none o₁ } with mode := .string key (c :: held) .none o₁ } from rfl,
-        run_escText _ hsp key cs (c :: held) h]
-      simp
+      rw [show ({ st with mode := .string key (held.push c) .none o₁ } : State) =
+        { { st with mode := .string key (held.push c) .none o₁ } with mode := .string key (held.push c) .none o₁ } from rfl,
+        run_escText _ hsp key cs (held.push c) h, push_ofList]
 
 private theorem keyOrder_lt {ms : List (String × Value)} {keys : Std.TreeSet String compare} {pk : String}
     {fs : List Frame} {k : String} (h : Fresh .canonical ms k) :
@@ -519,11 +522,11 @@ private theorem keyOrder_lt {ms : List (String × Value)} {keys : Std.TreeSet St
     exact orun_lt (String.toList_lt_toList_iff.mpr (h (p, x) rfl))
 
 private theorem quote_value {st : State} (hm : st.mode = .value) :
-    step st '"' = some { st with mode := .string false [] .none .free } := by
+    step st '"' = some { st with mode := .string false "" .none .free } := by
   simp [step, hm, stepValue, startValue]
 
 private theorem quote_key {st : State} (hm : st.mode = .key) :
-    step st '"' = some { st with mode := .string true [] .none (keyOrder st.spelling st.frames) } := by
+    step st '"' = some { st with mode := .string true "" .none (keyOrder st.spelling st.frames) } := by
   simp [step, hm, stepKey]
 
 private theorem str_run {st : State} {cs : List Char} {s : String} (h : Str st.spelling cs s) (hm : st.mode = .value) :
@@ -532,14 +535,14 @@ private theorem str_run {st : State} {cs : List Char} {s : String} (h : Str st.s
   | any =>
     rw [hsp] at h
     obtain ⟨t, held, rfl, ht, rfl⟩ := h
-    rw [List.cons_append, run_cons, quote_value hm, Option.bind_some, run_append, chars_run ht st hsp false [] .free]
+    rw [List.cons_append, run_cons, quote_value hm, Option.bind_some, run_append, chars_run ht st hsp false "" .free]
     simp [run_cons, step, stepString, strStep, closeString]
   | canonical =>
     rw [hsp] at h
     have h' : cs = '"' :: (escText s.toList ++ ['"']) := by rw [h]; exact stringText_toList s
     subst h'
     rw [run_cons, quote_value hm, Option.bind_some, run_append,
-      run_escText st hsp false s.toList [] (orun_free _)]
+      run_escText st hsp false s.toList "" (orun_free _)]
     simp [run_cons, step, stepString, strStep, closeString, String.ofList_toList]
 
 private theorem key_run {st : State} {k : List Char} {key : String} (h : Str st.spelling k key)
@@ -554,7 +557,7 @@ private theorem key_run {st : State} {k : List Char} {key : String} (h : Str st.
     obtain ⟨t, held, rfl, ht, rfl⟩ := h
     refine ⟨keys.insert (String.ofList held), ?_, keyMem_insert hkeys _⟩
     rw [List.cons_append, run_cons, quote_key hm, Option.bind_some, run_append,
-      chars_run ht _ (by simp [hsp]) true [] _]
+      chars_run ht _ (by simp [hsp]) true "" _]
     have hk' : String.ofList held ∉ keys := by
       rw [Std.TreeSet.mem_iff_contains]
       intro hc
@@ -568,7 +571,7 @@ private theorem key_run {st : State} {k : List Char} {key : String} (h : Str st.
     have ho : orun (keyOrder st.spelling st.frames) key.toList = some .free := by
       rw [hsp, hf]
       exact keyOrder_lt hk
-    rw [run_cons, quote_key hm, Option.bind_some, run_append, run_escText st hsp true key.toList [] ho]
+    rw [run_cons, quote_key hm, Option.bind_some, run_append, run_escText st hsp true key.toList "" ho]
     simp [run_cons, step, stepString, strStep, closeString, closeKey, hf, hsp, addKey, Order.closes, String.ofList_toList]
 
 private theorem not_number {c : Char} (h : isNumberChar c = false) :
@@ -1779,16 +1782,16 @@ private theorem chars_append : ∀ {t held : List Char}, Chars t held → ∀ {t
 
 private def hexOf (ds : List Char) : Option Nat := ds.foldlM (fun acc c => (hexValue? c).map (acc * 16 + ·)) 0
 
-private def AnyStrPre (tok held : List Char) : Escape → Prop
-  | .none => Chars tok held.reverse
-  | .backslash => ∃ t, tok = t ++ ['\\'] ∧ Chars t held.reverse
-  | .unicode n code => ∃ t ds, tok = t ++ '\\' :: 'u' :: ds ∧ Chars t held.reverse ∧ hexOf ds = some code ∧
+private def AnyStrPre (tok : List Char) (held : String) : Escape → Prop
+  | .none => Chars tok held.toList
+  | .backslash => ∃ t, tok = t ++ ['\\'] ∧ Chars t held.toList
+  | .unicode n code => ∃ t ds, tok = t ++ '\\' :: 'u' :: ds ∧ Chars t held.toList ∧ hexOf ds = some code ∧
       ds.length = n ∧ n < 4 ∧ (n = 2 → ¬(0xDC ≤ code ∧ code ≤ 0xDF)) ∧ (n = 3 → ¬(0xDC ≤ code / 16 ∧ code / 16 ≤ 0xDF))
-  | .high h => ∃ t ds, tok = t ++ '\\' :: 'u' :: ds ∧ Chars t held.reverse ∧ hexOf ds = some h ∧ ds.length = 4 ∧
+  | .high h => ∃ t ds, tok = t ++ '\\' :: 'u' :: ds ∧ Chars t held.toList ∧ hexOf ds = some h ∧ ds.length = 4 ∧
       0xD800 ≤ h ∧ h < 0xDC00
-  | .highBackslash h => ∃ t ds, tok = t ++ '\\' :: 'u' :: ds ++ ['\\'] ∧ Chars t held.reverse ∧ hexOf ds = some h ∧
+  | .highBackslash h => ∃ t ds, tok = t ++ '\\' :: 'u' :: ds ++ ['\\'] ∧ Chars t held.toList ∧ hexOf ds = some h ∧
       ds.length = 4 ∧ 0xD800 ≤ h ∧ h < 0xDC00
-  | .low h n code => ∃ t ds ds', tok = t ++ '\\' :: 'u' :: ds ++ '\\' :: 'u' :: ds' ∧ Chars t held.reverse ∧
+  | .low h n code => ∃ t ds ds', tok = t ++ '\\' :: 'u' :: ds ++ '\\' :: 'u' :: ds' ∧ Chars t held.toList ∧
       hexOf ds = some h ∧ ds.length = 4 ∧ 0xD800 ≤ h ∧ h < 0xDC00 ∧ hexOf ds' = some code ∧ ds'.length = n ∧ n < 4 ∧
       (n = 1 → code = 0xD) ∧ (n = 2 → 0xDC ≤ code ∧ code ≤ 0xDF) ∧ (n = 3 → 0xDC ≤ code / 16 ∧ code / 16 ≤ 0xDF)
 
@@ -1868,7 +1871,7 @@ private theorem hex4_of_hexOf {a b c d : Char} {u : Nat} (h : hexOf
     simp_all [bind, Option.bind, pure]
   omega
 
-private theorem anyStrPre_step {tok held : List Char} {e : Escape} {c : Char} {held' : List Char} {e' : Escape}
+private theorem anyStrPre_step {tok : List Char} {held : String} {e : Escape} {c : Char} {held' : String} {e' : Escape}
     (h : AnyStrPre tok held e) (hq : e = .none → c ≠ '"') (hs : anyChar held e c = some (held', e')) :
     AnyStrPre (tok ++ [c]) held' e' := by
   cases e with
@@ -2485,12 +2488,12 @@ private theorem uAny_spec {lo hi : Nat} (h : uAny lo hi = true) : ∃ x, lo ≤ 
   · exact ⟨0x2028, h.1, h.2, rfl⟩
   · exact ⟨0x2029, h.1, h.2, rfl⟩
 
-private theorem canonicalChar_step {held held' : List Char} {e e' : Escape} {o o' K : Order} {c : Char}
-    (hs : canonicalChar held e o c = some (held', e', o')) (hK : orun K held.reverse = some o) (he : EscOk e o) :
-    escText held'.reverse ++ escPart e' = escText held.reverse ++ escPart e ++ [c] ∧
-      orun K held'.reverse = some o' ∧ EscOk e' o' := by
-  have add : ∀ {d : Char} {o₁ : Order}, o.next d = some o₁ → orun K (d :: held).reverse = some o₁ := fun hd => by
-    rw [List.reverse_cons, orun_snoc, hK, Option.bind_some, hd]
+private theorem canonicalChar_step {held held' : String} {e e' : Escape} {o o' K : Order} {c : Char}
+    (hs : canonicalChar held e o c = some (held', e', o')) (hK : orun K held.toList = some o) (he : EscOk e o) :
+    escText held'.toList ++ escPart e' = escText held.toList ++ escPart e ++ [c] ∧
+      orun K held'.toList = some o' ∧ EscOk e' o' := by
+  have add : ∀ {d : Char} {o₁ : Order}, o.next d = some o₁ → orun K (held.push d).toList = some o₁ := fun hd => by
+    rw [String.toList_push, orun_snoc, hK, Option.bind_some, hd]
   cases e with
   | none =>
     simp only [canonicalChar] at hs
@@ -2587,17 +2590,17 @@ private theorem above_of_orun {ms : List (String × Value)} {keys : Std.TreeSet 
     · exact String.toList_lt_toList_iff.mp (by rwa [String.toList_ofList])
     · cases hr
 
-private def StrPre : Spelling → Order → List Char → List Char → Escape → Order → Prop
+private def StrPre : Spelling → Order → List Char → String → Escape → Order → Prop
   | .any, _, tok, held, e, o => AnyStrPre tok held e ∧ o = .free
   | .canonical, K, tok, held, e, o =>
-    tok = escText held.reverse ++ escPart e ∧ orun K held.reverse = some o ∧ EscOk e o
+    tok = escText held.toList ++ escPart e ∧ orun K held.toList = some o ∧ EscOk e o
 
-private theorem strPre_start {sp : Spelling} {K : Order} (hK : sp = .any → K = .free) : StrPre sp K [] [] .none K := by
+private theorem strPre_start {sp : Spelling} {K : Order} (hK : sp = .any → K = .free) : StrPre sp K [] "" .none K := by
   cases sp with
-  | any => exact ⟨Chars.nil, hK rfl⟩
-  | canonical => exact ⟨rfl, rfl, trivial⟩
+  | any => exact ⟨by simpa [AnyStrPre] using Chars.nil, hK rfl⟩
+  | canonical => exact ⟨by simp [escText, escPart], by simp [orun], trivial⟩
 
-private theorem strPre_step {sp : Spelling} {K o o' : Order} {tok held held' : List Char} {e e' : Escape} {c : Char}
+private theorem strPre_step {sp : Spelling} {K o o' : Order} {tok : List Char} {held held' : String} {e e' : Escape} {c : Char}
     (h : StrPre sp K tok held e o) (hq : e = .none → c ≠ '"') (hs : strChar sp held e o c = some (held', e', o')) :
     StrPre sp K (tok ++ [c]) held' e' o' := by
   cases sp with
@@ -2613,21 +2616,21 @@ private theorem strPre_step {sp : Spelling} {K o o' : Order} {tok held held' : L
     obtain ⟨ht, hK', he'⟩ := canonicalChar_step hs hK he
     exact ⟨by rw [ht], hK', he'⟩
 
-private theorem str_close {sp : Spelling} {K o : Order} {tok held : List Char} (h : StrPre sp K tok held .none o) :
-    Str sp ('"' :: tok ++ ['"']) (String.ofList held.reverse) := by
+private theorem str_close {sp : Spelling} {K o : Order} {tok : List Char} {held : String} (h : StrPre sp K tok held .none o) :
+    Str sp ('"' :: tok ++ ['"']) held := by
   cases sp with
-  | any => exact ⟨tok, held.reverse, rfl, h.1, rfl⟩
+  | any => exact ⟨tok, held.toList, rfl, h.1, String.ofList_toList.symm⟩
   | canonical =>
     obtain ⟨rfl, -, -⟩ := h
     show _ = (stringText _).toList
-    rw [stringText_toList, String.toList_ofList]
+    rw [stringText_toList]
     simp [escPart]
 
 private theorem key_close {sp : Spelling} {ms : List (String × Value)} {keys keys' : Std.TreeSet String compare}
-    {pk : String} {fs : List Frame} {tok held : List Char} {o : Order}
+    {pk : String} {fs : List Frame} {tok : List Char} {held : String} {o : Order}
     (h : StrPre sp (keyOrder sp (.table ms keys pk :: fs)) tok held .none o) (ho : o.closes = true)
-    (hk : KeyMem sp keys (ms.map (·.1))) (ha : addKey sp keys (String.ofList held.reverse) = some keys') :
-    Fresh sp ms (String.ofList held.reverse) ∧ KeyMem sp keys' (String.ofList held.reverse :: ms.map (·.1)) := by
+    (hk : KeyMem sp keys (ms.map (·.1))) (ha : addKey sp keys held = some keys') :
+    Fresh sp ms held ∧ KeyMem sp keys' (held :: ms.map (·.1)) := by
   cases sp with
   | any =>
     simp only [addKey] at ha
@@ -2640,7 +2643,7 @@ private theorem key_close {sp : Spelling} {ms : List (String × Value)} {keys ke
     obtain ⟨-, hK, -⟩ := h
     cases o with
     | pre _ => simp [Order.closes] at ho
-    | free => exact ⟨above_of_orun hK, trivial⟩
+    | free => exact ⟨by simpa using above_of_orun hK, trivial⟩
 
 private def NumPre : Spelling → List Char → Numeral → Prop
   | .any, tok, .any n => AnyNumPre tok n
@@ -3178,10 +3181,10 @@ private theorem colon_inv {sp : Spelling} {cs : List Char} {b : Nat} {fs : List 
       · cases hs
 
 private theorem string_inv {sp : Spelling} {cs : List Char} {b : Nat} {fs : List Frame} {r : Option Value}
-    {key : Bool} {held : List Char} {e : Escape} {o : Order} {c : Char} {st' : State}
+    {key : Bool} {held : String} {e : Escape} {o : Order} {c : Char} {st' : State}
     (h : Inv cs ⟨sp, b, fs, r, .string key held e o⟩)
     (hs : stepString ⟨sp, b, fs, r, .string key held e o⟩ key held e o c = some st') : Inv (cs ++ [c]) st' := by
-  have cont : ∀ {held' : List Char} {e' : Escape} {o' : Order}, (e = .none → c ≠ '"') →
+  have cont : ∀ {held' : String} {e' : Escape} {o' : Order}, (e = .none → c ≠ '"') →
       strChar sp held e o c = some (held', e', o') →
       st' = ⟨sp, b, fs, r, .string key held' e' o'⟩ → Inv (cs ++ [c]) st' := by
     intro held' e' o' hq hstr hst
@@ -3348,7 +3351,7 @@ private theorem spelling_step {st st' : State} {c : Char} (hs : step st c = some
         rw [hv, Option.bind_some] at hs
         simpa using spelling_stepAfter hs
   · unfold stepString strStep at hs
-    have hn : ∀ {x : Option (List Char × Escape × Order)} {key : Bool},
+    have hn : ∀ {x : Option (String × Escape × Order)} {key : Bool},
         x.map (fun p => ({ st with mode := .string key p.1 p.2.1 p.2.2 } : State)) = some st' →
         st'.spelling = st.spelling := by
       intro x key hx
@@ -3470,7 +3473,7 @@ private theorem bound_stepLiteral {st st' : State} {w : Word} {k : Nat} {c : Cha
   repeat' split at h
   all_goals first | (cases h; simp [Bound]) | (cases h; rfl) | cases h
 
-private theorem bound_closeString {st st' : State} {key : Bool} {held : List Char} {o : Order}
+private theorem bound_closeString {st st' : State} {key : Bool} {held : String} {o : Order}
     (h : closeString st key held o = some st') : Bound st' = Bound st := by
   unfold closeString at h
   split at h
@@ -3485,9 +3488,9 @@ private theorem bound_closeString {st st' : State} {key : Bool} {held : List Cha
   · cases h
     simp [Bound]
 
-private theorem bound_stepString {st st' : State} {key : Bool} {held : List Char} {e : Escape} {o : Order} {c : Char}
+private theorem bound_stepString {st st' : State} {key : Bool} {held : String} {e : Escape} {o : Order} {c : Char}
     (h : stepString st key held e o c = some st') : Bound st' = Bound st := by
-  have hn : ∀ {x : Option (List Char × Escape × Order)},
+  have hn : ∀ {x : Option (String × Escape × Order)},
       x.map (fun p => ({ st with mode := .string key p.1 p.2.1 p.2.2 } : State)) = some st' → Bound st' = Bound st := by
     intro x hx
     obtain ⟨p, -, rfl⟩ := Option.map_eq_some_iff.mp hx
@@ -3621,10 +3624,10 @@ private theorem hexDigits_four (x : Nat) (hx : x < 65536) :
   simp only [hexDigits, Nat.div_div_eq_div_mul, List.nil_append, List.cons_append]
   rw [show 16 * 16 = 256 by rfl, show 256 * 16 = 4096 by rfl, Nat.mod_eq_of_lt (show x / 4096 < 16 by omega)]
 
-private theorem run_hex (b : Nat) (fs : List Frame) (r : Option Value) (key : Bool) (held : List Char)
+private theorem run_hex (b : Nat) (fs : List Frame) (r : Option Value) (key : Bool) (held : String)
     {o o' : Order} {x : Nat} (hu : uCode x = true) (hf : floor o ≤ x) (hn : o.next (Char.ofNat x) = some o') :
     ∀ n, n ≤ 3 → run ⟨.canonical, b, fs, r, .string key held (.unicode n (x / 16 ^ (4 - n))) o⟩
-      ((hexDigits 4 x).drop n) = some ⟨.canonical, b, fs, r, .string key (Char.ofNat x :: held) .none o'⟩ := by
+      ((hexDigits 4 x).drop n) = some ⟨.canonical, b, fs, r, .string key (held.push (Char.ofNat x)) .none o'⟩ := by
   have hlt := uCode_lt hu
   have d1 : x / 4096 < 16 := by omega
   have d2 : x / 256 % 16 < 16 := Nat.mod_lt _ (by decide)
@@ -3649,7 +3652,7 @@ private theorem run_hex (b : Nat) (fs : List Frame) (r : Option Value) (key : Bo
       show (0 : Nat) ≠ 3 by decide, show (1 : Nat) ≠ 3 by decide, show (2 : Nat) ≠ 3 by decide, Option.bind_some,
       e2, e3, e4, z0, u1, u2, u3, hu, hn, Option.map_some, run_nil, Nat.zero_mul, Nat.zero_add]
 
-private theorem esc_complete (b : Nat) (fs : List Frame) (r : Option Value) (key : Bool) (held : List Char)
+private theorem esc_complete (b : Nat) (fs : List Frame) (r : Option Value) (key : Bool) (held : String)
     {e : Escape} {o : Order} (he : EscOk e o) :
     ∃ w held' o', run ⟨.canonical, b, fs, r, .string key held e o⟩ w =
       some ⟨.canonical, b, fs, r, .string key held' .none o'⟩ := by
@@ -3658,7 +3661,7 @@ private theorem esc_complete (b : Nat) (fs : List Frame) (r : Option Value) (key
   | backslash =>
     have hv : (Char.ofNat 0x2029).toNat = 0x2029 := toNat_ofNat_valid (uCode_valid rfl)
     obtain ⟨o', ho'⟩ := next_floor (c := Char.ofNat 0x2029) (by rw [hv]; exact he)
-    refine ⟨'u' :: hexDigits 4 0x2029, Char.ofNat 0x2029 :: held, o', ?_⟩
+    refine ⟨'u' :: hexDigits 4 0x2029, held.push (Char.ofNat 0x2029), o', ?_⟩
     rw [run_cons]
     simp only [step, stepString, strStep, strChar, canonicalChar, ite_true, Option.map_some, Option.bind_some]
     exact run_hex b fs r key held (x := 0x2029) rfl he ho' 0 (by decide)
@@ -3666,14 +3669,14 @@ private theorem esc_complete (b : Nat) (fs : List Frame) (r : Option Value) (key
     obtain ⟨hn, x, hu, hf, hx⟩ := he
     have hv : (Char.ofNat x).toNat = x := toNat_ofNat_valid (uCode_valid hu)
     obtain ⟨o', ho'⟩ := next_floor (c := Char.ofNat x) (by rw [hv]; exact hf)
-    refine ⟨(hexDigits 4 x).drop n, Char.ofNat x :: held, o', ?_⟩
+    refine ⟨(hexDigits 4 x).drop n, held.push (Char.ofNat x), o', ?_⟩
     rw [← hx]
     exact run_hex b fs r key held hu hf ho' n hn
   | high _ => exact (he : False).elim
   | highBackslash _ => exact (he : False).elim
   | low _ _ _ => exact (he : False).elim
 
-private theorem order_complete (b : Nat) (fs : List Frame) (r : Option Value) (key : Bool) (held : List Char)
+private theorem order_complete (b : Nat) (fs : List Frame) (r : Option Value) (key : Bool) (held : String)
     (o : Order) :
     ∃ w held', run ⟨.canonical, b, fs, r, .string key held .none o⟩ w =
       some ⟨.canonical, b, fs, r, .string key held' .none .free⟩ := by
@@ -3803,17 +3806,17 @@ private theorem canonical_num_complete {n : Figure} (hn : NumOk n) :
       simp
 
 
-private def strRun (held : List Char) (e : Escape) (cs : List Char) : Option (List Char × Escape) :=
+private def strRun (held : String) (e : Escape) (cs : List Char) : Option (String × Escape) :=
   cs.foldlM (fun p c => anyChar p.1 p.2 c) (held, e)
 
-private theorem step_string_noquote {b : Nat} {fs : List Frame} {r : Option Value} {key : Bool} {held : List Char}
+private theorem step_string_noquote {b : Nat} {fs : List Frame} {r : Option Value} {key : Bool} {held : String}
     {e : Escape} {o : Order} {c : Char} (hq : c ≠ '"') :
     step ⟨.any, b, fs, r, .string key held e o⟩ c =
       (anyChar held e c).map fun p => ⟨.any, b, fs, r, .string key p.1 p.2 o⟩ := by
   cases e <;> simp [step, stepString, strStep, strChar, hq, Option.map_map, Function.comp_def]
 
 private theorem run_strRun {b : Nat} {fs : List Frame} {r : Option Value} {key : Bool} {o : Order} :
-    ∀ {ext held : List Char} {e : Escape} {held' : List Char} {e' : Escape}, (∀ c ∈ ext, c ≠ '"') →
+    ∀ {ext : List Char} {held : String} {e : Escape} {held' : String} {e' : Escape}, (∀ c ∈ ext, c ≠ '"') →
       strRun held e ext = some (held', e') →
         run ⟨.any, b, fs, r, .string key held e o⟩ ext = some ⟨.any, b, fs, r, .string key held' e' o⟩
   | [], held, e, held', e', _, h => by
@@ -3830,17 +3833,16 @@ private theorem run_strRun {b : Nat} {fs : List Frame} {r : Option Value} {key :
       simp only [Option.map_some, Option.bind_some]
       exact run_strRun (fun x hx => hq x (List.mem_cons_of_mem _ hx)) h
 
-private theorem strRun_plain : ∀ (n : Nat) (held : List Char),
-    strRun held .none (List.replicate n 'a') = some (List.replicate n 'a' ++ held, .none)
-  | 0, held => rfl
+private theorem strRun_plain : ∀ (n : Nat) (held : String),
+    strRun held .none (List.replicate n 'a') = some (held ++ String.ofList (List.replicate n 'a'), .none)
+  | 0, held => by rw [List.replicate_zero, append_ofList_nil]; rfl
   | n + 1, held => by
-    have h1 : strRun held .none (List.replicate (n + 1) 'a') = strRun ('a' :: held) .none (List.replicate n 'a') := by
+    have h1 : strRun held .none (List.replicate (n + 1) 'a') = strRun (held.push 'a') .none (List.replicate n 'a') := by
       simp only [strRun, List.replicate_succ, List.foldlM_cons]
       rfl
-    rw [h1, strRun_plain n ('a' :: held)]
-    simp [List.replicate_succ']
+    rw [h1, strRun_plain n (held.push 'a'), push_ofList, List.replicate_succ]
 
-private theorem strPre_close {tok held : List Char} {e : Escape} (h : AnyStrPre tok held e) :
+private theorem strPre_close {tok : List Char} {held : String} {e : Escape} (h : AnyStrPre tok held e) :
     ∃ ext held', (∀ c ∈ ext, c ≠ '"') ∧ strRun held e ext = some (held', .none) := by
   cases e with
   | none => exact ⟨[], held, by simp, rfl⟩
@@ -3912,38 +3914,40 @@ private theorem exists_fresh (ks : List String) (p : List Char) : ∃ n, String.
   omega
 
 private theorem any_key_complete {b : Nat} {ms : List (String × Value)} {keys : Std.TreeSet String compare}
-    {pk : String} {fs : List Frame} {r : Option Value} (hk : KeyMem .any keys (ms.map (·.1))) (held : List Char) :
+    {pk : String} {fs : List Frame} {r : Option Value} (hk : KeyMem .any keys (ms.map (·.1))) (held : String) :
     ∃ w keys' s, run ⟨.any, b, .table ms keys pk :: fs, r, .string true held .none .free⟩ w =
       some ⟨.any, b, .table ms keys' s :: fs, r, .colon⟩ := by
-  obtain ⟨n, hn⟩ := exists_fresh (ms.map (·.1)) held.reverse
-  have hc : keys.contains (String.ofList (List.replicate n 'a' ++ held).reverse) = false := by
-    cases h : keys.contains (String.ofList (List.replicate n 'a' ++ held).reverse) with
+  obtain ⟨n, hn⟩ := exists_fresh (ms.map (·.1)) held.toList
+  have he : held ++ String.ofList (List.replicate n 'a') = String.ofList (held.toList ++ List.replicate n 'a') :=
+    String.toList_inj.mp (by simp)
+  have hc : keys.contains (held ++ String.ofList (List.replicate n 'a')) = false := by
+    cases h : keys.contains (held ++ String.ofList (List.replicate n 'a')) with
     | false => rfl
     | true =>
       have := (hk _).mp h
-      rw [List.reverse_append, List.reverse_replicate] at this
+      rw [he] at this
       exact absurd this hn
   have h1 := run_strRun (b := b) (fs := .table ms keys pk :: fs) (r := r) (key := true) (o := .free)
     (ext := List.replicate n 'a') (fun c hc => by simp at hc; rw [hc.2]; decide) (strRun_plain n held)
-  refine ⟨List.replicate n 'a' ++ ['"'], keys.insert (String.ofList (List.replicate n 'a' ++ held).reverse),
-    String.ofList (List.replicate n 'a' ++ held).reverse, ?_⟩
+  refine ⟨List.replicate n 'a' ++ ['"'], keys.insert (held ++ String.ofList (List.replicate n 'a')),
+    held ++ String.ofList (List.replicate n 'a'), ?_⟩
   rw [run_append, h1]
   simp only [Option.bind_some, run_cons, step, stepString, strStep, ite_true, closeString, Order.closes, closeKey, addKey, hc,
     Bool.false_eq_true, ite_false, Option.map_some, run_nil]
 
 private theorem canonical_key_complete {b : Nat} {ms : List (String × Value)} {keys : Std.TreeSet String compare}
-    {pk : String} {fs : List Frame} {r : Option Value} {held : List Char} {e : Escape} {o : Order} (he : EscOk e o) :
+    {pk : String} {fs : List Frame} {r : Option Value} {held : String} {e : Escape} {o : Order} (he : EscOk e o) :
     ∃ w keys' s, run ⟨.canonical, b, .table ms keys pk :: fs, r, .string true held e o⟩ w =
       some ⟨.canonical, b, .table ms keys' s :: fs, r, .colon⟩ := by
   obtain ⟨w, held', o', hw⟩ := esc_complete b (.table ms keys pk :: fs) r true held he
   obtain ⟨w₂, held'', hw₂⟩ := order_complete b (.table ms keys pk :: fs) r true held' o'
-  refine ⟨w ++ w₂ ++ ['"'], keys, String.ofList held''.reverse, ?_⟩
+  refine ⟨w ++ w₂ ++ ['"'], keys, held'', ?_⟩
   rw [run_append, run_append, hw, Option.bind_some, hw₂, Option.bind_some]
   simp [run_cons, step, stepString, closeString, Order.closes, closeKey, addKey]
 
 private theorem key_complete {sp : Spelling} {b : Nat} {ms : List (String × Value)}
-    {keys : Std.TreeSet String compare} {pk : String} {fs : List Frame} {r : Option Value} {tok held : List Char}
-    {e : Escape} {o : Order} (h : StrPre sp (keyOrder sp (.table ms keys pk :: fs)) tok held e o)
+    {keys : Std.TreeSet String compare} {pk : String} {fs : List Frame} {r : Option Value} {tok : List Char}
+    {held : String} {e : Escape} {o : Order} (h : StrPre sp (keyOrder sp (.table ms keys pk :: fs)) tok held e o)
     (hk : KeyMem sp keys (ms.map (·.1))) :
     ∃ w keys' s, run ⟨sp, b, .table ms keys pk :: fs, r, .string true held e o⟩ w =
       some ⟨sp, b, .table ms keys' s :: fs, r, .colon⟩ := by
@@ -3958,7 +3962,7 @@ private theorem key_complete {sp : Spelling} {b : Nat} {ms : List (String × Val
     exact canonical_key_complete he
 
 private theorem str_complete {sp : Spelling} {b : Nat} {fs : List Frame} {r : Option Value} {K : Order}
-    {tok held : List Char} {e : Escape} {o : Order} (h : StrPre sp K tok held e o) :
+    {tok : List Char} {held : String} {e : Escape} {o : Order} (h : StrPre sp K tok held e o) :
     ∃ w held' o', run ⟨sp, b, fs, r, .string false held e o⟩ w = some ⟨sp, b, fs, r, .string false held' .none o'⟩ := by
   cases sp with
   | any =>
@@ -4126,7 +4130,7 @@ private theorem complete_inv {cs : List Char} {st : State} (h : Inv cs st) : ∃
     | .table ms keys pk :: fs', ⟨_, _, _, _, _, hk, _⟩ =>
       have hr : run ⟨sp, b, .table ms keys pk :: fs', r, .key⟩ ['"'] =
           some ⟨sp, b, .table ms keys pk :: fs', r,
-            .string true [] .none (keyOrder sp (.table ms keys pk :: fs'))⟩ := by
+            .string true "" .none (keyOrder sp (.table ms keys pk :: fs'))⟩ := by
         simp [run_cons, step, stepKey]
       obtain ⟨w, keys', s, hw⟩ := key_complete (b := b) (r := r) (tok := [])
         (strPre_start (sp := sp) (K := keyOrder sp (.table ms keys pk :: fs')) fun e => by subst e; rfl) hk
@@ -4146,7 +4150,7 @@ private theorem complete_inv {cs : List Char} {st : State} (h : Inv cs st) : ∃
       obtain ⟨pre, tok, -, -, hp⟩ := h
       obtain ⟨w, held', o', hw⟩ := str_complete (b := b) (fs := fs) (r := r) hp
       have h2 : run ⟨sp, b, fs, r, .string false held' .none o'⟩ ['"'] =
-          some (deliver ⟨sp, b, fs, r, .string false held' .none o'⟩ (.string (String.ofList held'.reverse))) := by
+          some (deliver ⟨sp, b, fs, r, .string false held' .none o'⟩ (.string held')) := by
         simp [run_cons, step, stepString, closeString]
       exact finish_via hw (finish_via h2 (finish_deliver _ _))
     | true =>
@@ -4353,7 +4357,7 @@ private theorem mustEscape_iff {c : Char} :
       c.toNat = 0x2029 := by
   simp [mustEscape, or_assoc]
 
-private theorem accept_wide {sp : Spelling} {held : List Char} {o : Order} {c : Char} (hc : 0x80 ≤ c.toNat) :
+private theorem accept_wide {sp : Spelling} {held : String} {o : Order} {c : Char} (hc : 0x80 ≤ c.toNat) :
     (strChar sp held .none o c).isSome = true ↔ Allowed sp c.toNat ∧ (sp = .canonical → floor o ≤ c.toNat) := by
   have hv : c.toNat.isValidChar := c.valid
   have h2 := ne_wide (d := '\\') hc (by decide)
@@ -4381,7 +4385,7 @@ private theorem accept_wide {sp : Spelling} {held : List Char} {o : Order} {c : 
 
 theorem stepRange_iff (st : State) {lo hi : Nat} (hlo : 0x80 ≤ lo) :
     stepRange st lo hi = true ↔ ∃ c : Char, lo ≤ c.toNat ∧ c.toNat ≤ hi ∧ (step st c).isSome = true := by
-  have key : ∀ {key : Bool} {held : List Char} {o : Order}, st.mode = .string key held .none o →
+  have key : ∀ {key : Bool} {held : String} {o : Order}, st.mode = .string key held .none o →
       (stepRange st lo hi = true ↔
         ∃ x, lo ≤ x ∧ x ≤ hi ∧ Allowed st.spelling x ∧ (st.spelling = .canonical → floor o ≤ x)) := by
     intro key held o hm

@@ -38,15 +38,15 @@ def Order.closes : Order → Bool
 
 def pairChar (high low : Nat) : Char := Char.ofNat (0x10000 + (high - 0xD800) * 0x400 + (low - 0xDC00))
 
-@[inline] def anyChar (held : List Char) (e : Escape) (c : Char) : Option (List Char × Escape) :=
+@[inline] def anyChar (held : String) (e : Escape) (c : Char) : Option (String × Escape) :=
   match e with
   | .none =>
     if c = '\\' then some (held, .backslash)
     else if c.toNat < 0x20 then none
-    else some (c :: held, .none)
+    else some (held.push c, .none)
   | .backslash =>
     if c = 'u' then some (held, .unicode 0 0)
-    else (Rfc8259.unescape? c).map fun d => (d :: held, .none)
+    else (Rfc8259.unescape? c).map fun d => (held.push d, .none)
   | .unicode n code =>
     match Rfc8259.hexValue? c with
     | none => none
@@ -54,7 +54,7 @@ def pairChar (high low : Nat) : Char := Char.ofNat (0x10000 + (high - 0xD800) * 
       if n = 1 ∧ 0xDC ≤ code * 16 + h ∧ code * 16 + h ≤ 0xDF then none
       else if n < 3 then some (held, .unicode (n + 1) (code * 16 + h))
       else if 0xD800 ≤ code * 16 + h ∧ code * 16 + h < 0xDC00 then some (held, .high (code * 16 + h))
-      else some (Char.ofNat (code * 16 + h) :: held, .none)
+      else some (held.push (Char.ofNat (code * 16 + h)), .none)
   | .high h => if c = '\\' then some (held, .highBackslash h) else none
   | .highBackslash h => if c = 'u' then some (held, .low h 0 0) else none
   | .low h n code =>
@@ -65,7 +65,7 @@ def pairChar (high low : Nat) : Char := Char.ofNat (0x10000 + (high - 0xD800) * 
       else if n = 1 then
         (if 0xDC ≤ code * 16 + x ∧ code * 16 + x ≤ 0xDF then some (held, .low h 2 (code * 16 + x)) else none)
       else if n = 2 then some (held, .low h 3 (code * 16 + x))
-      else some (pairChar h (code * 16 + x) :: held, .none)
+      else some (held.push (pairChar h (code * 16 + x)), .none)
 
 def raw (c : Char) : Bool := c != '"' && c != '\\' && !mustEscape c
 
@@ -89,18 +89,18 @@ def short? (c : Char) : Option Char :=
 def lowerHex? (c : Char) : Option Nat :=
   if '0' ≤ c ∧ c ≤ '9' then some (c.toNat - 48) else if 'a' ≤ c ∧ c ≤ 'f' then some (c.toNat - 87) else none
 
-@[inline] def canonicalChar (held : List Char) (e : Escape) (o : Order) (c : Char) :
-    Option (List Char × Escape × Order) :=
+@[inline] def canonicalChar (held : String) (e : Escape) (o : Order) (c : Char) :
+    Option (String × Escape × Order) :=
   match e with
   | .none =>
     if c = '\\' then (if floor o ≤ 0x2029 then some (held, .backslash, o) else none)
-    else if raw c then (o.next c).map fun o' => (c :: held, .none, o')
+    else if raw c then (o.next c).map fun o' => (held.push c, .none, o')
     else none
   | .backslash =>
     if c = 'u' then some (held, .unicode 0 0, o)
     else
       match short? c with
-      | some d => (o.next d).map fun o' => (d :: held, .none, o')
+      | some d => (o.next d).map fun o' => (held.push d, .none, o')
       | none => none
   | .unicode n code =>
     match lowerHex? c with
@@ -108,14 +108,14 @@ def lowerHex? (c : Char) : Option Nat :=
     | some h =>
       if n = 3 then
         (if uCode (code * 16 + h) then
-          (o.next (Char.ofNat (code * 16 + h))).map fun o' => (Char.ofNat (code * 16 + h) :: held, .none, o')
+          (o.next (Char.ofNat (code * 16 + h))).map fun o' => (held.push (Char.ofNat (code * 16 + h)), .none, o')
         else none)
       else if uAny (max ((code * 16 + h) * 16 ^ (3 - n)) (floor o)) ((code * 16 + h + 1) * 16 ^ (3 - n) - 1) then
         some (held, .unicode (n + 1) (code * 16 + h), o)
       else none
   | _ => none
 
-@[inline] def strChar : Spelling → List Char → Escape → Order → Char → Option (List Char × Escape × Order)
+@[inline] def strChar : Spelling → String → Escape → Order → Char → Option (String × Escape × Order)
   | .any, held, e, o, c => (anyChar held e c).map fun p => (p.1, p.2, o)
   | .canonical, held, e, o, c => canonicalChar held e o c
 
@@ -283,7 +283,7 @@ inductive Mode where
   | after
   | literal (w : Word) (count : Nat)
   | number (n : Numeral)
-  | string (key : Bool) (held : List Char) (escape : Escape) (order : Order)
+  | string (key : Bool) (held : String) (escape : Escape) (order : Order)
 
 inductive Frame where
   | array (items : List Value)
@@ -339,7 +339,7 @@ def startValue (st : State) (c : Char) : Option State :=
   if c = 'n' then some { st with mode := .literal .null 1 }
   else if c = 't' then some { st with mode := .literal .true 1 }
   else if c = 'f' then some { st with mode := .literal .false 1 }
-  else if c = '"' then some { st with mode := .string false [] .none .free }
+  else if c = '"' then some { st with mode := .string false "" .none .free }
   else if c = '[' then openFrame st (.array []) .value
   else if c = '{' then openFrame st (.table [] {} "") .key
   else (numStart st.spelling c).map fun n => { st with mode := .number n }
@@ -354,7 +354,7 @@ def stepValue (st : State) (c : Char) : Option State :=
 
 def stepKey (st : State) (c : Char) : Option State :=
   if gap st.spelling c then some st
-  else if c = '"' then some { st with mode := .string true [] .none (keyOrder st.spelling st.frames) }
+  else if c = '"' then some { st with mode := .string true "" .none (keyOrder st.spelling st.frames) }
   else if c = '}' then
     match st.frames with
     | .table [] _ _ :: _ => closeTable st
@@ -386,14 +386,15 @@ def closeKey (st : State) (s : String) : Option State :=
     (addKey st.spelling keys s).map fun keys' => { st with frames := .table ms keys' s :: fs, mode := .colon }
   | _ => none
 
-def closeString (st : State) (key : Bool) (held : List Char) (o : Order) : Option State :=
-  if key then (if o.closes then closeKey st (String.ofList held.reverse) else none)
-  else some (deliver st (.string (String.ofList held.reverse)))
+def closeString (st : State) (key : Bool) (held : String) (o : Order) : Option State :=
+  if key then (if o.closes then closeKey st held else none)
+  else some (deliver st (.string held))
 
-def strStep (st : State) (key : Bool) (held : List Char) (e : Escape) (o : Order) (c : Char) : Option State :=
+def strStep (st : State) (key : Bool) (held : String) (e : Escape) (o : Order) (c : Char) : Option State :=
+  let st := { st with mode := .value }
   (strChar st.spelling held e o c).map fun p => { st with mode := .string key p.1 p.2.1 p.2.2 }
 
-def stepString (st : State) (key : Bool) (held : List Char) (e : Escape) (o : Order) (c : Char) : Option State :=
+def stepString (st : State) (key : Bool) (held : String) (e : Escape) (o : Order) (c : Char) : Option State :=
   match e with
   | .none => if c = '"' then closeString st key held o else strStep st key held e o c
   | _ => strStep st key held e o c
