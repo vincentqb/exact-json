@@ -317,6 +317,35 @@ structure State where
 def sortMembers (ms : List (String × Value)) : List (String × Value) :=
   ms.mergeSort fun a b => decide (a.1 ≤ b.1)
 
+def keysAscend : List (String × Value) → Bool
+  | a :: b :: rest => decide (a.1 ≤ b.1) && keysAscend (b :: rest)
+  | _ => true
+
+def sortMembersFast (ms : List (String × Value)) : List (String × Value) :=
+  if keysAscend ms then ms else ms.mergeSort fun a b => decide (a.1 ≤ b.1)
+
+private theorem keysAscend_pairwise : ∀ {ms : List (String × Value)}, keysAscend ms = true →
+    ms.Pairwise (fun a b => decide (a.1 ≤ b.1) = true)
+  | [], _ => List.Pairwise.nil
+  | [_], _ => List.pairwise_singleton _ _
+  | a :: b :: rest, h => by
+    simp only [keysAscend, Bool.and_eq_true, decide_eq_true_eq] at h
+    have ih := keysAscend_pairwise h.2
+    refine List.Pairwise.cons ?_ ih
+    intro x hx
+    rcases List.mem_cons.mp hx with rfl | hx'
+    · simpa using h.1
+    · have hbx := List.rel_of_pairwise_cons ih hx'
+      simp only [decide_eq_true_eq] at hbx ⊢
+      exact Std.le_trans h.1 hbx
+
+@[csimp] theorem sortMembers_eq_sortMembersFast : @sortMembers = @sortMembersFast := by
+  funext ms
+  simp only [sortMembers, sortMembersFast]
+  split
+  · exact List.mergeSort_of_pairwise (keysAscend_pairwise ‹_›)
+  · rfl
+
 def arrange : Spelling → List (String × Value) → List (String × Value)
   | .any, ms => sortMembers ms
   | .canonical, ms => ms
