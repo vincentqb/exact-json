@@ -160,6 +160,53 @@ theorem fields_record {name : String} {schema : List (String × Bool)} {es : Lis
     fields name schema (record schema es) = .ok es :=
   slots_present hsorted hfit
 
+theorem map_ok {α β : Type u} {f : α → β} {x : Except String α} {b : β} (h : f <$> x = .ok b) :
+    ∃ a, x = .ok a ∧ f a = b := by
+  cases x with
+  | error e => cases h
+  | ok a => exact ⟨a, rfl, Except.ok.inj h⟩
+
+private theorem slots_ok {name : String} : ∀ {schema : List (String × Bool)} {ms : List (String × Value)}
+    {es : List (Option Value)}, slots name schema ms = .ok es → ms = present schema es ∧ es.length = schema.length
+  | [], [], _, h => by cases h; exact ⟨rfl, rfl⟩
+  | [], (_, _) :: _, _, h => by cases h
+  | (key, optional) :: schema, (k, v) :: rest, _, h => by
+    unfold slots at h
+    by_cases hk : (k == key) = true
+    · rw [ite_eq_left hk] at h
+      obtain ⟨es, hs, rfl⟩ := map_ok h
+      obtain ⟨hms, hlen⟩ := slots_ok hs
+      rw [beq_iff_eq.mp hk, hms]
+      exact ⟨rfl, congrArg (· + 1) hlen⟩
+    · rw [ite_eq_right hk] at h
+      cases optional with
+      | true =>
+        rw [ite_eq_left rfl] at h
+        obtain ⟨es, hs, rfl⟩ := map_ok h
+        obtain ⟨hms, hlen⟩ := slots_ok hs
+        exact ⟨hms, congrArg (· + 1) hlen⟩
+      | false =>
+        rw [ite_eq_right Bool.false_ne_true] at h
+        split at h <;> cases h
+  | (_, optional) :: schema, [], _, h => by
+    unfold slots at h
+    cases optional with
+    | true =>
+      rw [ite_eq_left rfl] at h
+      obtain ⟨es, hs, rfl⟩ := map_ok h
+      obtain ⟨hms, hlen⟩ := slots_ok hs
+      exact ⟨hms, congrArg (· + 1) hlen⟩
+    | false => cases h
+
+private theorem fields_ok {name : String} {schema : List (String × Bool)} {v : Value} {es : List (Option Value)}
+    (h : fields name schema v = .ok es) : v = record schema es ∧ es.length = schema.length := by
+  cases v with
+  | table ms =>
+    obtain ⟨ms⟩ := ms
+    obtain ⟨hms, hlen⟩ := slots_ok h
+    exact ⟨by rw [hms]; rfl, hlen⟩
+  | _ => cases h
+
 theorem req_some {α : Type u} {read : Value → Except String α} {key : String} {v : Value} {a : α}
     (h : read v = .ok a) : req read key (some v) = .ok a := by
   simp [req, h, withContext, Except.mapError]
@@ -168,8 +215,41 @@ theorem opt_map {α : Type u} [ToValue α] {read : Value → Except String α} {
     (h : ∀ a : α, read (toValue a) = .ok a) (o : Option α) : opt read key (o.map toValue) = .ok o := by
   cases o <;> simp [opt, h, withContext, Except.mapError, Functor.map, Except.map]
 
+private theorem withContext_ok {α : Type u} {context : String} {x : Except String α} {a : α}
+    (h : withContext context x = .ok a) : x = .ok a := by
+  cases x with
+  | error e => cases h
+  | ok b => exact h
+
+theorem req_exact {α : Type u} {read : Value → Except String α} {enc : α → Value} {key : String}
+    {e : Option Value} {a : α} (h : req read key e = .ok a) (hread : ∀ a v, read v = .ok a → v = enc a) :
+    e = some (enc a) := by
+  cases e with
+  | none => cases h
+  | some v => exact congrArg some (hread a v (withContext_ok h))
+
+theorem opt_exact {α : Type u} {read : Value → Except String α} {enc : α → Value} {key : String}
+    {e : Option Value} {o : Option α} (h : opt read key e = .ok o) (hread : ∀ a v, read v = .ok a → v = enc a) :
+    e = o.map enc := by
+  cases e with
+  | none => cases h; rfl
+  | some v =>
+    obtain ⟨a, ha, rfl⟩ := map_ok h
+    exact congrArg some (hread a v (withContext_ok ha))
+
 theorem tag?_ofTag (t : String × Option Value) : tag? (ofTag t) = .ok t := by
   obtain ⟨n, _ | p⟩ := t <;> rfl
+
+private theorem tag?_ok {v : Value} {t : String × Option Value} (h : tag? v = .ok t) : v = ofTag t := by
+  cases v with
+  | string s => cases h; rfl
+  | table ms =>
+    obtain ⟨l⟩ := ms
+    match l, h with
+    | [], h => cases h
+    | [(_, _)], h => cases h; rfl
+    | _ :: _ :: _, h => cases h
+  | _ => cases h
 
 def fuel {α : Type u} (step : (Value → Except String α) → Value → Except String α) :
     Nat → Value → Except String α
@@ -196,6 +276,21 @@ theorem fix_ok {α : Type u} (step : (Value → Except String α) → Value → 
       (∀ b, Value.depth (enc b) < Value.depth (enc a) → decode (enc b) = .ok b) → step decode (enc a) = .ok a)
     (a : α) : fix step (enc a) = .ok a :=
   fuel_ok step enc hstep _ a (Nat.lt_succ_self _)
+
+private theorem fuel_exact {α : Type u} (step : (Value → Except String α) → Value → Except String α)
+    (enc : α → Value)
+    (hstep : ∀ decode : Value → Except String α, (∀ a v, decode v = .ok a → v = enc a) →
+      ∀ a w, step decode w = .ok a → w = enc a) :
+    ∀ n a w, fuel step n w = .ok a → w = enc a
+  | 0, _, _, h => by cases h
+  | n + 1, a, w, h => hstep (fuel step n) (fuel_exact step enc hstep n) a w h
+
+theorem fix_exact {α : Type u} (step : (Value → Except String α) → Value → Except String α)
+    (enc : α → Value)
+    (hstep : ∀ decode : Value → Except String α, (∀ a v, decode v = .ok a → v = enc a) →
+      ∀ a w, step decode w = .ok a → w = enc a)
+    (a : α) (w : Value) (h : fix step w = .ok a) : w = enc a :=
+  fuel_exact step enc hstep _ a w h
 
 theorem depth_le_items {v : Value} : ∀ {xs : List Value}, v ∈ xs → Value.depth v ≤ itemsDepth xs
   | _ :: _, .head _ => by simp only [itemsDepth]; omega
@@ -332,6 +427,42 @@ theorem decodeFields_record {β : Type u} {name : String} {schema : List (String
   unfold Reads at h
   simp only [decodeFields, fields_record hsorted hfit, h]
 
+theorem Rd.pure_ok {β : Type u} {b₀ b : β} {es rest : List (Option Value)} (h : Rd.pure b₀ es = .ok (b, rest)) :
+    b₀ = b ∧ es = rest := by
+  cases h
+  exact ⟨rfl, rfl⟩
+
+theorem Rd.ap_ok {α β : Type u} {f : Rd (α → β)} {read : Option Value → Except String α}
+    {es rest : List (Option Value)} {b : β} (h : Rd.ap f read es = .ok (b, rest)) :
+    ∃ g e a, f es = .ok (g, e :: rest) ∧ read e = .ok a ∧ g a = b := by
+  unfold Rd.ap at h
+  split at h
+  · rename_i g e _ hf
+    split at h
+    · rename_i a hr
+      cases h
+      exact ⟨g, e, a, hf, hr, rfl⟩
+    · cases h
+  · cases h
+  · cases h
+
+theorem nil_of_length {l rest : List (Option Value)} (h : (l ++ rest).length = l.length) : rest = [] := by
+  simpa using h
+
+theorem decodeFields_ok {β : Type u} {name : String} {schema : List (String × Bool)} {r : Rd β} {v : Value}
+    {b : β} (h : decodeFields name schema r v = .ok b) :
+    ∃ es rest, v = record schema es ∧ es.length = schema.length ∧ r es = .ok (b, rest) := by
+  unfold decodeFields at h
+  split at h
+  · rename_i es hf
+    split at h
+    · rename_i rest hr
+      cases h
+      obtain ⟨hv, hlen⟩ := fields_ok hf
+      exact ⟨es, rest, hv, hlen, hr⟩
+    · cases h
+  · cases h
+
 def dispatch {α : Type u} (tag : String) (p : Option Value) :
     List (String × (Option Value → Except String α)) → Except String α
   | [] => .error s!"unknown constructor {pushString "" tag}"
@@ -377,6 +508,33 @@ theorem decodeTagged_ofTag {α : Type u} {alts : List (String × (Option Value �
   simp only [decodeTagged, tag?_ofTag]
   exact dispatch_of_mem hnd hmem
 
+inductive AltsExact {α : Type u} (enc : α → Value) : List (String × (Option Value → Except String α)) → Prop
+  | nil : AltsExact enc []
+  | cons {k : String} {alt : Option Value → Except String α} {rest : List (String × (Option Value → Except String α))} :
+    (∀ p a, alt p = .ok a → ofTag (k, p) = enc a) → AltsExact enc rest → AltsExact enc ((k, alt) :: rest)
+
+private theorem dispatch_exact {α : Type u} {enc : α → Value} {tag : String} {p : Option Value} {a : α} :
+    ∀ {alts : List (String × (Option Value → Except String α))}, AltsExact enc alts →
+      dispatch tag p alts = .ok a → ofTag (tag, p) = enc a
+  | _, .nil, h => by cases h
+  | _, .cons (k := k) hk hrest, h => by
+    unfold dispatch at h
+    by_cases hkt : (k == tag) = true
+    · rw [ite_eq_left hkt] at h
+      rw [← beq_iff_eq.mp hkt]
+      exact hk p a h
+    · rw [ite_eq_right hkt] at h
+      exact dispatch_exact hrest h
+
+theorem decodeTagged_exact {α : Type u} {enc : α → Value} {alts : List (String × (Option Value → Except String α))}
+    (h : AltsExact enc alts) (a : α) (w : Value) (hw : decodeTagged alts w = .ok a) : w = enc a := by
+  unfold decodeTagged at hw
+  split at hw
+  · rename_i tag p ht
+    rw [tag?_ok ht]
+    exact dispatch_exact h hw
+  · cases hw
+
 theorem withPayload_fields {β : Type u} {name : String} {schema : List (String × Bool)} {es : List (Option Value)}
     {r : Rd β} {b : β} {rest : List (Option Value)}
     (hsorted : keysIncrease (schema.map (·.1)) = true) (hfit : Fits schema es) (h : Reads r es b rest) :
@@ -394,6 +552,36 @@ theorem withPayload_items {β : Type u} {name : String} {n : Nat} {xs : List Val
   simp only [withPayload, decodeItems, hlen, ite_true, h]; rfl
 
 theorem noArgs_none {α : Type u} {name : String} {c : α} : noArgs name c none = .ok c := rfl
+
+theorem noArgs_ok {α : Type u} {name : String} {c : α} {p : Option Value} {a : α} (h : noArgs name c p = .ok a) :
+    p = none ∧ c = a := by
+  cases p with
+  | none => exact ⟨rfl, Except.ok.inj h⟩
+  | some _ => cases h
+
+theorem withPayload_ok {α : Type u} {name : String} {f : Value → Except String α} {p : Option Value} {a : α}
+    (h : withPayload name f p = .ok a) : ∃ v, p = some v ∧ f v = .ok a := by
+  cases p with
+  | none => cases h
+  | some v => exact ⟨v, rfl, withContext_ok h⟩
+
+theorem decodeItems_ok {β : Type u} {name : String} {n : Nat} {r : Rd β} {v : Value} {b : β}
+    (h : decodeItems name n r v = .ok b) :
+    ∃ es rest, v = .array ⟨es.filterMap id⟩ ∧ es.length = n ∧ r es = .ok (b, rest) := by
+  cases v with
+  | array xs =>
+    obtain ⟨xs⟩ := xs
+    rw [decodeItems] at h
+    by_cases hlen : xs.length = n
+    · rw [ite_eq_left hlen] at h
+      split at h
+      · rename_i rest hr
+        cases h
+        exact ⟨xs.map some, rest, by simp, by simpa using hlen, hr⟩
+      · cases h
+    · rw [ite_eq_right hlen] at h
+      cases h
+  | _ => cases h
 
 theorem itemsValid_nil : itemsValid [] = true := rfl
 
@@ -722,6 +910,94 @@ def allValidTerm (fields : Array Fld) (order : Array Nat) (access : Nat → Term
       else `(ExactJSON.Derive.AllValid.some $(← valid i) $t)
   return t
 
+private def exactRead (ih : Ident) (f : Fld) : TermElabM Term :=
+  if f.recursive then pure ih else `(ExactJSON.LawfulValue.fromValue_exact)
+
+private def chainExact (fields : Array Fld) (order : Array Nat) (useOpt : Bool) (ih h hlen : Ident) :
+    TermElabM (Array (TSyntax `tactic)) := do
+  let es ← order.mapM fun _ => fresh `e
+  let as ← order.mapM fun _ => fresh `a
+  let hs ← order.mapM fun _ => fresh `h
+  let mut tacs := #[]
+  let mut cur := h
+  for k in (Array.range order.size).reverse do
+    let g ← fresh `g
+    let next ← fresh `h
+    let hb ← fresh `hb
+    let e := es[k]!
+    let a := as[k]!
+    let hk := hs[k]!
+    tacs := tacs.push (← `(tactic| obtain ⟨$g:ident, $e:ident, $a:ident, $next:ident, $hk:ident, $hb:ident⟩ :=
+      ExactJSON.Derive.Rd.ap_ok $cur))
+    tacs := tacs.push (← `(tactic| subst $hb))
+    cur := next
+  let hb ← fresh `hb
+  let hes ← fresh `hes
+  let hnil ← fresh `hnil
+  let esTerms : Array Term := es.map (⟨·.raw⟩)
+  tacs := tacs.push (← `(tactic| obtain ⟨$hb:ident, $hes:ident⟩ := ExactJSON.Derive.Rd.pure_ok $cur))
+  tacs := tacs.push (← `(tactic| subst $hb $hes))
+  tacs := tacs.push (← `(tactic| have $hnil:ident := ExactJSON.Derive.nil_of_length (l := [$esTerms,*]) $hlen))
+  tacs := tacs.push (← `(tactic| subst $hnil))
+  for k in [0:order.size] do
+    let f := fields[order[k]!]!
+    let he ← fresh `he
+    let lemma ← if useOpt && f.optional then `(ExactJSON.Derive.opt_exact) else `(ExactJSON.Derive.req_exact)
+    tacs := tacs.push (← `(tactic| have $he:ident := $lemma $(hs[k]!) $(← exactRead ih f)))
+    tacs := tacs.push (← `(tactic| subst $he))
+  return tacs
+
+private def recordExact (fields : Array Fld) (order : Array Nat) (useOpt : Bool) (ih : Ident) (ok : Term) :
+    TermElabM (Array (TSyntax `tactic)) := do
+  let es ← fresh `es
+  let rest ← fresh `rest
+  let hv ← fresh `hv
+  let hlen ← fresh `hlen
+  let h ← fresh `h
+  return #[← `(tactic| obtain ⟨$es:ident, $rest:ident, $hv:ident, $hlen:ident, $h:ident⟩ := $ok),
+    ← `(tactic| subst $hv)] ++ (← chainExact fields order useOpt ih h hlen)
+
+private def closeByRfl (tacs : Array (TSyntax `tactic)) : TermElabM Term := do
+  let seq ← `(tacticSeq| $(tacs.push (← `(tactic| rfl)))*)
+  `(by $seq)
+
+private def altExact (ctor : Ctor) (ih : Ident) : TermElabM Term := do
+  let p ← fresh `p
+  let x ← fresh `x
+  let h ← fresh `h
+  let hp ← fresh `hp
+  let v ← fresh `v
+  let h1 ← fresh `h
+  let unwrap : TermElabM (Array (TSyntax `tactic)) := return #[
+    ← `(tactic| obtain ⟨$v:ident, $hp:ident, $h1:ident⟩ := ExactJSON.Derive.withPayload_ok $h),
+    ← `(tactic| subst $hp)]
+  let tacs ← match ctor.shape with
+    | .noArgs => do
+      let hb ← fresh `hb
+      pure #[← `(tactic| obtain ⟨$hp:ident, $hb:ident⟩ := ExactJSON.Derive.noArgs_ok $h), ← `(tactic| subst $hp $hb)]
+    | .single => do
+      let a ← fresh `a
+      let ha ← fresh `ha
+      let hb ← fresh `hb
+      let he ← fresh `he
+      pure ((← unwrap) ++ #[
+        ← `(tactic| obtain ⟨$a:ident, $ha:ident, $hb:ident⟩ := ExactJSON.Derive.map_ok $h1), ← `(tactic| subst $hb),
+        ← `(tactic| have $he:ident := $(← exactRead ih ctor.fields[0]!) $a $v $ha), ← `(tactic| subst $he)])
+    | .positional => do
+      pure ((← unwrap) ++ (← recordExact ctor.fields (Array.range ctor.fields.size) false ih
+        (← `(ExactJSON.Derive.decodeItems_ok $h1))))
+    | .named => do
+      pure ((← unwrap) ++ (← recordExact ctor.fields (keyOrder ctor.fields) true ih
+        (← `(ExactJSON.Derive.decodeFields_ok $h1))))
+  `(fun $p $x $h => $(← closeByRfl tacs))
+
+private def altsExact (sorted : Array Ctor) (readField : Fld → Term) (ih : Ident) : TermElabM Term := do
+  let mut t ← `(ExactJSON.Derive.AltsExact.nil)
+  for c in sorted.reverse do
+    t ← `(ExactJSON.Derive.AltsExact.cons (k := $(strLit c.tag)) (alt := $(← decodeAltBody c readField))
+      $(← altExact c ih) $t)
+  return t
+
 def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
   let indVal ← getConstInfoInduct declName
   checkType indVal
@@ -743,12 +1019,18 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
     let valid ← allValidTerm fields order (access[·]!) fun i => `(ExactJSON.LawfulValue.toValue_valid $(access[i]!))
     let r ← readerTerm fields lam (fun _ => ⟨mkIdent ``ExactJSON.fromValue?⟩) true (fields[·]!.key) order
     let es ← order.mapM fun i => entryTerm auxTo fields[i]! access[i]!
+    let w ← fresh `w
+    let h ← fresh `h
+    let exact ← closeByRfl (← recordExact fields order true (← fresh `ih)
+      (← `(ExactJSON.Derive.decodeFields_ok (name := $(typeLabel declName)) (schema := $(← schemaTerm fields))
+        (r := $r) (v := $w) (b := $x) $h)))
     return #[← `(instance $instName:ident $binders:bracketedBinder* : ExactJSON.LawfulValue $(ps.indType) where
       fromValue_toValue := fun $x => ExactJSON.Derive.decodeFields_record (name := $(typeLabel declName))
         (schema := $(← schemaTerm fields)) (es := [$es,*]) (r := $r) (b := $b) $(← keysSorted (sortedKeys fields))
         $(← fitsTerm fields order) $reads
       toValue_valid := fun $x => ExactJSON.Derive.valid_record (schema := $(← schemaTerm fields))
-        $(← keysSorted (sortedKeys fields)) $valid)]
+        $(← keysSorted (sortedKeys fields)) $valid
+      fromValue_exact := fun $x $w $h => $exact)]
   let ctors ← ctorsOf indVal
   let sorted := sortByKey ctors (·.tag)
   let tags := sorted.map (strLit ·.tag)
@@ -824,17 +1106,22 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
     rtAlts := rtAlts.push (← `(matchAltExpr| | $pat:term => $(← roundTrip ctor vars)))
     vAlts := vAlts.push (← `(matchAltExpr| | $pat:term => $(← validity ctor vars)))
   let names ← `([$tags,*])
+  let alts ← sorted.mapM fun c => decodeAlt c readField
+  let exact ← `(ExactJSON.Derive.decodeTagged_exact (alts := [$alts,*]) (enc := $auxTo)
+    $(← altsExact sorted readField ih))
   if !indVal.isRec then
     return #[← `(instance $instName:ident $binders:bracketedBinder* : ExactJSON.LawfulValue $(ps.indType) where
       fromValue_toValue := fun $x =>
         have $hn : ExactJSON.keysIncrease $names = true := $(← keysSortedProof (sorted.map (·.tag)))
         match $x:ident with $rtAlts:matchAlt*
-      toValue_valid := fun $x => match $x:ident with $vAlts:matchAlt*)]
+      toValue_valid := fun $x => match $x:ident with $vAlts:matchAlt*
+      fromValue_exact := $exact)]
   return #[← `(instance $instName:ident $binders:bracketedBinder* : ExactJSON.LawfulValue $(ps.indType) where
     fromValue_toValue := fun $x =>
       have $hn : ExactJSON.keysIncrease $names = true := $(← keysSortedProof (sorted.map (·.tag)))
       ExactJSON.Derive.fix_ok $auxStep $auxTo (fun $decode $a $ih => match $a:ident with $rtAlts:matchAlt*) $x
-    toValue_valid := ExactJSON.Derive.valid_of_depth $auxTo (fun $a $ih => match $a:ident with $vAlts:matchAlt*))]
+    toValue_valid := ExactJSON.Derive.valid_of_depth $auxTo (fun $a $ih => match $a:ident with $vAlts:matchAlt*)
+    fromValue_exact := ExactJSON.Derive.fix_exact $auxStep $auxTo (fun $decode $ih => $exact))]
 
 def runHandler (mk : Name → TermElabM (Array Command)) (declNames : Array Name) : CommandElabM Bool := do
   if declNames.isEmpty || !(← declNames.allM isInductive) then return false

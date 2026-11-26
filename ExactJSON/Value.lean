@@ -142,6 +142,7 @@ class NotNull (α : Type u) [ToValue α] : Prop where
 class LawfulValue (α : Type u) [ToValue α] [FromValue α] : Prop where
   fromValue_toValue : ∀ a : α, fromValue? (toValue a) = .ok a
   toValue_valid : ∀ a : α, (toValue a).Valid
+  fromValue_exact : ∀ (a : α) (w : Value), fromValue? w = .ok a → w = toValue a
 
 @[expose] def ExactCodec {α : Type u} [ToValue α] [FromValue α] (f : α → Value) : Prop :=
   ∀ a, toValue a = f a ∧ ∀ w : Value, fromValue? w = .ok a ↔ w = f a

@@ -105,6 +105,29 @@ example : labels ["a", "b", "c", "d"] = labels ["c", "a", "d", "b"] := by decide
 #guard !(decodeText "{\"lit\":1,\"neg\":2}" : Except String Op).isOk
 #guard !(decodeText "{\"call\":[\"f\",[1]]}" : Except String Op).isOk
 
+def rejects (α : Type) [FromValue α] (v : Value) : Bool := !(fromValue? v : Except String α).isOk
+
+example (p : Pair Nat String) (w : Value) (h : fromValue? w = .ok p) : w = toValue p := LawfulValue.fromValue_exact p w h
+example : ExactCodec (toValue : Chain (Pair Int Bool) → Value) := LawfulValue.exactCodec
+example : ExactCodec (toValue : Op → Value) := LawfulValue.exactCodec
+example : ExactCodec (toValue : Wide → Value) := LawfulValue.exactCodec
+
+#guard rejects (Pair Nat String) (.table #[("fst", .integer 1), ("zz", .integer 0)])
+#guard rejects (Pair Nat String) (.table #[("fst", .integer 1), ("snd", .null)])
+#guard rejects (Pair Nat String) (.table #[("snd", .string "s"), ("fst", .integer 1)])
+#guard rejects (Pair Nat String) (.table #[("fst", .integer 1), ("fst", .integer 1)])
+#guard rejects Empty0 (.table #[("x", .null)])
+#guard rejects Op (.table #[("nop", .null)])
+#guard rejects Op (.string "lit")
+#guard rejects Op (.table #[("lit", .string "1")])
+#guard rejects Op (.table #[("call", .array #[.string "f", .array #[]])])
+#guard rejects Op (.table #[("call", .array #[.string "f", .array #[], .null, .null])])
+#guard rejects Op (.table #[("add", .table #[("lhs", .string "nop"), ("rhs", .string "nop"), ("zz", .null)])])
+#guard rejects Op (.table #[("lit", .integer 1), ("neg", .string "nop")])
+#guard rejects Op (.string "other")
+#guard rejects (Chain Nat) (.table #[("link", .table #[("head", .integer 1), ("rest", .table #[("done", .null)])])])
+#guard !rejects (Chain Nat) (toValue (Chain.link 1 .done))
+
 namespace Domain
 
 structure Req1 where
@@ -186,6 +209,21 @@ example (x : Tree) (h : (toValue x).depth ≤ 64) : decode 64 (encode x).toUTF8 
   "{\"node\":{\"left\":{\"wrap\":\"leaf\"},\"right\":{\"maybe\":{\"label\":\"m\",\"rest\":{\"only\":{\"child\":\"leaf\"}}}},\"value\":7}}"
 #guard !(decodeText "{\"a\":1,\"b\":null}" : Except String Req2).isOk
 #guard !(decodeText "{\"b\":\"x\"}" : Except String Req2).isOk
+
+example : ExactCodec (toValue : Shapes → Value) := LawfulValue.exactCodec
+example : ExactCodec (toValue : Tree → Value) := LawfulValue.exactCodec
+example : ExactCodec (toValue : OptOpt → Value) := LawfulValue.exactCodec
+
+#guard rejects Opt1 (.table #[("a", .null)])
+#guard !rejects OptOpt (.table #[("a", .null), ("b", .boolean true)])
+#guard rejects OptOpt (.table #[("a", .null), ("b", .null)])
+#guard rejects ReqDefault (.table #[("a", .integer 1)])
+#guard rejects Shapes (.table #[("namedOpt", .table #[("a", .null)])])
+#guard rejects Shapes (.table #[("none0", .table #[])])
+#guard rejects Shapes (.table #[("single", .array #[.integer 1])])
+#guard rejects Shapes (.table #[("positional", .table #[("a", .integer 2)])])
+#guard rejects Tree (.table #[("wrap", .table #[("leaf", .null)])])
+#guard rejects Tree (.table #[("maybe", .table #[("label", .null), ("rest", .string "leaf")])])
 
 structure Price where
   amount : Decimal

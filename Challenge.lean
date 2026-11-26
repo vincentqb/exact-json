@@ -31,7 +31,7 @@ offset is the length of the longest prefix of the bytes that begins one. Reading
 takes at most `Native.timeBound n` nanoseconds, about 40·n·log²n (`Native.read_time`, a world claim
 the tests measure). JSON Lines is texts each ended by a line feed, read line by line in either
 spelling. Typed decoding reads the canonical text of a value that the type writes and reads back as
-itself, so for a type whose instances are lawful (`LawfulValue`: they read back what they write, as
+itself, so for a type whose instances are lawful (`LawfulValue`: they read exactly what they write, as
 valid values) it reads exactly what typed encoding writes. Each of the library's instances writes
 the value its codec law states and reads exactly what that law states: a scalar the value it writes
 (`ExactCodec`), and a container (an array, a list, a pair, an option, a dictionary
