@@ -29,7 +29,9 @@ def withContext {α : Type u} (context : String) (x : Except String α) : Except
   x.mapError fun e => s!"{context}: {e}"
 
 def typeMismatch {α : Type u} (what : String) (v : Value) : Except String α :=
-  .error s!"expected {what}, found {v.typeName} {v.render}"
+  .error (match v with
+    | .null => s!"expected {what}, found null"
+    | _ => s!"expected {what}, found {v.typeName} {v.render}")
 
 instance : ToValue String := ⟨.string⟩
 instance : FromValue String := ⟨fun | .string s => pure s | v => typeMismatch "a string" v, id⟩

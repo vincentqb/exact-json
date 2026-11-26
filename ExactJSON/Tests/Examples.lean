@@ -186,7 +186,7 @@ def run : Run := { name := "a", iters := 3, time? := some (ff 2.0), day := { yea
 #guard gives ((decodeText "{\"day\":\"2024-02-29\",\"iters\":3,\"name\":\"a\",\"x\":0}" : Except String Run).map encode)
   "{\"day\":\"2024-02-29\",\"iters\":3,\"name\":\"a\"}"
 #guard errorOf (decodeText "{\"day\":\"2024-02-29\",\"iters\":3,\"name\":\"a\",\"time\":null}" : Except String Run) ==
-  "time: expected a float, found null null"
+  "time: expected a float, found null"
 #guard errorOf (decodeText "{\"day\":\"2024-02-29\",\"name\":\"a\"}" : Except String Run) == "missing key \"iters\""
 #guard errorOf (decodeText "{\"day\":\"2023-02-29\",\"iters\":1,\"name\":\"a\"}" : Except String Run) ==
   "day: expected a date-time, date or time in canonical RFC 3339 form, found string \"2023-02-29\""
