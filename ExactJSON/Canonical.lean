@@ -68,6 +68,13 @@ def IsShortest (d : Decimal) (x : Float) : Prop :=
 
 end Decimal
 
+structure FiniteFloat where
+  val : Float
+  finite : val.isFinite = true
+
+def FiniteFloat.ofFloat? (x : Float) : Option FiniteFloat :=
+  if h : x.isFinite = true then some ⟨x, h⟩ else none
+
 def hexChar (n : Nat) : Char := if n < 10 then Char.ofNat (48 + n) else Char.ofNat (87 + n)
 
 def mustEscape (c : Char) : Bool :=

@@ -7,6 +7,8 @@ open ExactJSON
 
 def parseText (s : String) : Except String Value := (Value.read .canonical 10000 s.toUTF8).mapError ReadError.text
 
+def ff (x : Float) : FiniteFloat := (FiniteFloat.ofFloat? x).get!
+
 def readText (s : String) : Except String Value := (Value.read .any 10000 s.toUTF8).mapError ReadError.text
 
 def offsetOf (s : String) : Option Nat :=
@@ -115,13 +117,13 @@ def errorOf {α : Type} (e : Except String α) : String :=
   (.decimal ⟨false, 1000000000000000055511151231257827, -34, by decide⟩)
 #guard gives (parseText "-0.0") (.decimal ⟨true, 0, 0, by decide⟩)
 #guard gives (parseText "1.0e400") (.decimal ⟨false, 1, 400, by decide⟩)
-#guard gives (decodeText "0.1" : Except String Float) 0.1
-#guard errorOf (decodeText "0.1000000000000000055511151231257827" : Except String Float) ==
+#guard gives ((decodeText "0.1" : Except String FiniteFloat).map (·.val.toBits)) (0.1 : Float).toBits
+#guard errorOf (decodeText "0.1000000000000000055511151231257827" : Except String FiniteFloat) ==
   "expected the shortest decimal of a float: write 0.1, not 0.1000000000000000055511151231257827"
-#guard errorOf (decodeText "9007199254740993.0" : Except String Float) ==
+#guard errorOf (decodeText "9007199254740993.0" : Except String FiniteFloat) ==
   "expected the shortest decimal of a float: write 9007199254740992.0, not 9007199254740993.0"
-#guard errorOf (decodeText "1.0e400" : Except String Float) == "a float beyond the range of binary64: 1.0e400"
-#guard errorOf (decodeText "1.0e-400" : Except String Float) ==
+#guard errorOf (decodeText "1.0e400" : Except String FiniteFloat) == "a float beyond the range of binary64: 1.0e400"
+#guard errorOf (decodeText "1.0e-400" : Except String FiniteFloat) ==
   "expected the shortest decimal of a float: write 0.0, not 1.0e-400"
 #guard gives ((fromValue? (.table #[("a", .integer 1), ("b", .integer 2)]) : Except String (Std.ExtTreeMap String Nat)).map
   (·.toList)) [("a", 1), ("b", 2)]
@@ -168,11 +170,11 @@ def canon (s : String) : String :=
 structure Run where
   name : String
   iters : Nat
-  time? : Option Float
+  time? : Option FiniteFloat
   day : LocalDate
   deriving ToValue, FromValue
 
-def run : Run := { name := "a", iters := 3, time? := some 2.0, day := { year := 2024, month := 2, day := 29 } }
+def run : Run := { name := "a", iters := 3, time? := some (ff 2.0), day := { year := 2024, month := 2, day := 29 } }
 
 #guard encode run == "{\"day\":\"2024-02-29\",\"iters\":3,\"name\":\"a\",\"time\":2.0}"
 #guard encode { run with time? := none } == "{\"day\":\"2024-02-29\",\"iters\":3,\"name\":\"a\"}"
@@ -217,13 +219,13 @@ inductive Leaf (α : Type) where
 #guard encode ({ x := 3 } : Box Nat) == "{\"x\":3}"
 
 inductive Shape where
-  | circle (radius : Float)
-  | rect (w h : Float)
+  | circle (radius : FiniteFloat)
+  | rect (w h : FiniteFloat)
   | pair : Nat → String → Shape
   | dot
   deriving ToValue, FromValue
 
-#guard [Shape.circle 1, .rect 2 0.5, .pair 7 "s", .dot].map encode ==
+#guard [Shape.circle (ff 1), .rect (ff 2) (ff 0.5), .pair 7 "s", .dot].map encode ==
   ["{\"circle\":{\"radius\":1.0}}", "{\"rect\":{\"h\":0.5,\"w\":2.0}}", "{\"pair\":[7,\"s\"]}", "\"dot\""]
 #guard errorOf (decodeText "{\"rect\":{\"w\":1.0}}" : Except String Shape) == "rect: missing key \"h\""
 #guard gives ((decodeText "{\"circle\":{\"r\":1.0,\"radius\":1.0}}" : Except String Shape).map encode)
@@ -238,9 +240,19 @@ inductive Cmd where
 #guard ["{\"run\":5}", "{\"run\":\"x\"}", "{\"run\":[true]}"].all fun s => !(decodeText s : Except String Cmd).isOk
 #guard (decodeText "{\"run\":{}}" : Except String Cmd).isOk
 
-#guard encode #[1.0 / 0.0, -1.0 / 0.0, 0.0 / 0.0, -0.0] == "[\"Infinity\",\"-Infinity\",\"NaN\",-0.0]"
-#guard gives ((decodeText "[\"Infinity\",-0.0]" : Except String (Array Float)).map fun xs => xs.map (·.toBits))
-  #[(1.0 / 0.0 : Float).toBits, (-0.0 : Float).toBits]
+#guard [0.0 / 0.0, 1.0 / 0.0, -1.0 / 0.0].all fun x => (FiniteFloat.ofFloat? x).isNone
+#guard [0.0, -0.0, 5e-324, 1.7976931348623157e308].all fun x => (FiniteFloat.ofFloat? x).isSome
+#guard encode #[ff (-0.0), ff 5e-324, ff 2.2250738585072014e-308, ff 1.7976931348623157e308] ==
+  "[-0.0,5.0e-324,2.2250738585072014e-308,1.7976931348623157e308]"
+#guard gives ((decodeText "[-0.0,5.0e-324,2.2250738585072014e-308,1.7976931348623157e308]" :
+    Except String (Array FiniteFloat)).map fun xs => xs.map (·.val.toBits))
+  #[(-0.0 : Float).toBits, (5e-324 : Float).toBits, (2.2250738585072014e-308 : Float).toBits,
+    (1.7976931348623157e308 : Float).toBits]
+#guard errorOf (decodeText "\"NaN\"" : Except String FiniteFloat) == "expected a float, found string \"NaN\""
+#guard !(decodeText "\"Infinity\"" : Except String FiniteFloat).isOk
+#guard !(decodeText "\"-Infinity\"" : Except String FiniteFloat).isOk
+#guard encode (none : Option FiniteFloat) == "null"
+#guard encode #[some (ff 1.5), none] == "[1.5,null]"
 #guard !(decodeText "256" : Except String UInt8).isOk
 #guard gives ((decodeText "-128" : Except String Int8).map (·.toInt)) (-128)
 
@@ -255,13 +267,13 @@ inductive Cmd where
 structure Bench where
   name : String
   iters : Nat
-  time? : Option Float
+  time? : Option FiniteFloat
   day : LocalDate
   deriving ToValue, FromValue, Repr
 
 /-- info: {"day":"2024-02-29","iters":100,"name":"fast","time":2.0} -/
 #guard_msgs in
-#eval IO.println (encode ({ name := "fast", iters := 100, time? := some 2.0, day := { year := 2024, month := 2, day := 29 } } : Bench))
+#eval IO.println (encode ({ name := "fast", iters := 100, time? := some (ff 2.0), day := { year := 2024, month := 2, day := 29 } } : Bench))
 
 /-- info: Except.error "missing key \"day\"" -/
 #guard_msgs in

@@ -67,25 +67,23 @@ instance : FromValue Int32 := ⟨fun v => (Value.intInRange (-2 ^ 31) (2 ^ 31 - 
 instance : ToValue Int64 := ⟨fun n => .integer n.toInt⟩
 instance : FromValue Int64 := ⟨fun v => (Value.intInRange (-2 ^ 63) (2 ^ 63 - 1) "Int64" v).map Int64.ofInt, id⟩
 
-instance : ToValue Float where
-  toValue x :=
-    match FloatText.shortest x with
-    | some d => .decimal d
-    | none => .string (if x.isNaN then "NaN" else if x > 0 then "Infinity" else "-Infinity")
-instance : FromValue Float where
+instance : Inhabited FiniteFloat := ⟨⟨0.0, by decide +kernel⟩⟩
+instance : Repr FiniteFloat := ⟨fun x p => reprPrec x.val p⟩
+
+instance : ToValue FiniteFloat := ⟨fun x => .decimal ((FloatText.shortest x.val).getD default)⟩
+instance : FromValue FiniteFloat where
   fromValue?
     | .decimal d =>
       match floatOf? d.negative d.digits d.exponent with
       | some x =>
-        match FloatText.shortest x with
-        | some e =>
-          if e = d then pure x
-          else .error s!"expected the shortest decimal of a float: write {e.text}, not {d.text}"
-        | none => .error s!"expected a float, found {d.text}"
+        if h : x.isFinite = true then
+          match FloatText.shortest x with
+          | some e =>
+            if e = d then pure ⟨x, h⟩
+            else .error s!"expected the shortest decimal of a float: write {e.text}, not {d.text}"
+          | none => .error s!"expected a float, found {d.text}"
+        else .error s!"a float beyond the range of binary64: {d.text}"
       | none => .error s!"a float beyond the range of binary64: {d.text}"
-    | .string "NaN" => pure (0.0 / 0.0)
-    | .string "Infinity" => pure (1.0 / 0.0)
-    | .string "-Infinity" => pure (-1.0 / 0.0)
     | v => typeMismatch "a float" v
 
 instance : ToValue Decimal := ⟨.decimal⟩
@@ -157,10 +155,7 @@ instance : NotNull Int32 := ⟨fun _ h => nomatch h⟩
 instance : NotNull Int64 := ⟨fun _ h => nomatch h⟩
 instance : NotNull Char := ⟨fun _ h => nomatch h⟩
 instance : NotNull Decimal := ⟨fun _ h => nomatch h⟩
-instance : NotNull Float where
-  toValue_ne_null x h := by
-    change (match FloatText.shortest x with | some d => _ | none => _) = _ at h
-    split at h <;> cases h
+instance : NotNull FiniteFloat := ⟨fun _ h => nomatch h⟩
 instance {α : Type u} [ToValue α] : NotNull (Array α) := ⟨fun _ h => nomatch h⟩
 instance {α : Type u} [ToValue α] : NotNull (List α) := ⟨fun _ h => nomatch h⟩
 instance {α β : Type u} [ToValue α] [ToValue β] : NotNull (α × β) := ⟨fun _ h => nomatch h⟩

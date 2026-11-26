@@ -14,10 +14,6 @@ private theorem toNat_unpackExponent (b : BitVec 64) :
     (unpackExponent (spec := Format.binary64) b).toNat = b.toNat / 2 ^ 52 % 2 ^ 11 := by
   simp [unpackExponent, BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow]
 
-private theorem toNat_unpackMantissa (b : BitVec 64) :
-    (unpackMantissa (spec := Format.binary64) b).toNat = b.toNat % 2 ^ 52 := by
-  simp [unpackMantissa, BitVec.extractLsb'_toNat]
-
 private theorem unpack_isNaN {b : BitVec 64}
     (h : (UnpackedFloat.unpack Format.binary64 b).isNaN = true) :
     unpackExponent (spec := Format.binary64) b = -1#11 ∧
@@ -58,38 +54,7 @@ private theorem isNaN_or_isInf {b : BitVec 64}
   · exact .inr (by simp [UnpackedFloat.unpack, he, hm, UnpackedFloat.isInf])
   · exact .inl (by simp [UnpackedFloat.unpack, he, hm, UnpackedFloat.isNaN])
 
-private theorem eq_inf_or_eq_neg_inf {x : Float} (h : x.isInf = true) :
-    x = Float.inf ∨ x = -Float.inf := by
-  obtain ⟨he, hm⟩ := unpack_isInf h
-  have he := congrArg BitVec.toNat he
-  have hm := congrArg BitVec.toNat hm
-  rw [toNat_unpackExponent, show (-1#11 : BitVec 11).toNat = 2047 from rfl] at he
-  rw [toNat_unpackMantissa, show (0#52 : BitVec 52).toNat = 0 from rfl] at hm
-  have hlt := x.toModel.toBits.toBitVec.isLt
-  have hinf : Float.inf.toBits.toNat = 2047 * 2 ^ 52 := by decide +kernel
-  have hninf : (-Float.inf).toBits.toNat = 2 ^ 63 + 2047 * 2 ^ 52 := by decide +kernel
-  rcases (by omega : x.toModel.toBits.toBitVec.toNat = 2047 * 2 ^ 52 ∨
-      x.toModel.toBits.toBitVec.toNat = 2 ^ 63 + 2047 * 2 ^ 52) with hx | hx
-  · exact .inl (toBits_inj (UInt64.toNat_inj.mp (hx.trans hinf.symm)))
-  · exact .inr (toBits_inj (UInt64.toNat_inj.mp (hx.trans hninf.symm)))
-
-theorem eq_nan_of_isNaN {x : Float} (h : x.isNaN = true) : x = Float.nan := by
-  obtain ⟨he, hm⟩ := unpack_isNaN h
-  exact toBits_inj (UInt64.eq_of_toBitVec_eq (x.toModel.valid.eq_packedNaN he hm))
-
-theorem eq_inf_of_isInf {x : Float} (h : x.isInf = true) (hp : x > 0) : x = Float.inf := by
-  rcases eq_inf_or_eq_neg_inf h with hx | hx
-  · exact hx
-  · subst hx
-    exact absurd hp (by decide +kernel)
-
-theorem eq_neg_inf_of_isInf {x : Float} (h : x.isInf = true) (hp : ¬ x > 0) : x = -Float.inf := by
-  rcases eq_inf_or_eq_neg_inf h with hx | hx
-  · subst hx
-    exact absurd (by decide +kernel) hp
-  · exact hx
-
-theorem finiteFloat_of_not {x : Float} (hn : x.isNaN = false) (hi : x.isInf = false) :
+private theorem finiteFloat_of_not {x : Float} (hn : x.isNaN = false) (hi : x.isInf = false) :
     finiteFloat x = true := by
   unfold finiteFloat
   rw [bne_iff_ne]
@@ -101,6 +66,28 @@ theorem finiteFloat_of_not {x : Float} (hn : x.isNaN = false) (hi : x.isInf = fa
   rcases isNaN_or_isInf he with h | h
   · exact Bool.false_ne_true (hn.symm.trans h)
   · exact Bool.false_ne_true (hi.symm.trans h)
+
+private theorem finiteFloat_of_exponent {x : Float}
+    (he : unpackExponent (spec := Format.binary64) x.toModel.toBits.toBitVec = -1#11) : finiteFloat x = false := by
+  have h := congrArg BitVec.toNat he
+  rw [toNat_unpackExponent, show (-1#11 : BitVec 11).toNat = 2047 from rfl] at h
+  unfold finiteFloat
+  rw [bne_eq_false_iff_eq]
+  exact h
+
+theorem isFinite_eq_finiteFloat (x : Float) : x.isFinite = finiteFloat x := by
+  have key : x.isFinite = !(x.isNaN || x.isInf) := by
+    show (UnpackedFloat.unpack Format.binary64 x.toModel.toBits.toBitVec).isFinite =
+      !((UnpackedFloat.unpack Format.binary64 x.toModel.toBits.toBitVec).isNaN ||
+        (UnpackedFloat.unpack Format.binary64 x.toModel.toBits.toBitVec).isInf)
+    generalize UnpackedFloat.unpack Format.binary64 x.toModel.toBits.toBitVec = u
+    cases u <;> rfl
+  rw [key]
+  cases hn : x.isNaN
+  · cases hi : x.isInf
+    · exact (finiteFloat_of_not hn hi).symm
+    · exact (finiteFloat_of_exponent (unpack_isInf hi).1).symm
+  · exact (finiteFloat_of_exponent (unpack_isNaN hn).1).symm
 
 end FloatText
 

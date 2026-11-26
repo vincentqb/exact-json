@@ -79,7 +79,7 @@ def typedCheck : String → Option (Bool → Nat → ByteArray → Except String
   | "Int16" => some (checkAs (Int16))
   | "Int32" => some (checkAs (Int32))
   | "Int64" => some (checkAs (Int64))
-  | "Float" => some (checkAs Float)
+  | "FiniteFloat" => some (checkAs FiniteFloat)
   | "Decimal" => some (checkAs Decimal)
   | "Char" => some (checkAs Char)
   | "Array Nat" => some (checkAs (Array Nat))

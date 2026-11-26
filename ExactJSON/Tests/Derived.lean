@@ -8,6 +8,8 @@ open ExactJSON
 
 def decodeText {α : Type} [ToValue α] [FromValue α] (s : String) : Except String α := decode 10000 s.toUTF8
 
+def ff (x : Float) : FiniteFloat := (FiniteFloat.ofFloat? x).get!
+
 universe u
 
 structure Empty0 where
@@ -57,14 +59,14 @@ structure Wide where
   a07 : Char
   a08 : UInt8
   a09 : Int64
-  a10 : Float
+  a10 : FiniteFloat
   a11 : Nat × String
   a12 : Op
   deriving ToValue, FromValue, LawfulValue
 
 def wide : Wide :=
   { a01 := 1, a02 := "two", a03? := none, a04 := true, a05 := #[some 5, none], a06? := some ["x"],
-    a07 := 'é', a08 := 255, a09 := -9, a10 := 0.1, a11 := (11, "eleven"), a12 := .add (.lit 1) (.neg (.lit 2)) }
+    a07 := 'é', a08 := 255, a09 := -9, a10 := ff 0.1, a11 := (11, "eleven"), a12 := .add (.lit 1) (.neg (.lit 2)) }
 
 example (p : Pair Nat String) (h : (toValue p).depth ≤ 64) : decode 64 (encode p).toUTF8 = .ok p := decode_encode 64 p h
 example (c : Chain (Pair Int Bool)) (h : (toValue c).depth ≤ 64) : decode 64 (encode c).toUTF8 = .ok c := decode_encode 64 c h
@@ -168,7 +170,7 @@ structure ReqDefault where
 structure ReqNested where
   inner : Req2
   items : List Req1
-  pair : Req1 × Float
+  pair : Req1 × FiniteFloat
   map : Std.ExtTreeMap String Req1
   deriving ToValue, FromValue, LawfulValue
 
@@ -182,7 +184,7 @@ structure OptOpt where
   deriving ToValue, FromValue, LawfulValue
 
 structure ReqExt extends Req2 where
-  c : Float
+  c : FiniteFloat
   deriving ToValue, FromValue, LawfulValue
 
 structure ReqParam (α : Type) where

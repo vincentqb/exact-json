@@ -36,25 +36,14 @@ instance : LawfulValue Int64 := lawful_of_codec codec_int64 (fun _ => rfl) fun _
 instance : LawfulValue Char := lawful_of_codec codec_char (fun _ => rfl) fun _ => rfl
 instance : LawfulValue Decimal := lawful_of_codec codec_decimal (fun _ => rfl) fun _ => rfl
 
-instance : LawfulValue Float where
-  fromValue_iff x w := (codec_float x).2 w
+instance : LawfulValue FiniteFloat where
+  fromValue_iff x w := (codec_finiteFloat x).2 w
   view_toValue _ := rfl
   view_part w := Value.Part.refl w
   toValue_valid x := by
-    have h := (codec_float x).1
-    by_cases hn : x.isNaN = true
-    · rw [ite_eq_left hn] at h
-      rw [h]
-      rfl
-    · rw [ite_eq_right hn] at h
-      by_cases hi : x.isInf = true
-      · rw [ite_eq_left hi] at h
-        rw [h]
-        rfl
-      · rw [ite_eq_right hi] at h
-        obtain ⟨d, hd, -⟩ := h
-        rw [hd]
-        rfl
+    obtain ⟨d, hd, -⟩ := (codec_finiteFloat x).1
+    rw [hd]
+    rfl
 
 private theorem mapM_iff {γ : Type u} {δ : Type} {read : δ → Except String γ} {see : δ → δ} {enc : γ → δ}
     (h : ∀ a w, read w = .ok a ↔ see w = enc a) :

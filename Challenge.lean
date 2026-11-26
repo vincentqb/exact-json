@@ -44,9 +44,10 @@ text and then the value it holds as the type, so it takes texts with keys that t
 see, as a newer writer adds them, and texts without its optional keys. Each of the library's
 instances writes the value its codec law states and reads exactly what that law states: a scalar the
 value it writes (`ExactCodec`), and a container (an array, a list, a pair, an option, a dictionary
-`Std.ExtTreeMap String α` with its keys increasing) the values whose parts its parts read; a finite
-float is written as the shortest decimal that reads back as it, the nearest of those, ties to an
-even last digit; derived instances, also of types that hold themselves directly, in a structure's
+`Std.ExtTreeMap String α` with its keys increasing) the values whose parts its parts read; a float
+is finite (`FiniteFloat`) and written as the shortest decimal that reads back as it, the nearest of
+those, ties to an even last digit, while NaN and the infinities are not JSON numbers, so no codec
+writes them; derived instances, also of types that hold themselves directly, in a structure's
 field, or inside arrays, lists, options and pairs, write the shapes their examples state, see the
 keys their examples state and no others, and are lawful; and dates and times are written in one
 RFC 3339 form each and read in that form only.
@@ -190,9 +191,9 @@ instance instToValueChar : ToValue Char := sorry
 
 instance instFromValueChar : FromValue Char := sorry
 
-instance instToValueFloat : ToValue Float := sorry
+instance instToValueFiniteFloat : ToValue FiniteFloat := sorry
 
-instance instFromValueFloat : FromValue Float := sorry
+instance instFromValueFiniteFloat : FromValue FiniteFloat := sorry
 
 instance instToValueArray {α : Type u} [ToValue α] : ToValue (Array α) := sorry
 
@@ -290,11 +291,8 @@ theorem codec_decimal : ExactCodec Value.decimal := by
 theorem codec_char : ExactCodec (fun c : Char => Value.string (String.singleton c)) := by
   sorry
 
-theorem codec_float (x : Float) :
-    (if x.isNaN then toValue x = .string "NaN"
-      else if x.isInf then toValue x = .string (if x > 0 then "Infinity" else "-Infinity")
-      else ∃ d : Decimal, toValue x = .decimal d ∧ d.IsShortest x) ∧
-      ∀ w : Value, fromValue? w = .ok x ↔ w = toValue x := by
+theorem codec_finiteFloat (x : FiniteFloat) :
+    (∃ d : Decimal, toValue x = .decimal d ∧ d.IsShortest x.val) ∧ ∀ w : Value, fromValue? w = .ok x ↔ w = toValue x := by
   sorry
 
 theorem codec_array {α : Type u} [ToValue α] [FromValue α] (xs : Array α) :
@@ -602,12 +600,11 @@ theorem view_thread (w : Value) :
     ¬ @ExactCodec Char ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ (fun c : Char => Value.string (String.singleton c)) := by
   sorry
 
-@[kills codec_float] theorem codec_float_rejects_null :
-    ¬ ∀ (x : Float),
-      (if x.isNaN then @toValue Float ⟨fun _ => .null⟩ x = .string "NaN"
-        else if x.isInf then @toValue Float ⟨fun _ => .null⟩ x = .string (if x > 0 then "Infinity" else "-Infinity")
-        else ∃ d : Decimal, @toValue Float ⟨fun _ => .null⟩ x = .decimal d ∧ d.IsShortest x) ∧
-        ∀ w : Value, @fromValue? Float ⟨fun _ => .error "", id⟩ w = .ok x ↔ w = @toValue Float ⟨fun _ => .null⟩ x := by
+@[kills codec_finiteFloat] theorem codec_finiteFloat_rejects_null :
+    ¬ ∀ (x : FiniteFloat),
+      (∃ d : Decimal, @toValue FiniteFloat ⟨fun _ => .null⟩ x = .decimal d ∧ d.IsShortest x.val) ∧
+        ∀ w : Value, @fromValue? FiniteFloat ⟨fun _ => .error "", id⟩ w = .ok x ↔
+          w = @toValue FiniteFloat ⟨fun _ => .null⟩ x := by
   sorry
 
 @[kills codec_array] theorem codec_array_rejects_null :

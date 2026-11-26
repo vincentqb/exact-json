@@ -57,12 +57,11 @@ def specialFloats : Array Float :=
     5e-324, 2.2250738585072014e-308, 2.225073858507201e-308, 1.7976931348623157e308,
     9007199254740992.0, 123456789.125, 0.30000000000000004]
 
-def genFloat (nonFinite : Bool) : Gen Float := do
-  match ← below 6 with
+def genFloat : Gen Float := do
+  match ← below 5 with
   | 0 => pick specialFloats
-  | 1 => if nonFinite then pick #[0.0 / 0.0, 1.0 / 0.0, -1.0 / 0.0] else pick specialFloats
-  | 2 => return Float.ofInt ((← below 2000001 : Nat) - 1000000) / Float.ofNat (10 ^ (← below 8))
-  | 3 =>
+  | 1 => return Float.ofInt ((← below 2000001 : Nat) - 1000000) / Float.ofNat (10 ^ (← below 8))
+  | 2 =>
     let w : UInt64 ← word
     let mask : UInt64 := 0x800FFFFFFFFFFFFF
     let e : UInt64 := (0x3C0 + (← below 0x80)).toUInt64 <<< 52
@@ -71,6 +70,9 @@ def genFloat (nonFinite : Bool) : Gen Float := do
     let bits ← word
     let x := Float.ofBits bits
     return if x.isNaN || x.isInf then 1.5 else x
+
+def genFinite : Gen FiniteFloat := do
+  return (FiniteFloat.ofFloat? (← genFloat)).getD default
 
 def genInt : Gen Int := do
   match ← below 4 with
@@ -81,7 +83,7 @@ def genInt : Gen Int := do
 
 def genDecimal : Gen Decimal := do
   match ← below 3 with
-  | 0 => return (FloatText.shortest (← genFloat false)).getD ⟨false, 15, -1, by decide⟩
+  | 0 => return (FloatText.shortest (← genFloat)).getD ⟨false, 15, -1, by decide⟩
   | 1 =>
     let m ← below 100000
     let zeros ← below 4
@@ -218,10 +220,10 @@ def valueLaws (seed count depth : Nat) : IO Unit := do
 structure Sample where
   label : String
   count : Nat
-  value : Float
+  value : FiniteFloat
   note? : Option String
-  points : Array (Int × Float)
-  readings : Array (Option Float)
+  points : Array (Int × FiniteFloat)
+  readings : Array (Option FiniteFloat)
   day : LocalDate
   stamp : OffsetDateTime
   deriving ToValue, FromValue, LawfulValue, Inhabited
@@ -248,14 +250,14 @@ def genOffsetDateTime : Gen OffsetDateTime := do
 def genSample : Gen Sample := do
   let k ← below 3
   let mut points := #[]
-  for _ in [0:k] do points := points.push (← genInt, ← genFloat true)
+  for _ in [0:k] do points := points.push (← genInt, ← genFinite)
   let mut readings := #[]
   for _ in [0:(← below 4)] do
-    let x ← genFloat true
+    let x ← genFinite
     readings := readings.push (if (← below 3) == 0 then none else some x)
   let note ← genString
   let hasNote := (← below 2) == 0
-  return { label := ← genString, count := ← below 1000, value := ← genFloat true,
+  return { label := ← genString, count := ← below 1000, value := ← genFinite,
            note? := if hasNote then some note else none,
            points, readings, day := ← genDate, stamp := ← genOffsetDateTime }
 
