@@ -1,46 +1,24 @@
 module
 
-public import ExactJSON.Render
 public import ExactJSON.Utf8
 public import ExactJSON.Scanner
-public import ExactJSON.CanonScanner
 
 @[expose] public section
 
 namespace ExactJSON
 
-inductive Scanning where
-  | any (s : Scan.State)
-  | canonical (s : CScan.State)
-
-def Scanning.start : Spelling → Nat → Scanning
-  | .any, d => .any (Scan.start d)
-  | .canonical, d => .canonical (CScan.start d)
-
-def Scanning.step : Scanning → Char → Option Scanning
-  | .any s, c => (Scan.step s c).map .any
-  | .canonical s, c => (CScan.step s c).map .canonical
-
-def Scanning.stepRange : Scanning → Nat → Nat → Bool
-  | .any s, _, _ => (Scan.step s '\u00a0').isSome
-  | .canonical s, lo, hi => CScan.stepRange s lo hi
-
-def Scanning.allows (s : Scanning) : Utf8.State → Bool
+def Scan.State.allows (s : Scan.State) : Utf8.State → Bool
   | .idle => true
-  | .pending _ lo hi _ => s.stepRange lo hi
-
-def Scanning.finish : Scanning → Option Value
-  | .any s => Scan.finish s
-  | .canonical s => CScan.finish s
+  | .pending _ lo hi _ => Scan.stepRange s lo hi
 
 structure ReaderState where
   offset : Nat
   utf8 : Utf8.State
-  scan : Scanning
+  scan : Scan.State
 
 abbrev Reader : Type := ReaderState
 
-def Reader.start (sp : Spelling) (maxDepth : Nat) : Reader := ⟨0, .idle, Scanning.start sp maxDepth⟩
+def Reader.start (sp : Spelling) (maxDepth : Nat) : Reader := ⟨0, .idle, Scan.start sp maxDepth⟩
 
 def Reader.step (r : Reader) (x : UInt8) : Except ReadError Reader :=
   match Utf8.step r.utf8 x with
@@ -49,12 +27,12 @@ def Reader.step (r : Reader) (x : UInt8) : Except ReadError Reader :=
     if r.scan.allows u then .ok ⟨r.offset + 1, u, r.scan⟩
     else .error ⟨r.offset, "no text of this spelling goes on with this character"⟩
   | some (u, some c) =>
-    match r.scan.step c with
+    match Scan.step r.scan c with
     | some s => .ok ⟨r.offset + 1, u, s⟩
     | none => .error ⟨r.offset, "no text of this spelling goes on with this character"⟩
 
 def Reader.finish (r : Reader) : Except ReadError Value :=
-  match r.utf8, r.scan.finish with
+  match r.utf8, Scan.finish r.scan with
   | .idle, some v => .ok v
   | _, _ => .error ⟨r.offset, "the text ends early"⟩
 

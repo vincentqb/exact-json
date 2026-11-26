@@ -216,7 +216,8 @@ private theorem canonical_elements : ∀ (vs : List Value), vs ≠ [] → itemsV
     exact .last (canonical_val x hv)
   | x :: y :: ys, _, hv => by
     simp only [itemsValid, Bool.and_eq_true] at hv
-    have e : (writeItems (x :: y :: ys)).toList = (write x).toList ++ [] ++ ',' :: [] ++ (writeItems (y :: ys)).toList := by
+    have e : (writeItems (x :: y :: ys)).toList =
+        (write x).toList ++ [] ++ ',' :: [] ++ (writeItems (y :: ys)).toList := by
       simp [writeItems, String.toList_append]
     rw [e]
     exact .cons (canonical_val x hv.1) rfl rfl (canonical_elements (y :: ys) (by simp) (by simp [itemsValid, hv.2]))

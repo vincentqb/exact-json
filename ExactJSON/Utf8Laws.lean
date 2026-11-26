@@ -490,27 +490,6 @@ private theorem decode_extend {p : List UInt8} {cs : List Char} {st : State} (h 
       rw [encode_append, encode_cons, ← ht]
       simp
 
-theorem allows_exists {p : List UInt8} {cs : List Char} {st : State} (h : decode p = some (cs, st)) :
-    ∃ c, st.Allows c := by
-  obtain ⟨-, hg⟩ := decode_some h
-  cases st with
-  | idle => exact ⟨'a', List.nil_prefix⟩
-  | pending bytes lo hi r =>
-    simp only [State.Good] at hg
-    obtain ⟨-, -, he⟩ := inv_char hg
-    exact ⟨Char.ofNat lo, by simp only [State.Allows, State.bytes, he]; exact List.prefix_append _ _⟩
-
-theorem allows_high {p : List UInt8} {cs : List Char} {st : State} (h : decode p = some (cs, st))
-    (hst : st ≠ .idle) {c : Char} (hc : st.Allows c) : 0x80 ≤ c.toNat := by
-  obtain ⟨-, hg⟩ := decode_some h
-  cases st with
-  | idle => exact absurd rfl hst
-  | pending bytes lo hi r =>
-    simp only [State.Good] at hg
-    have := (hg.begins c).mp hc
-    have := hg.low
-    omega
-
 theorem decode_eq {p : List UInt8} {cs : List Char} {st : State} (h : decode p = some (cs, st)) :
     p = encode cs ++ st.bytes :=
   (decode_some h).1

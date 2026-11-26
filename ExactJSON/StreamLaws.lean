@@ -3,7 +3,7 @@ module
 public import ExactJSON.Read
 public import ExactJSON.Utf8Laws
 public import ExactJSON.ScannerLaws
-public import ExactJSON.CanonScannerLaws
+public import ExactJSON.SpelledLaws
 public import ExactJSON.ReadLaws
 
 public section
@@ -62,88 +62,29 @@ private theorem Reader.step_error {r : Reader} {x : UInt8} {e : ReadError} (h : 
     · cases h
     · cases h; rfl
 
-def Scanning.run (st : Scanning) (cs : List Char) : Option Scanning := cs.foldlM Scanning.step st
-
-private def CharSpells : Spelling → List Char → Value → Prop
-  | .any, cs, v => Rfc8259.Text cs v
-  | .canonical, cs, v => v.Valid ∧ cs = (write v).toList
-
-private theorem run_any (s : Scan.State) : ∀ cs, Scanning.run (.any s) cs = (Scan.run s cs).map .any
-  | [] => rfl
-  | c :: cs => by
-    simp only [Scanning.run, Scan.run, List.foldlM_cons, Scanning.step]
-    cases Scan.step s c with
-    | none => rfl
-    | some t => exact run_any t cs
-
-private theorem run_canonical (s : CScan.State) : ∀ cs, Scanning.run (.canonical s) cs = (CScan.run s cs).map .canonical
-  | [] => rfl
-  | c :: cs => by
-    simp only [Scanning.run, CScan.run, List.foldlM_cons, Scanning.step]
-    cases CScan.step s c with
-    | none => rfl
-    | some t => exact run_canonical t cs
-
-private theorem scanning_finish_run (sp : Spelling) (d : Nat) (cs : List Char) (v : Value) :
-    ((Scanning.run (Scanning.start sp d) cs).bind Scanning.finish) = some v ↔ CharSpells sp cs v ∧ v.depth ≤ d := by
-  cases sp with
-  | any =>
-    simp only [CharSpells, Scanning.start]
-    rw [run_any, ← Scan.finish_run]
-    cases Scan.run (Scan.start d) cs <;> rfl
-  | canonical =>
-    simp only [CharSpells, Scanning.start, and_assoc]
-    rw [run_canonical, ← CScan.finish_run]
-    cases CScan.run (CScan.start d) cs <;> rfl
-
-private theorem scanning_alive_run (sp : Spelling) (d : Nat) (cs : List Char) :
-    (Scanning.run (Scanning.start sp d) cs).isSome ↔ ∃ rest v, CharSpells sp (cs ++ rest) v ∧ v.depth ≤ d := by
-  cases sp with
-  | any =>
-    rw [Scanning.start, run_any, Option.isSome_map, Scan.alive_run]
-    rfl
-  | canonical =>
-    rw [Scanning.start, run_canonical, Option.isSome_map, CScan.alive_run]
-    simp only [CharSpells, and_assoc]
-
-private theorem scanning_allows {p : List UInt8} {cs : List Char} {u : Utf8.State} (h : Utf8.decode p = some (cs, u))
-    (hu : u ≠ .idle) (s : Scanning) : s.allows u = true ↔ ∃ c, u.Allows c ∧ (s.step c).isSome = true := by
+private theorem state_allows {p : List UInt8} {cs : List Char} {u : Utf8.State} (h : Utf8.decode p = some (cs, u))
+    (hu : u ≠ .idle) (s : Scan.State) : s.allows u = true ↔ ∃ c, u.Allows c ∧ (Scan.step s c).isSome = true := by
   cases u with
   | idle => exact absurd rfl hu
   | pending bytes lo hi r =>
-    have hlo := Utf8.pending_low h
-    simp only [Scanning.allows]
-    cases s with
-    | any s =>
-      simp only [Scanning.stepRange, Scanning.step, Option.isSome_map]
-      constructor
-      · intro hs
-        obtain ⟨c, hc⟩ := Utf8.allows_exists h
-        refine ⟨c, hc, ?_⟩
-        rw [Scan.step_wide s (c := c) (c' := '\u00a0') (Utf8.allows_high h hu hc) (by decide)]
-        exact hs
-      · rintro ⟨c, hc, hs⟩
-        rw [Scan.step_wide s (c := '\u00a0') (c' := c) (by decide) (Utf8.allows_high h hu hc)]
-        exact hs
-    | canonical s =>
-      simp only [Scanning.stepRange, Scanning.step, Option.isSome_map]
-      rw [CScan.stepRange_iff s hlo]
-      constructor
-      · rintro ⟨c, h1, h2, hs⟩
-        exact ⟨c, (Utf8.allows_range h c).mpr ⟨h1, h2⟩, hs⟩
-      · rintro ⟨c, hc, hs⟩
-        obtain ⟨h1, h2⟩ := (Utf8.allows_range h c).mp hc
-        exact ⟨c, h1, h2, hs⟩
+    simp only [Scan.State.allows]
+    rw [Scan.stepRange_iff s (Utf8.pending_low h)]
+    constructor
+    · rintro ⟨c, h1, h2, hs⟩
+      exact ⟨c, (Utf8.allows_range h c).mpr ⟨h1, h2⟩, hs⟩
+    · rintro ⟨c, hc, hs⟩
+      obtain ⟨h1, h2⟩ := (Utf8.allows_range h c).mp hc
+      exact ⟨c, h1, h2, hs⟩
 
 private def Covers (sp : Spelling) (d : Nat) (p : List UInt8) (r : Reader) : Prop :=
-  ∃ cs u s, Utf8.decode p = some (cs, u) ∧ Scanning.run (Scanning.start sp d) cs = some s ∧ s.allows u = true ∧
+  ∃ cs u s, Utf8.decode p = some (cs, u) ∧ Scan.run (Scan.start sp d) cs = some s ∧ s.allows u = true ∧
     r = ⟨p.length, u, s⟩
 
-private theorem run_append_char (st : Scanning) (cs : List Char) (c : Char) :
-    Scanning.run st (cs ++ [c]) = (Scanning.run st cs).bind (Scanning.step · c) := by
-  unfold Scanning.run
+private theorem run_append_char (st : Scan.State) (cs : List Char) (c : Char) :
+    Scan.run st (cs ++ [c]) = (Scan.run st cs).bind (Scan.step · c) := by
+  unfold Scan.run
   rw [List.foldlM_append]
-  cases h : List.foldlM Scanning.step st cs with
+  cases h : List.foldlM Scan.step st cs with
   | none => rfl
   | some t => simp [List.foldlM_cons, List.foldlM_nil]
 
@@ -180,14 +121,14 @@ private theorem covers_prefix {sp : Spelling} {d : Nat} {q : List UInt8} {x : UI
         · subst h₀; rfl
         · have hp := utf8_step_pending hu
           have hd₁ : Utf8.decode (q ++ [x]) = some (cs₀, u₁) := by rw [Utf8.decode_append, hq]; simp [Utf8.push, hu]
-          obtain ⟨c, hc, hsc⟩ := (scanning_allows hd₁ hp s).mp hw
-          refine (scanning_allows hq h₀ s).mpr ⟨c, ?_, hsc⟩
+          obtain ⟨c, hc, hsc⟩ := (state_allows hd₁ hp s).mp hw
+          refine (state_allows hq h₀ s).mpr ⟨c, ?_, hsc⟩
           obtain ⟨t, ht⟩ := hc
           exact ⟨x :: t, by rw [← ht, bytes_snoc hq hu]; simp⟩
       | some c =>
         simp only [Option.toList] at hs
         rw [run_append_char] at hs
-        cases hs₀ : Scanning.run (Scanning.start sp d) cs₀ with
+        cases hs₀ : Scan.run (Scan.start sp d) cs₀ with
         | none => rw [hs₀] at hs; cases hs
         | some s₀ =>
           rw [hs₀] at hs
@@ -204,7 +145,7 @@ private theorem covers_prefix {sp : Spelling} {d : Nat} {q : List UInt8} {x : UI
               simp only [Utf8.State.bytes, List.append_nil, List.append_assoc, List.append_cancel_left_eq] at e₁
               exact ⟨[x], e₁⟩
             simp only [Option.bind_some] at hs
-            exact (scanning_allows hq h₀ s₀).mpr ⟨c, hall, by rw [hs]; rfl⟩
+            exact (state_allows hq h₀ s₀).mpr ⟨c, hall, by rw [hs]; rfl⟩
 
 private theorem foldlM_snoc (sp : Spelling) (d : Nat) (q : List UInt8) (x : UInt8) :
     (q ++ [x]).foldlM Reader.step (Reader.start sp d) = q.foldlM Reader.step (Reader.start sp d) >>= (Reader.step · x) := by
@@ -259,7 +200,7 @@ private theorem covers_snoc {sp : Spelling} {d : Nat} {q : List UInt8} {x : UInt
       dsimp only
       constructor
       · intro h
-        cases hc : Scanning.step s₀ c with
+        cases hc : Scan.step s₀ c with
         | none => rw [hc] at h; cases h
         | some s₁ =>
           rw [hc] at h
@@ -285,11 +226,11 @@ private theorem fold_covers (sp : Spelling) (d : Nat) (p : List UInt8) (r : Read
     constructor
     · intro h
       cases h
-      exact ⟨[], .idle, Scanning.start sp d, rfl, rfl, rfl, rfl⟩
+      exact ⟨[], .idle, Scan.start sp d, rfl, rfl, rfl, rfl⟩
     · rintro ⟨cs, u, s, h, hs, -, rfl⟩
       simp only [Utf8.decode_nil, Option.some.injEq, Prod.mk.injEq] at h
       obtain ⟨rfl, rfl⟩ := h
-      simp only [Scanning.run, List.foldlM_nil] at hs
+      simp only [Scan.run, List.foldlM_nil] at hs
       cases hs
       rfl
   | cons x l ih =>
@@ -308,17 +249,17 @@ private theorem fold_covers (sp : Spelling) (d : Nat) (p : List UInt8) (r : Read
 private theorem string_eq_ofList (s : String) : s = String.ofList s.toList := by simp
 
 private theorem spells_iff (sp : Spelling) (b : ByteArray) (v : Value) :
-    sp.Spells b v ↔ ∃ cs, String.fromUTF8? b = some (String.ofList cs) ∧ CharSpells sp cs v := by
+    sp.Spells b v ↔ ∃ cs, String.fromUTF8? b = some (String.ofList cs) ∧ Spelled.Text sp cs v := by
   cases sp with
   | any =>
-    simp only [Spelling.Spells, CharSpells]
+    simp only [Spelling.Spells, Spelled.text_any]
     constructor
     · rintro ⟨s, hs, ht⟩
       exact ⟨s.toList, by rw [← string_eq_ofList]; exact hs, ht⟩
     · rintro ⟨cs, hs, ht⟩
       exact ⟨_, hs, by simpa using ht⟩
   | canonical =>
-    simp only [Spelling.Spells, CharSpells]
+    simp only [Spelling.Spells, Spelled.text_canonical]
     constructor
     · rintro ⟨hv, rfl⟩
       refine ⟨(write v).toList, ?_, hv, rfl⟩
@@ -333,7 +274,7 @@ private theorem spells_iff (sp : Spelling) (b : ByteArray) (v : Value) :
 
 private theorem begins_iff (sp : Spelling) (d : Nat) (p : ByteArray) :
     sp.Begins d p ↔
-      ∃ cs u s, Utf8.decode p.data.toList = some (cs, u) ∧ Scanning.run (Scanning.start sp d) cs = some s ∧
+      ∃ cs u s, Utf8.decode p.data.toList = some (cs, u) ∧ Scan.run (Scan.start sp d) cs = some s ∧
         s.allows u = true := by
   simp only [Spelling.Begins, spells_iff]
   constructor
@@ -344,29 +285,29 @@ private theorem begins_iff (sp : Spelling) (d : Nat) (p : ByteArray) :
     rw [String.toList_ofList, ByteArray.data_append, Array.toList_append, Utf8.decode_eq hdec, List.append_assoc] at e₂
     obtain ⟨more, rfl, -⟩ := Utf8.encode_append_inj e₂
     have hext := (Utf8.decode_extend_fromUTF8 hdec more).mp ⟨rest, hstr⟩
-    obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp ((scanning_alive_run sp d cs).mpr ⟨more, v, htext, hdepth⟩)
+    obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp ((Scan.alive_run sp d cs).mpr ⟨more, v, htext, hdepth⟩)
     refine ⟨cs, u, s, hdec, hs, ?_⟩
     by_cases hu : u = .idle
     · subst hu; rfl
     · rcases hext with ⟨-, h⟩ | ⟨c, more', rfl, hc⟩
       · exact absurd h hu
-      · have halive := (scanning_alive_run sp d (cs ++ [c])).mpr ⟨more', v, by simpa using htext, hdepth⟩
+      · have halive := (Scan.alive_run sp d (cs ++ [c])).mpr ⟨more', v, by simpa using htext, hdepth⟩
         rw [run_append_char, hs, Option.bind_some] at halive
-        exact (scanning_allows hdec hu s).mpr ⟨c, hc, halive⟩
+        exact (state_allows hdec hu s).mpr ⟨c, hc, halive⟩
   · rintro ⟨cs, u, s, hdec, hs, hw⟩
     by_cases hu : u = .idle
     · subst hu
-      obtain ⟨more, v, htext, hdepth⟩ := (scanning_alive_run sp d cs).mp (by rw [hs]; rfl)
+      obtain ⟨more, v, htext, hdepth⟩ := (Scan.alive_run sp d cs).mp (by rw [hs]; rfl)
       obtain ⟨rest, hrest⟩ := (Utf8.decode_extend_fromUTF8 hdec more).mpr (by
         cases more with
         | nil => exact .inl ⟨rfl, rfl⟩
         | cons c more' => exact .inr ⟨c, more', rfl, List.nil_prefix⟩)
       exact ⟨rest, v, ⟨_, hrest, htext⟩, hdepth⟩
-    · obtain ⟨c, hc, hstep⟩ := (scanning_allows hdec hu s).mp hw
+    · obtain ⟨c, hc, hstep⟩ := (state_allows hdec hu s).mp hw
       obtain ⟨s', hs'⟩ := Option.isSome_iff_exists.mp hstep
-      have hrun : Scanning.run (Scanning.start sp d) (cs ++ [c]) = some s' := by
+      have hrun : Scan.run (Scan.start sp d) (cs ++ [c]) = some s' := by
         rw [run_append_char, hs, Option.bind_some, hs']
-      obtain ⟨more, v, htext, hdepth⟩ := (scanning_alive_run sp d (cs ++ [c])).mp (by rw [hrun]; rfl)
+      obtain ⟨more, v, htext, hdepth⟩ := (Scan.alive_run sp d (cs ++ [c])).mp (by rw [hrun]; rfl)
       obtain ⟨rest, hrest⟩ := (Utf8.decode_extend_fromUTF8 hdec (c :: more)).mpr (.inr ⟨c, more, rfl, hc⟩)
       exact ⟨rest, v, ⟨_, hrest, by simpa using htext⟩, hdepth⟩
 
@@ -458,27 +399,27 @@ theorem read_refuses (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (e : ReadE
     rw [he, ByteArray.extract_zero_size, ← read_begins, byteArray_foldlM]
     exact ⟨_, hf⟩
 
-private theorem finish_ok {n : Nat} {u : Utf8.State} {s : Scanning} {v : Value} :
-    Reader.finish ⟨n, u, s⟩ = .ok v ↔ u = .idle ∧ s.finish = some v := by
+private theorem finish_ok {n : Nat} {u : Utf8.State} {s : Scan.State} {v : Value} :
+    Reader.finish ⟨n, u, s⟩ = .ok v ↔ u = .idle ∧ Scan.finish s = some v := by
   unfold Reader.finish
   cases u with
   | pending => simp
   | idle =>
-    cases s.finish with
+    cases Scan.finish s with
     | none => simp
     | some w => simp [eq_comm]
 
 private theorem read_ok (sp : Spelling) (d : Nat) (b : ByteArray) (v : Value) :
     Value.read sp d b = .ok v ↔
       ∃ cs, Utf8.decode b.data.toList = some (cs, .idle) ∧
-        ((Scanning.run (Scanning.start sp d) cs).bind Scanning.finish) = some v := by
+        ((Scan.run (Scan.start sp d) cs).bind Scan.finish) = some v := by
   unfold Value.read
   rw [byteArray_foldlM]
   cases hf : b.data.toList.foldlM Reader.step (Reader.start sp d) with
   | error e =>
     simp only [bind, Except.bind, reduceCtorEq, false_iff, not_exists, not_and]
     intro cs hd hfin
-    cases hs : Scanning.run (Scanning.start sp d) cs with
+    cases hs : Scan.run (Scan.start sp d) cs with
     | none => rw [hs] at hfin; cases hfin
     | some s =>
       have := (fold_covers sp d _ _).mpr ⟨cs, .idle, s, hd, hs, rfl, rfl⟩
@@ -511,7 +452,7 @@ private theorem decode_idle_iff (b : ByteArray) (cs : List Char) :
 theorem read_spelling (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (v : Value) :
     Value.read sp maxDepth b = .ok v ↔ sp.Spells b v ∧ v.depth ≤ maxDepth := by
   rw [read_ok, spells_iff]
-  simp only [scanning_finish_run, decode_idle_iff]
+  simp only [Scan.finish_run, decode_idle_iff]
   constructor
   · rintro ⟨cs, hd, hs, hdepth⟩
     exact ⟨⟨cs, hd, hs⟩, hdepth⟩
@@ -527,8 +468,9 @@ private theorem not_begins_close (d : Nat) : ¬ Spelling.any.Begins d ⟨#[93]�
   have hdec : Utf8.decode [93] = some ([']'], .idle) := by decide
   rw [hdec, Option.some.injEq, Prod.mk.injEq] at hd
   obtain ⟨rfl, -⟩ := hd
-  obtain ⟨rest, v, htext, -⟩ := (scanning_alive_run .any d [']']).mp (by rw [hs]; rfl)
-  have hread := (Rfc8259.read?_iff_text (String.ofList (']' :: rest)) v).mpr (by simpa [CharSpells] using htext)
+  obtain ⟨rest, v, htext, -⟩ := (Scan.alive_run .any d [']']).mp (by rw [hs]; rfl)
+  have hread := (Rfc8259.read?_iff_text (String.ofList (']' :: rest)) v).mpr
+    (by simpa using Spelled.text_any.mp htext)
   revert hread
   simp [Rfc8259.read?, Rfc8259.read, Rfc8259.skipWs, Rfc8259.isWs, Rfc8259.value, Except.toOption, List.span,
     List.span.loop, Rfc8259.isNumberChar]
