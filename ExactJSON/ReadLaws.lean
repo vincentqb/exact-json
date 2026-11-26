@@ -13,33 +13,44 @@ namespace ExactJSON
 theorem Rfc8259.read?_iff_text (s : String) (v : Value) : Rfc8259.read? s = some v ↔ Rfc8259.Text s.toList v :=
   ⟨Rfc8259.read_sound s v, Rfc8259.read_complete s v⟩
 
-private theorem foldlM_loop {β : Type} (f : β → UInt8 → β) (as : ByteArray) (h : as.size ≤ as.size) :
+universe v w
+
+private theorem foldlM_loopM {β : Type v} {m : Type v → Type w} [Monad m] [LawfulMonad m]
+    (f : β → UInt8 → m β) (as : ByteArray) (h : as.size ≤ as.size) :
     ∀ (i j : Nat) (acc : β), j + i = as.size →
-      ByteArray.foldlM.loop (m := Id) (fun b x => pure (f b x)) as as.size h i j acc =
-        (as.data.toList.drop j).foldl f acc := by
+      ByteArray.foldlM.loop f as as.size h i j acc = (as.data.toList.drop j).foldlM f acc := by
   have hsize : as.size = as.data.toList.length := (Array.length_toList (xs := as.data)).symm
   intro i
   induction i with
   | zero =>
     intro j acc hj
     unfold ByteArray.foldlM.loop
-    rw [dite_eq_right (by omega)]
-    rw [List.drop_eq_nil_of_le (by omega)]
+    rw [dite_eq_right (by omega), List.drop_eq_nil_of_le (by omega)]
     rfl
   | succ i ih =>
     intro j acc hj
     unfold ByteArray.foldlM.loop
-    have hlt : j < as.size := by omega
-    rw [dite_eq_left hlt]
-    show ByteArray.foldlM.loop (m := Id) (fun b x => pure (f b x)) as as.size h i (j + 1) (f acc as[j]) = _
-    rw [ih (j + 1) _ (by omega), List.drop_eq_getElem_cons (l := as.data.toList) (i := j) (by omega), List.foldl_cons]
-    rfl
+    rw [dite_eq_left (by omega), List.drop_eq_getElem_cons (l := as.data.toList) (i := j) (by omega),
+      List.foldlM_cons]
+    simp only
+    congr
+    funext b
+    exact ih (j + 1) b (by omega)
+
+theorem byteArray_foldlM {β : Type v} {m : Type v → Type w} [Monad m] [LawfulMonad m] (f : β → UInt8 → m β)
+    (init : β) (b : ByteArray) : b.foldlM f init = b.data.toList.foldlM f init := by
+  unfold ByteArray.foldlM
+  rw [dite_eq_left (Nat.le_refl _)]
+  exact foldlM_loopM f b _ b.size 0 init (by omega)
 
 private theorem byteArray_foldl {β : Type} (f : β → UInt8 → β) (init : β) (b : ByteArray) :
     b.foldl f init = b.data.toList.foldl f init := by
-  unfold ByteArray.foldl ByteArray.foldlM
-  rw [dite_eq_left (Nat.le_refl _)]
-  exact foldlM_loop f b _ b.size 0 init (by omega)
+  unfold ByteArray.foldl
+  rw [byteArray_foldlM]
+  generalize b.data.toList = l
+  induction l generalizing init with
+  | nil => rfl
+  | cons x l ih => exact ih (f init x)
 
 private def framed (lines : List ByteArray) : List UInt8 := (lines.map fun l => l.data.toList ++ [10]).flatten
 

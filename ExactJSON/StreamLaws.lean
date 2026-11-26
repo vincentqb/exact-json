@@ -10,36 +10,6 @@ public section
 
 namespace ExactJSON
 
-universe v w
-
-private theorem foldlM_loopM {β : Type v} {m : Type v → Type w} [Monad m] [LawfulMonad m]
-    (f : β → UInt8 → m β) (as : ByteArray) (h : as.size ≤ as.size) :
-    ∀ (i j : Nat) (acc : β), j + i = as.size →
-      ByteArray.foldlM.loop f as as.size h i j acc = (as.data.toList.drop j).foldlM f acc := by
-  have hsize : as.size = as.data.toList.length := (Array.length_toList (xs := as.data)).symm
-  intro i
-  induction i with
-  | zero =>
-    intro j acc hj
-    unfold ByteArray.foldlM.loop
-    rw [dite_eq_right (by omega), List.drop_eq_nil_of_le (by omega)]
-    rfl
-  | succ i ih =>
-    intro j acc hj
-    unfold ByteArray.foldlM.loop
-    rw [dite_eq_left (by omega), List.drop_eq_getElem_cons (l := as.data.toList) (i := j) (by omega),
-      List.foldlM_cons]
-    simp only
-    congr
-    funext b
-    exact ih (j + 1) b (by omega)
-
-private theorem byteArray_foldlM {β : Type v} {m : Type v → Type w} [Monad m] [LawfulMonad m] (f : β → UInt8 → m β)
-    (init : β) (b : ByteArray) : b.foldlM f init = b.data.toList.foldlM f init := by
-  unfold ByteArray.foldlM
-  rw [dite_eq_left (Nat.le_refl _)]
-  exact foldlM_loopM f b _ b.size 0 init (by omega)
-
 private theorem utf8_step_pending {u u' : Utf8.State} {x : UInt8} (h : Utf8.step u x = some (u', none)) :
     u' ≠ .idle := by
   cases u with
