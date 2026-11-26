@@ -89,6 +89,20 @@ def short? (c : Char) : Option Char :=
 def lowerHex? (c : Char) : Option Nat :=
   if '0' ≤ c ∧ c ≤ '9' then some (c.toNat - 48) else if 'a' ≤ c ∧ c ≤ 'f' then some (c.toNat - 87) else none
 
+def hexUnit (n : Nat) : Nat := 16 ^ (3 - n)
+
+def hexUnitFast : Nat → Nat
+  | 0 => 4096
+  | 1 => 256
+  | 2 => 16
+  | _ + 3 => 1
+
+@[csimp] theorem hexUnit_eq_hexUnitFast : @hexUnit = @hexUnitFast := by
+  funext n
+  match n with
+  | 0 | 1 | 2 => rfl
+  | n + 3 => simp [hexUnit, hexUnitFast]
+
 @[inline] def canonicalChar (held : String) (e : Escape) (o : Order) (c : Char) :
     Option (String × Escape × Order) :=
   match e with
@@ -110,7 +124,7 @@ def lowerHex? (c : Char) : Option Nat :=
         (if uCode (code * 16 + h) then
           (o.next (Char.ofNat (code * 16 + h))).map fun o' => (held.push (Char.ofNat (code * 16 + h)), .none, o')
         else none)
-      else if uAny (max ((code * 16 + h) * 16 ^ (3 - n)) (floor o)) ((code * 16 + h + 1) * 16 ^ (3 - n) - 1) then
+      else if uAny (max ((code * 16 + h) * hexUnit n) (floor o)) ((code * 16 + h + 1) * hexUnit n - 1) then
         some (held, .unicode (n + 1) (code * 16 + h), o)
       else none
   | _ => none

@@ -32,6 +32,25 @@ def narrow (lo hi remaining n : Nat) : Nat × Nat :=
   let base := lo / (unit * 64) * (unit * 64) + (n - 0x80) * unit
   (max lo base, min hi (base + unit - 1))
 
+def unitOf : Nat → Nat
+  | 0 | 1 => 1
+  | 2 => 64
+  | 3 => 4096
+  | r + 4 => 64 ^ (r + 3)
+
+def narrowFast (lo hi remaining n : Nat) : Nat × Nat :=
+  let unit := unitOf remaining
+  let base := lo / (unit * 64) * (unit * 64) + (n - 0x80) * unit
+  (max lo base, min hi (base + unit - 1))
+
+@[csimp] theorem narrow_eq_narrowFast : @narrow = @narrowFast := by
+  funext lo hi remaining n
+  have h : unitOf remaining = 64 ^ (remaining - 1) := by
+    match remaining with
+    | 0 | 1 | 2 | 3 => rfl
+    | r + 4 => rfl
+  simp only [narrow, narrowFast, h]
+
 @[inline] def step : State → UInt8 → Option (State × Option Char)
   | .idle, b =>
     if b.toNat < 0x80 then some (.idle, some (Char.ofNat b.toNat))

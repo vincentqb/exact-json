@@ -411,7 +411,7 @@ private theorem run_escapeChar (st : State) (hsp : st.spelling = .canonical) (ke
   · rw [he]
     have hl := short_lt hx
     have hxu : x ≠ 'u' := by intro e; subst e; simp [short?] at hx
-    simp [run_cons, step, stepString, strStep, strChar, hsp, canonicalChar, hxu, hx, h, show floor o ≤ 0x2029 by omega]
+    simp [run_cons, step, stepString, strStep, strChar, hsp, canonicalChar, hexUnit, hxu, hx, h, show floor o ≤ 0x2029 by omega]
   · rw [he]
     have hlt := uCode_lt hu
     have d1 : c.toNat / 4096 < 16 := by omega
@@ -430,7 +430,7 @@ private theorem run_escapeChar (st : State) (hsp : st.spelling = .canonical) (ke
       uAny_of (n := c.toNat) (by simp; omega) (by simp; omega) hu
     simp only [hexDigits, Nat.div_div_eq_div_mul, List.nil_append, List.cons_append]
     rw [show 16 * 16 = 256 by rfl, show 256 * 16 = 4096 by rfl, Nat.mod_eq_of_lt d1]
-    simp only [run_cons, step, stepString, strStep, strChar, hsp, canonicalChar, show floor o ≤ 0x2029 by omega, ite_true,
+    simp only [run_cons, step, stepString, strStep, strChar, hsp, canonicalChar, hexUnit, show floor o ≤ 0x2029 by omega, ite_true,
       Option.bind_some, show ('\\' : Char) ≠ '"' by decide, lowerHex_hexChar d1, lowerHex_hexChar d2,
       lowerHex_hexChar d3, lowerHex_hexChar d4, ite_false, show (0 : Nat) ≠ 3 by decide, show (1 : Nat) ≠ 3 by decide,
       show (2 : Nat) ≠ 3 by decide, e1, e2, e3, e4, u1, u2, u3, hu, hc, h, Option.map_some, run_nil]
@@ -2561,6 +2561,7 @@ private theorem canonicalChar_step {held held' : String} {e e' : Escape} {o o' K
       · rw [ite_eq_right h3] at hs
         split at hs
         · rename_i hu
+          simp only [hexUnit] at hu
           cases hs
           obtain ⟨x, hx1, hx2, hxu⟩ := uAny_spec hu
           have hp : 0 < 16 ^ (3 - n) := Nat.pow_pos (by decide)
@@ -3646,7 +3647,7 @@ private theorem run_hex (b : Nat) (fs : List Frame) (r : Option Value) (key : Bo
   intro n hn3
   rw [hexDigits_four x (by omega)]
   rcases (show n = 0 ∨ n = 1 ∨ n = 2 ∨ n = 3 by omega) with rfl | rfl | rfl | rfl <;>
-    simp only [List.drop_zero, List.drop_succ_cons, run_cons, step, stepString, strStep, strChar, canonicalChar,
+    simp only [List.drop_zero, List.drop_succ_cons, run_cons, step, stepString, strStep, strChar, canonicalChar, hexUnit,
       lowerHex_hexChar d1,
       lowerHex_hexChar d2, lowerHex_hexChar d3, lowerHex_hexChar d4, ite_false, ite_true,
       show (0 : Nat) ≠ 3 by decide, show (1 : Nat) ≠ 3 by decide, show (2 : Nat) ≠ 3 by decide, Option.bind_some,
