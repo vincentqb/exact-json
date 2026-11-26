@@ -94,7 +94,7 @@ private theorem Reader.step_error {r : Reader} {x : UInt8} {e : ReadError} (h : 
 
 def Scanning.run (st : Scanning) (cs : List Char) : Option Scanning := cs.foldlM Scanning.step st
 
-def CharSpells : Spelling → List Char → Value → Prop
+private def CharSpells : Spelling → List Char → Value → Prop
   | .any, cs, v => Rfc8259.Text cs v
   | .canonical, cs, v => v.Valid ∧ cs = (write v).toList
 
@@ -165,7 +165,7 @@ private theorem scanning_allows {p : List UInt8} {cs : List Char} {u : Utf8.Stat
         obtain ⟨h1, h2⟩ := (Utf8.allows_range h c).mp hc
         exact ⟨c, h1, h2, hs⟩
 
-def Covers (sp : Spelling) (d : Nat) (p : List UInt8) (r : Reader) : Prop :=
+private def Covers (sp : Spelling) (d : Nat) (p : List UInt8) (r : Reader) : Prop :=
   ∃ cs u s, Utf8.decode p = some (cs, u) ∧ Scanning.run (Scanning.start sp d) cs = some s ∧ s.allows u = true ∧
     r = ⟨p.length, u, s⟩
 

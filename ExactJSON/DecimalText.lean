@@ -7,7 +7,7 @@ public section
 
 namespace ExactJSON
 
-def decimalResult (negative : Bool) (m : Nat) (q : Int) : Except String Value :=
+private def decimalResult (negative : Bool) (m : Nat) (q : Int) : Except String Value :=
   .ok (.decimal (Decimal.normalize negative m q))
 
 theorem span_loop_text (p : Char → Bool) : ∀ (text rest acc : List Char), (∀ c ∈ text, p c = true) →

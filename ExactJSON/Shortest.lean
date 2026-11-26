@@ -88,7 +88,7 @@ private theorem raiseExponent_spec (m : Nat) (e : Int) : ∀ (n : Nat) (k : Int)
     · rename_i hk
       exact ⟨h1, by simpa using hk⟩
 
-def estimateBrackets (n : Int) : Bool :=
+private def estimateBrackets (n : Int) : Bool :=
   let k := (n * 78913) / 262144
   let (tn, td) := powSplit 10 (k - 4)
   let (bn, bd) := powSplit 2 n
@@ -96,7 +96,7 @@ def estimateBrackets (n : Int) : Bool :=
   let (bn', bd') := powSplit 2 (n + 1)
   tn * bd ≤ bn * td && bn' * td' ≤ tn' * bd'
 
-def allBrackets : Nat → Bool
+private def allBrackets : Nat → Bool
   | 0 => true
   | i + 1 => estimateBrackets ((i : Int) - 1074) && allBrackets i
 

@@ -41,7 +41,7 @@ private theorem byteArray_foldl {β : Type} (f : β → UInt8 → β) (init : β
   rw [dite_eq_left (Nat.le_refl _)]
   exact foldlM_loop f b _ b.size 0 init (by omega)
 
-def framed (lines : List ByteArray) : List UInt8 := (lines.map fun l => l.data.toList ++ [10]).flatten
+private def framed (lines : List ByteArray) : List UInt8 := (lines.map fun l => l.data.toList ++ [10]).flatten
 
 private theorem framed_cons (x : ByteArray) (lines : List ByteArray) :
     framed (x :: lines) = x.data.toList ++ 10 :: framed lines := by
