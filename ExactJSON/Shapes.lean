@@ -32,4 +32,22 @@ structure Thread where
   text : String
   reply? : Option Thread
 
+inductive Event where
+  | opened (path : String)
+  | closed (path : String) (code : Nat)
+  | ping
+
+inductive Call where
+  | move (source target : String)
+  | echo : String → Call
+  | exit
+
+inductive Ref where
+  | name : String → Ref
+  | number : Int → Ref
+
+inductive Outcome where
+  | ok (result : Nat)
+  | fail (error : String)
+
 end ExactJSON.Example

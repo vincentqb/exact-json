@@ -15,4 +15,14 @@ deriving instance ExactJSON.ToValue, ExactJSON.FromValue, ExactJSON.LawfulValue 
 deriving instance ExactJSON.ToValue, ExactJSON.FromValue, ExactJSON.LawfulValue for Outline
 deriving instance ExactJSON.ToValue, ExactJSON.FromValue, ExactJSON.LawfulValue for Thread
 
+attribute [exactjson_internal "kind"] Event
+attribute [exactjson_adjacent "method" "params"] Call
+attribute [exactjson_untagged] Ref
+attribute [exactjson_untagged] Outcome
+
+deriving instance ExactJSON.ToValue, ExactJSON.FromValue, ExactJSON.LawfulValue for Event
+deriving instance ExactJSON.ToValue, ExactJSON.FromValue, ExactJSON.LawfulValue for Call
+deriving instance ExactJSON.ToValue, ExactJSON.FromValue, ExactJSON.LawfulValue for Ref
+deriving instance ExactJSON.ToValue, ExactJSON.FromValue, ExactJSON.LawfulValue for Outcome
+
 end ExactJSON.Example

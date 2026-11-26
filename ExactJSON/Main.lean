@@ -97,6 +97,10 @@ def typedCheck : String → Option (Bool → Nat → ByteArray → Except String
   | "Example.Envelope" => some (checkAs Example.Envelope)
   | "Example.Outline" => some (checkAs Example.Outline)
   | "Example.Thread" => some (checkAs Example.Thread)
+  | "Example.Event" => some (checkAs Example.Event)
+  | "Example.Call" => some (checkAs Example.Call)
+  | "Example.Ref" => some (checkAs Example.Ref)
+  | "Example.Outcome" => some (checkAs Example.Outcome)
   | _ => none
 
 def depthFlag : List String → Option (Nat × List String)

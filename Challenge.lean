@@ -49,8 +49,13 @@ is finite (`FiniteFloat`) and written as the shortest decimal that reads back as
 those, ties to an even last digit, while NaN and the infinities are not JSON numbers, so no codec
 writes them; derived instances, also of types that hold themselves directly, in a structure's
 field, or inside arrays, lists, options and pairs, write the shapes their examples state, see the
-keys their examples state and no others, and are lawful; and dates and times are written in one
-RFC 3339 form each and read in that form only.
+keys their examples state and no others, and are lawful; a derived sum is written in one of four
+styles, externally tagged (a constructor's name, or a table of one key, its name, holding its
+arguments), internally tagged (a table holding its name under a key, beside its named arguments,
+`Value.keepTagged`), adjacently tagged (a table holding its name under one key and its arguments
+under another, `Value.keepAdjacent`), or untagged (its arguments alone, told apart by their kind or
+by a key no other constructor writes, `Value.keepFirst`), and the examples state one of each; and
+dates and times are written in one RFC 3339 form each and read in that form only.
 -/
 
 namespace ExactJSON
@@ -134,6 +139,22 @@ instance Example.instFromValueOutline : FromValue Example.Outline := sorry
 instance Example.instToValueThread : ToValue Example.Thread := sorry
 
 instance Example.instFromValueThread : FromValue Example.Thread := sorry
+
+instance Example.instToValueEvent : ToValue Example.Event := sorry
+
+instance Example.instFromValueEvent : FromValue Example.Event := sorry
+
+instance Example.instToValueCall : ToValue Example.Call := sorry
+
+instance Example.instFromValueCall : FromValue Example.Call := sorry
+
+instance Example.instToValueRef : ToValue Example.Ref := sorry
+
+instance Example.instFromValueRef : FromValue Example.Ref := sorry
+
+instance Example.instToValueOutcome : ToValue Example.Outcome := sorry
+
+instance Example.instFromValueOutcome : FromValue Example.Outcome := sorry
 
 instance instToValueString : ToValue String := sorry
 
@@ -434,6 +455,56 @@ theorem view_outline (w : Value) :
 theorem view_thread (w : Value) :
     FromValue.view (α := Example.Thread) w =
       Value.keepWith [("reply", FromValue.view (α := Example.Thread)), ("text", id)] w := by
+  sorry
+
+theorem codec_event (e : Example.Event) :
+    toValue e = (match e with
+      | .opened p => .table #[("kind", .string "opened"), ("path", toValue p)]
+      | .closed p c => .table #[("code", toValue c), ("kind", .string "closed"), ("path", toValue p)]
+      | .ping => .table #[("kind", .string "ping")]) := by
+  sorry
+
+theorem codec_call (c : Example.Call) :
+    toValue c = (match c with
+      | .move s t => .table #[("method", .string "move"), ("params", .table #[("source", toValue s), ("target", toValue t)])]
+      | .echo s => .table #[("method", .string "echo"), ("params", toValue s)]
+      | .exit => .table #[("method", .string "exit")]) := by
+  sorry
+
+theorem codec_ref (r : Example.Ref) :
+    toValue r = (match r with
+      | .name s => toValue s
+      | .number n => toValue n) := by
+  sorry
+
+theorem codec_outcome (o : Example.Outcome) :
+    toValue o = (match o with
+      | .ok n => .table #[("result", toValue n)]
+      | .fail e => .table #[("error", toValue e)]) := by
+  sorry
+
+theorem lawful_styles : LawfulValue Example.Event ∧ LawfulValue Example.Call ∧ LawfulValue Example.Ref ∧
+    LawfulValue Example.Outcome := by
+  sorry
+
+theorem view_event (w : Value) :
+    FromValue.view (α := Example.Event) w = Value.keepTagged "kind"
+      [("closed", [("code", id), ("kind", id), ("path", id)]), ("opened", [("kind", id), ("path", id)]),
+        ("ping", [("kind", id)])] w := by
+  sorry
+
+theorem view_call (w : Value) :
+    FromValue.view (α := Example.Call) w = Value.keepAdjacent "method" "params"
+      [("echo", id), ("exit", id), ("move", Value.keepWith [("source", id), ("target", id)])] w := by
+  sorry
+
+theorem view_ref (w : Value) :
+    FromValue.view (α := Example.Ref) w = Value.keepFirst [(Value.kindIs .string, id), (Value.kindIs .integer, id)] w := by
+  sorry
+
+theorem view_outcome (w : Value) :
+    FromValue.view (α := Example.Outcome) w = Value.keepFirst
+      [(Value.hasKey "error", Value.keepWith [("error", id)]), (Value.hasKey "result", Value.keepWith [("result", id)])] w := by
   sorry
 
 @[kills read_spelling] theorem read_spelling_rejects_null :
@@ -790,6 +861,84 @@ theorem view_thread (w : Value) :
     ¬ ∀ (w : Value), @FromValue.view Example.Thread ⟨fun _ => .error "", Value.keepWith [("text", id)]⟩ w =
       Value.keepWith [("reply", @FromValue.view Example.Thread ⟨fun _ => .error "", Value.keepWith [("text", id)]⟩),
         ("text", id)] w := by
+  sorry
+
+@[kills codec_event] theorem codec_event_rejects_null :
+    ¬ ∀ (e : Example.Event),
+      @toValue Example.Event ⟨fun _ => .null⟩ e = (match e with
+        | .opened p => .table #[("kind", .string "opened"), ("path", toValue p)]
+        | .closed p c => .table #[("code", toValue c), ("kind", .string "closed"), ("path", toValue p)]
+        | .ping => .table #[("kind", .string "ping")]) := by
+  sorry
+
+@[kills codec_call] theorem codec_call_rejects_null :
+    ¬ ∀ (c : Example.Call),
+      @toValue Example.Call ⟨fun _ => .null⟩ c = (match c with
+        | .move s t => .table #[("method", .string "move"), ("params", .table #[("source", toValue s), ("target", toValue t)])]
+        | .echo s => .table #[("method", .string "echo"), ("params", toValue s)]
+        | .exit => .table #[("method", .string "exit")]) := by
+  sorry
+
+@[kills codec_ref] theorem codec_ref_rejects_null :
+    ¬ ∀ (r : Example.Ref),
+      @toValue Example.Ref ⟨fun _ => .null⟩ r = (match r with
+        | .name s => toValue s
+        | .number n => toValue n) := by
+  sorry
+
+@[kills codec_outcome] theorem codec_outcome_rejects_null :
+    ¬ ∀ (o : Example.Outcome),
+      @toValue Example.Outcome ⟨fun _ => .null⟩ o = (match o with
+        | .ok n => .table #[("result", toValue n)]
+        | .fail e => .table #[("error", toValue e)]) := by
+  sorry
+
+@[kills lawful_styles] theorem lawful_styles_rejects_failure :
+    ¬ (@LawfulValue Example.Event Example.instToValueEvent ⟨fun _ => .error "", id⟩ ∧ LawfulValue Example.Call ∧
+      LawfulValue Example.Ref ∧ LawfulValue Example.Outcome) := by
+  sorry
+
+@[kills view_event] theorem view_event_rejects_strict :
+    ¬ ∀ (w : Value), @FromValue.view Example.Event ⟨fun _ => .error "", id⟩ w = Value.keepTagged "kind"
+      [("closed", [("code", id), ("kind", id), ("path", id)]), ("opened", [("kind", id), ("path", id)]),
+        ("ping", [("kind", id)])] w := by
+  sorry
+
+@[kills view_event] theorem view_event_rejects_dropped :
+    ¬ ∀ (w : Value), @FromValue.view Example.Event ⟨fun _ => .error "", Value.keepTagged "kind"
+        [("closed", [("code", id), ("kind", id)]), ("opened", [("kind", id), ("path", id)]), ("ping", [("kind", id)])]⟩ w =
+      Value.keepTagged "kind"
+        [("closed", [("code", id), ("kind", id), ("path", id)]), ("opened", [("kind", id), ("path", id)]),
+          ("ping", [("kind", id)])] w := by
+  sorry
+
+@[kills view_call] theorem view_call_rejects_strict :
+    ¬ ∀ (w : Value), @FromValue.view Example.Call ⟨fun _ => .error "", id⟩ w = Value.keepAdjacent "method" "params"
+      [("echo", id), ("exit", id), ("move", Value.keepWith [("source", id), ("target", id)])] w := by
+  sorry
+
+@[kills view_call] theorem view_call_rejects_dropped :
+    ¬ ∀ (w : Value), @FromValue.view Example.Call ⟨fun _ => .error "", Value.keepAdjacent "method" "params"
+        [("echo", id), ("exit", id), ("move", Value.keepWith [("source", id)])]⟩ w =
+      Value.keepAdjacent "method" "params"
+        [("echo", id), ("exit", id), ("move", Value.keepWith [("source", id), ("target", id)])] w := by
+  sorry
+
+@[kills view_ref] theorem view_ref_rejects_emptied :
+    ¬ ∀ (w : Value), @FromValue.view Example.Ref ⟨fun _ => .error "", Value.keepWith []⟩ w =
+      Value.keepFirst [(Value.kindIs .string, id), (Value.kindIs .integer, id)] w := by
+  sorry
+
+@[kills view_outcome] theorem view_outcome_rejects_strict :
+    ¬ ∀ (w : Value), @FromValue.view Example.Outcome ⟨fun _ => .error "", id⟩ w = Value.keepFirst
+      [(Value.hasKey "error", Value.keepWith [("error", id)]), (Value.hasKey "result", Value.keepWith [("result", id)])] w := by
+  sorry
+
+@[kills view_outcome] theorem view_outcome_rejects_dropped :
+    ¬ ∀ (w : Value), @FromValue.view Example.Outcome ⟨fun _ => .error "", Value.keepFirst
+        [(Value.hasKey "error", Value.keepWith [("error", id)]), (Value.hasKey "result", Value.keepWith [])]⟩ w =
+      Value.keepFirst
+        [(Value.hasKey "error", Value.keepWith [("error", id)]), (Value.hasKey "result", Value.keepWith [("result", id)])] w := by
   sorry
 
 @[consistent] theorem read_time_consistent :
