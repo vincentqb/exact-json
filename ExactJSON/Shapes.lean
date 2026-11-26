@@ -24,4 +24,12 @@ structure Envelope where
   note? : Option (Option String)
   shape : Shape
 
+inductive Outline where
+  | item (title : String)
+  | part (title : String) (children : Array Outline)
+
+structure Thread where
+  text : String
+  reply? : Option Thread
+
 end ExactJSON.Example

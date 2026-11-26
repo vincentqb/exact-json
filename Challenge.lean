@@ -43,9 +43,10 @@ instances writes the value its codec law states and reads exactly what that law 
 value it writes (`ExactCodec`), and a container (an array, a list, a pair, an option, a dictionary
 `Std.ExtTreeMap String α` with its keys increasing) the values whose parts its parts read; a finite
 float is written as the shortest decimal that reads back as it, the nearest of those, ties to an
-even last digit; derived instances write the shapes their examples state, see the keys their
-examples state and no others, and are lawful; and dates and times are written in one RFC 3339 form
-each and read in that form only.
+even last digit; derived instances, also of types that hold themselves directly, in a structure's
+field, or inside arrays, lists, options and pairs, write the shapes their examples state, see the
+keys their examples state and no others, and are lawful; and dates and times are written in one
+RFC 3339 form each and read in that form only.
 -/
 
 namespace ExactJSON
@@ -121,6 +122,14 @@ instance Example.instFromValueShape : FromValue Example.Shape := sorry
 instance Example.instToValueEnvelope : ToValue Example.Envelope := sorry
 
 instance Example.instFromValueEnvelope : FromValue Example.Envelope := sorry
+
+instance Example.instToValueOutline : ToValue Example.Outline := sorry
+
+instance Example.instFromValueOutline : FromValue Example.Outline := sorry
+
+instance Example.instToValueThread : ToValue Example.Thread := sorry
+
+instance Example.instFromValueThread : FromValue Example.Thread := sorry
 
 instance instToValueString : ToValue String := sorry
 
@@ -387,7 +396,19 @@ theorem codec_envelope (e : Example.Envelope) :
       #[("shape", toValue e.shape)]) := by
   sorry
 
-theorem lawful_examples : LawfulValue Example.Point ∧ LawfulValue Example.Shape ∧ LawfulValue Example.Envelope := by
+theorem codec_outline (o : Example.Outline) :
+    toValue o = (match o with
+      | .item t => .table #[("item", .table #[("title", toValue t)])]
+      | .part t cs => .table #[("part", .table #[("children", toValue cs), ("title", toValue t)])]) := by
+  sorry
+
+theorem codec_thread (t : Example.Thread) :
+    toValue t = .table ((match t.reply? with | none => #[] | some r => #[("reply", toValue r)]) ++
+      #[("text", toValue t.text)]) := by
+  sorry
+
+theorem lawful_examples : LawfulValue Example.Point ∧ LawfulValue Example.Shape ∧ LawfulValue Example.Envelope ∧
+    LawfulValue Example.Outline ∧ LawfulValue Example.Thread := by
   sorry
 
 theorem view_point (w : Value) :
@@ -403,6 +424,16 @@ theorem view_shape (w : Value) :
 theorem view_envelope (w : Value) :
     FromValue.view (α := Example.Envelope) w =
       Value.keepWith [("id", id), ("note", id), ("shape", FromValue.view (α := Example.Shape))] w := by
+  sorry
+
+theorem view_outline (w : Value) :
+    FromValue.view (α := Example.Outline) w = Value.keepWith [("item", Value.keepWith [("title", id)]),
+      ("part", Value.keepWith [("children", FromValue.view (α := Array Example.Outline)), ("title", id)])] w := by
+  sorry
+
+theorem view_thread (w : Value) :
+    FromValue.view (α := Example.Thread) w =
+      Value.keepWith [("reply", FromValue.view (α := Example.Thread)), ("text", id)] w := by
   sorry
 
 @[kills read_spelling] theorem read_spelling_rejects_null :
@@ -676,9 +707,25 @@ theorem view_envelope (w : Value) :
         #[("shape", toValue e.shape)]) := by
   sorry
 
+@[kills codec_outline] theorem codec_outline_rejects_null :
+    ¬ ∀ (o : Example.Outline),
+      @toValue Example.Outline ⟨fun _ => .null⟩ o = (match o with
+        | .item t => .table #[("item", .table #[("title", toValue t)])]
+        | .part t cs => .table #[("part", .table #[("children",
+            @toValue (Array Example.Outline) (@instToValueArray Example.Outline ⟨fun _ => .null⟩) cs),
+            ("title", toValue t)])]) := by
+  sorry
+
+@[kills codec_thread] theorem codec_thread_rejects_null :
+    ¬ ∀ (t : Example.Thread),
+      @toValue Example.Thread ⟨fun _ => .null⟩ t = .table ((match t.reply? with
+        | none => #[]
+        | some r => #[("reply", @toValue Example.Thread ⟨fun _ => .null⟩ r)]) ++ #[("text", toValue t.text)]) := by
+  sorry
+
 @[kills lawful_examples] theorem lawful_examples_rejects_failure :
     ¬ (@LawfulValue Example.Point Example.instToValuePoint ⟨fun _ => .error "", id⟩ ∧ LawfulValue Example.Shape ∧
-      LawfulValue Example.Envelope) := by
+      LawfulValue Example.Envelope ∧ LawfulValue Example.Outline ∧ LawfulValue Example.Thread) := by
   sorry
 
 @[kills view_point] theorem view_point_rejects_strict :
@@ -718,6 +765,33 @@ theorem view_envelope (w : Value) :
       @FromValue.view Example.Envelope ⟨fun _ => .error "",
           Value.keepWith [("id", id), ("shape", FromValue.view (α := Example.Shape))]⟩ w =
         Value.keepWith [("id", id), ("note", id), ("shape", FromValue.view (α := Example.Shape))] w := by
+  sorry
+
+@[kills view_outline] theorem view_outline_rejects_strict :
+    ¬ ∀ (w : Value), @FromValue.view Example.Outline ⟨fun _ => .error "", id⟩ w =
+      Value.keepWith [("item", Value.keepWith [("title", id)]),
+        ("part", Value.keepWith [("children",
+          @FromValue.view (Array Example.Outline) (@instFromValueArray Example.Outline ⟨fun _ => .error "", id⟩)),
+          ("title", id)])] w := by
+  sorry
+
+@[kills view_outline] theorem view_outline_rejects_dropped :
+    ¬ ∀ (w : Value), @FromValue.view Example.Outline ⟨fun _ => .error "", Value.keepWith [("item", id)]⟩ w =
+      Value.keepWith [("item", Value.keepWith [("title", id)]),
+        ("part", Value.keepWith [("children", @FromValue.view (Array Example.Outline)
+          (@instFromValueArray Example.Outline ⟨fun _ => .error "", Value.keepWith [("item", id)]⟩)),
+          ("title", id)])] w := by
+  sorry
+
+@[kills view_thread] theorem view_thread_rejects_strict :
+    ¬ ∀ (w : Value), @FromValue.view Example.Thread ⟨fun _ => .error "", id⟩ w =
+      Value.keepWith [("reply", @FromValue.view Example.Thread ⟨fun _ => .error "", id⟩), ("text", id)] w := by
+  sorry
+
+@[kills view_thread] theorem view_thread_rejects_dropped :
+    ¬ ∀ (w : Value), @FromValue.view Example.Thread ⟨fun _ => .error "", Value.keepWith [("text", id)]⟩ w =
+      Value.keepWith [("reply", @FromValue.view Example.Thread ⟨fun _ => .error "", Value.keepWith [("text", id)]⟩),
+        ("text", id)] w := by
   sorry
 
 @[consistent] theorem read_time_consistent :
