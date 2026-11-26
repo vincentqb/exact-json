@@ -121,6 +121,15 @@ structure Fault where
   | num : Int → Id
   deriving ToValue, FromValue, LawfulValue
 
+@[exactjson_untagged] inductive Quantity where
+  | whole : Int → Quantity
+  | fraction : FiniteFloat → Quantity
+  deriving ToValue, FromValue, LawfulValue
+
+#guard reads Quantity (.integer 21)
+#guard reads Quantity (.decimal ⟨false, 215, -1, by decide⟩)
+#guard !reads Quantity (.string "21")
+
 @[exactjson_adjacent "method" "params"] inductive Request where
   | rename (path target : String)
   | ping

@@ -2184,6 +2184,7 @@ instance : Kinded Int16 := ⟨.integer, fun _ => rfl⟩
 instance : Kinded Int32 := ⟨.integer, fun _ => rfl⟩
 instance : Kinded Int64 := ⟨.integer, fun _ => rfl⟩
 instance : Kinded Decimal := ⟨.decimal, fun _ => rfl⟩
+instance : Kinded FiniteFloat := ⟨.decimal, fun _ => rfl⟩
 instance : Kinded Char := ⟨.string, fun _ => rfl⟩
 instance {α : Type u} [ToValue α] : Kinded (Array α) := ⟨.array, fun _ => rfl⟩
 instance {α : Type u} [ToValue α] : Kinded (List α) := ⟨.array, fun _ => rfl⟩
