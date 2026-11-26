@@ -7,7 +7,7 @@ public import ExactJSON.Scanner
 
 namespace ExactJSON
 
-def Scan.State.allows (s : Scan.State) : Utf8.State → Bool
+@[inline] def Scan.State.allows (s : Scan.State) : Utf8.State → Bool
   | .idle => true
   | .pending _ lo hi _ => Scan.stepRange s lo hi
 
@@ -20,7 +20,7 @@ abbrev Reader : Type := ReaderState
 
 def Reader.start (sp : Spelling) (maxDepth : Nat) : Reader := ⟨0, .idle, Scan.start sp maxDepth⟩
 
-def Reader.step (r : Reader) (x : UInt8) : Except ReadError Reader :=
+@[inline] def Reader.step (r : Reader) (x : UInt8) : Except ReadError Reader :=
   match Utf8.step r.utf8 x with
   | none => .error ⟨r.offset, "not UTF-8"⟩
   | some (u, none) =>
