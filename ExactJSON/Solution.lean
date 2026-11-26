@@ -19,8 +19,7 @@ namespace ExactJSON
 
 universe u
 
-theorem render_no_control (v : Value) :
-    ∀ c ∈ v.render.toList, 0x20 ≤ c.toNat ∧ ¬(0x7F ≤ c.toNat ∧ c.toNat ≤ 0x9F) ∧ c.toNat ≠ 0x2028 ∧ c.toNat ≠ 0x2029 :=
+theorem render_no_control (v : Value) : ∀ c ∈ v.render.toList, mustEscape c = false :=
   printable_render v
 
 theorem read_render_sorted (v w : Value) : Rfc8259.Text v.render.toList w ↔ v.Distinct ∧ w = v.sorted := by
@@ -37,8 +36,7 @@ theorem render_composes_rejects_null :
   simp [write] at this
 
 theorem render_no_control_rejects_newline :
-    ¬ ∀ (v : Value), ∀ c ∈ ((fun (_ : Value) => "\n") v).toList,
-      0x20 ≤ c.toNat ∧ ¬(0x7F ≤ c.toNat ∧ c.toNat ≤ 0x9F) ∧ c.toNat ≠ 0x2028 ∧ c.toNat ≠ 0x2029 := by
+    ¬ ∀ (v : Value), ∀ c ∈ ((fun (_ : Value) => "\n") v).toList, mustEscape c = false := by
   intro h
   exact absurd (h .null '\n' (by decide)) (by decide)
 

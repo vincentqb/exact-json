@@ -425,7 +425,7 @@ end
 
 end Rfc8259
 
-theorem Rfc8259.read_complete (s : String) (v : Value) (h : Rfc8259.Text s.toList v) : Rfc8259.read? s = some v := by
+theorem Rfc8259.read_complete (s : String) (v : Value) (h : Rfc8259.Strict s.toList v) : Rfc8259.read? s = some v := by
   obtain ⟨a, b, c, hs, ha, hv, hc⟩ := h
   have hlen := length_le_utf8ByteSize s
   rw [hs] at hlen

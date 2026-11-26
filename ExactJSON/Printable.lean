@@ -19,6 +19,12 @@ private theorem cleanChar_of_mustEscape {c : Char} (h : mustEscape c = false) : 
   rintro ⟨a, b⟩
   rcases h2 with h2 | h2 <;> omega
 
+private theorem mustEscape_eq_false {c : Char} (h : CleanChar c) : mustEscape c = false := by
+  obtain ⟨h1, h2, h3, h4⟩ := h
+  simp only [mustEscape, Bool.or_eq_false_iff, Bool.and_eq_false_iff, decide_eq_false_iff_not, beq_eq_false_iff_ne,
+    ne_eq]
+  omega
+
 private theorem printable_append {a b : List Char} (ha : Printable a) (hb : Printable b) : Printable (a ++ b) :=
   List.forall_mem_append.mpr ⟨ha, hb⟩
 
@@ -157,7 +163,7 @@ private theorem printable_renderMembers {out : String} (h : Printable out.toList
 
 end
 
-theorem printable_render (v : Value) : Printable v.render.toList :=
-  printable_renderTo (by decide) v
+theorem printable_render (v : Value) : ∀ c ∈ v.render.toList, mustEscape c = false :=
+  fun c hc => mustEscape_eq_false (printable_renderTo (by decide) v c hc)
 
 end ExactJSON

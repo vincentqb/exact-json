@@ -1,6 +1,7 @@
 module
 
 public import ExactJSON.Spelled
+public import ExactJSON.GrammarLaws
 
 public section
 
@@ -57,6 +58,7 @@ private theorem any_members : ∀ {cs : List Char} {ms : List (String × Value)}
 end
 
 theorem text_any {cs : List Char} {v : Value} : Text .any cs v ↔ Rfc8259.Text cs v := by
+  rw [Rfc8259.text_iff_strict]
   constructor
   · rintro ⟨a, b, c, rfl, ha, hb, hc⟩
     exact ⟨a, b, c, rfl, ha, val_any hb, hc⟩

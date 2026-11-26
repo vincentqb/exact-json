@@ -118,7 +118,7 @@ private theorem readLines_renderLines (maxDepth : Nat) (vs : Array Value) (hv : 
     simp [Function.comp_def]
   · intro l hl
     obtain ⟨v, -, rfl⟩ := List.mem_map.mp hl
-    exact bytes_no_lf (fun hc => absurd (printable_render v '\n' hc).1 (by decide))
+    exact bytes_no_lf (fun hc => absurd (printable_render v '\n' hc) (by decide))
   · have := mapM_read_map (fun v => v.render.toUTF8) id (Value.read .canonical maxDepth) vs.toList (by
       intro v hvm
       rw [read_spelling]

@@ -477,7 +477,7 @@ private theorem not_begins_close (d : Nat) : ¬ Spelling.any.Begins d ⟨#[93]�
 
 private theorem begins_one (d : Nat) : Spelling.any.Begins d ⟨#[49]⟩ := by
   refine ⟨.empty, .integer 1, ⟨"1", by decide, ?_⟩, by simp [Value.depth]⟩
-  refine ⟨[], ['1'], [], rfl, by simp [Rfc8259.Ws], .number ?_, by simp [Rfc8259.Ws]⟩
+  refine Rfc8259.text_iff_strict.mpr ⟨[], ['1'], [], rfl, by simp [Rfc8259.Ws], .number ?_, by simp [Rfc8259.Ws]⟩
   refine ⟨false, ['1'], [], [], none, none, rfl, ⟨⟨by simp, by decide⟩, by simp⟩, .none, .none, ?_⟩
   simp [Rfc8259.numberOf, Rfc8259.digitsValue, Nat.ofDigitChars_cons, Nat.ofDigitChars_nil]
 

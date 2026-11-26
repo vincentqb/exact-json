@@ -1,6 +1,7 @@
 module
 
 public import ExactJSON.Canonical
+public import ExactJSON.Grammar
 
 @[expose] public section
 

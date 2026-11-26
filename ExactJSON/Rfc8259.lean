@@ -56,51 +56,98 @@ def unescape? : Char → Option Char
   | 't' => some '\t'
   | _ => none
 
-inductive Chars : List Char → List Char → Prop
-  | nil : Chars [] []
-  | plain {c : Char} {t held : List Char} : 0x20 ≤ c.toNat → c ≠ '"' → c ≠ '\\' → Chars t held →
-      Chars (c :: t) (c :: held)
-  | escape {e c : Char} {t held : List Char} : unescape? e = some c → Chars t held → Chars ('\\' :: e :: t) (c :: held)
-  | unicode {a b c d : Char} {u : Nat} {t held : List Char} : hex4? a b c d = some u → (u < 0xD800 ∨ 0xE000 ≤ u) →
-      Chars t held → Chars ('\\' :: 'u' :: a :: b :: c :: d :: t) (Char.ofNat u :: held)
-  | surrogates {a b c d e f g h : Char} {high low : Nat} {t held : List Char} : hex4? a b c d = some high →
-      0xD800 ≤ high → high < 0xDC00 → hex4? e f g h = some low → 0xDC00 ≤ low → low < 0xE000 → Chars t held →
-      Chars ('\\' :: 'u' :: a :: b :: c :: d :: '\\' :: 'u' :: e :: f :: g :: h :: t)
-        (Char.ofNat (0x10000 + (high - 0xD800) * 0x400 + (low - 0xDC00)) :: held)
+inductive Tree where
+  | null
+  | boolean (b : Bool)
+  | number (v : Value)
+  | string (units : List Nat)
+  | array (items : List Tree)
+  | object (members : List (List Nat × Tree))
 
-def Str (cs : List Char) (s : String) : Prop :=
-  ∃ t held, cs = '"' :: t ++ ['"'] ∧ Chars t held ∧ s = String.ofList held
+def utf16 (c : Char) : List Nat :=
+  if c.toNat < 0x10000 then [c.toNat]
+  else [0xD800 + (c.toNat - 0x10000) / 0x400, 0xDC00 + (c.toNat - 0x10000) % 0x400]
+
+inductive Units : List Char → List Nat → Prop
+  | nil : Units [] []
+  | plain {c : Char} {t : List Char} {us : List Nat} : 0x20 ≤ c.toNat → c ≠ '"' → c ≠ '\\' → Units t us →
+      Units (c :: t) (utf16 c ++ us)
+  | escape {e c : Char} {t : List Char} {us : List Nat} : unescape? e = some c → Units t us →
+      Units ('\\' :: e :: t) (c.toNat :: us)
+  | unicode {a b c d : Char} {u : Nat} {t : List Char} {us : List Nat} : hex4? a b c d = some u → Units t us →
+      Units ('\\' :: 'u' :: a :: b :: c :: d :: t) (u :: us)
+
+def Quoted (cs : List Char) (us : List Nat) : Prop := ∃ t, cs = '"' :: t ++ ['"'] ∧ Units t us
 
 mutual
 
-inductive Val : List Char → Value → Prop
-  | null : Val ['n', 'u', 'l', 'l'] .null
-  | true : Val ['t', 'r', 'u', 'e'] (.boolean true)
-  | false : Val ['f', 'a', 'l', 's', 'e'] (.boolean false)
-  | number {cs : List Char} {v : Value} : Number cs v → Val cs v
-  | string {cs : List Char} {s : String} : Str cs s → Val cs (.string s)
-  | emptyArray {w : List Char} : Ws w → Val ('[' :: w ++ [']']) (.array #[])
-  | array {a cs b : List Char} {vs : List Value} : Ws a → Elements cs vs → Ws b →
-      Val ('[' :: a ++ cs ++ b ++ [']']) (.array vs.toArray)
-  | emptyTable {w : List Char} : Ws w → Val ('{' :: w ++ ['}']) (.table #[])
-  | table {a cs b : List Char} {ms sorted : List (String × Value)} : Ws a → Members cs ms → Ws b →
-      sorted.Perm ms → (sorted.map (·.1)).Pairwise (· < ·) → Val ('{' :: a ++ cs ++ b ++ ['}']) (.table sorted.toArray)
+inductive Node : List Char → Tree → Prop
+  | null : Node ['n', 'u', 'l', 'l'] .null
+  | true : Node ['t', 'r', 'u', 'e'] (.boolean true)
+  | false : Node ['f', 'a', 'l', 's', 'e'] (.boolean false)
+  | number {cs : List Char} {v : Value} : Number cs v → Node cs (.number v)
+  | string {cs : List Char} {us : List Nat} : Quoted cs us → Node cs (.string us)
+  | emptyArray {w : List Char} : Ws w → Node ('[' :: w ++ [']']) (.array [])
+  | array {a cs b : List Char} {xs : List Tree} : Ws a → Items cs xs → Ws b →
+      Node ('[' :: a ++ cs ++ b ++ [']']) (.array xs)
+  | emptyObject {w : List Char} : Ws w → Node ('{' :: w ++ ['}']) (.object [])
+  | object {a cs b : List Char} {fs : List (List Nat × Tree)} : Ws a → Fields cs fs → Ws b →
+      Node ('{' :: a ++ cs ++ b ++ ['}']) (.object fs)
 
-inductive Elements : List Char → List Value → Prop
-  | last {cs : List Char} {v : Value} : Val cs v → Elements cs [v]
-  | cons {cs a b rest : List Char} {v : Value} {vs : List Value} : Val cs v → Ws a → Ws b → Elements rest vs →
-      Elements (cs ++ a ++ ',' :: b ++ rest) (v :: vs)
+inductive Items : List Char → List Tree → Prop
+  | last {cs : List Char} {x : Tree} : Node cs x → Items cs [x]
+  | cons {cs a b rest : List Char} {x : Tree} {xs : List Tree} : Node cs x → Ws a → Ws b → Items rest xs →
+      Items (cs ++ a ++ ',' :: b ++ rest) (x :: xs)
 
-inductive Members : List Char → List (String × Value) → Prop
-  | last {k a b cs : List Char} {key : String} {v : Value} : Str k key → Ws a → Ws b → Val cs v →
-      Members (k ++ a ++ ':' :: b ++ cs) [(key, v)]
-  | cons {k a b cs c d rest : List Char} {key : String} {v : Value} {ms : List (String × Value)} : Str k key →
-      Ws a → Ws b → Val cs v → Ws c → Ws d → Members rest ms →
-      Members (k ++ a ++ ':' :: b ++ cs ++ c ++ ',' :: d ++ rest) ((key, v) :: ms)
+inductive Fields : List Char → List (List Nat × Tree) → Prop
+  | last {k a b cs : List Char} {us : List Nat} {x : Tree} : Quoted k us → Ws a → Ws b → Node cs x →
+      Fields (k ++ a ++ ':' :: b ++ cs) [(us, x)]
+  | cons {k a b cs c d rest : List Char} {us : List Nat} {x : Tree} {fs : List (List Nat × Tree)} : Quoted k us →
+      Ws a → Ws b → Node cs x → Ws c → Ws d → Fields rest fs →
+      Fields (k ++ a ++ ':' :: b ++ cs ++ c ++ ',' :: d ++ rest) ((us, x) :: fs)
 
 end
 
-def Text (cs : List Char) (v : Value) : Prop := ∃ a b c, cs = a ++ b ++ c ∧ Ws a ∧ Val b v ∧ Ws c
+def Plain (cs : List Char) (t : Tree) : Prop := ∃ a b c, cs = a ++ b ++ c ∧ Ws a ∧ Node b t ∧ Ws c
+
+def decodeUtf16 : List Nat → Option (List Char)
+  | [] => some []
+  | u :: rest =>
+    if 0xD800 ≤ u ∧ u < 0xDC00 then
+      match rest with
+      | l :: rest' =>
+        if 0xDC00 ≤ l ∧ l < 0xE000 then
+          (Char.ofNat (0x10000 + (u - 0xD800) * 0x400 + (l - 0xDC00)) :: ·) <$> decodeUtf16 rest'
+        else none
+      | [] => none
+    else if 0xDC00 ≤ u ∧ u < 0xE000 then none
+    else (Char.ofNat u :: ·) <$> decodeUtf16 rest
+
+mutual
+
+inductive Faithful : Tree → Value → Prop
+  | null : Faithful .null .null
+  | boolean (b : Bool) : Faithful (.boolean b) (.boolean b)
+  | number (v : Value) : Faithful (.number v) v
+  | string {us : List Nat} {cs : List Char} : decodeUtf16 us = some cs → Faithful (.string us) (.string (String.ofList cs))
+  | array {xs : List Tree} {vs : List Value} : FaithfulItems xs vs → Faithful (.array xs) (.array vs.toArray)
+  | object {fs : List (List Nat × Tree)} {ms sorted : List (String × Value)} : FaithfulFields fs ms →
+      sorted.Perm ms → (sorted.map (·.1)).Pairwise (· < ·) → Faithful (.object fs) (.table sorted.toArray)
+
+inductive FaithfulItems : List Tree → List Value → Prop
+  | nil : FaithfulItems [] []
+  | cons {x : Tree} {v : Value} {xs : List Tree} {vs : List Value} : Faithful x v → FaithfulItems xs vs →
+      FaithfulItems (x :: xs) (v :: vs)
+
+inductive FaithfulFields : List (List Nat × Tree) → List (String × Value) → Prop
+  | nil : FaithfulFields [] []
+  | cons {us : List Nat} {cs : List Char} {x : Tree} {v : Value} {fs : List (List Nat × Tree)}
+      {ms : List (String × Value)} : decodeUtf16 us = some cs → Faithful x v → FaithfulFields fs ms →
+      FaithfulFields ((us, x) :: fs) ((String.ofList cs, v) :: ms)
+
+end
+
+def Text (cs : List Char) (v : Value) : Prop := ∃ t, Plain cs t ∧ Faithful t v
 
 end Rfc8259
 

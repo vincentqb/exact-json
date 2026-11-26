@@ -154,6 +154,7 @@ def canon (s : String) : String :=
 #guard canon "\"\\udc00\"" == "at byte 4: no text of this spelling goes on with this character"
 #guard canon "\"\\ud800x\"" == "at byte 7: no text of this spelling goes on with this character"
 #guard canon "1e400" == "1.0e400"
+#guard canon "[\"\uFFFF\",\"\\ufdd0\"]" == "[\"\uFFFF\",\"\uFDD0\"]"
 #guard canon "[1,]" == "at byte 3: no text of this spelling goes on with this character"
 
 #guard gives ((linesText "{\"a\":1}\n[2]\n").map (·.map Value.render)) #["{\"a\":1}", "[2]"]

@@ -1,6 +1,7 @@
 module
 
 public import ExactJSON.Rfc8259
+public import ExactJSON.Grammar
 
 @[expose] public section
 

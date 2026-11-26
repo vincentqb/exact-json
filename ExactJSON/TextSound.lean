@@ -326,7 +326,7 @@ private theorem reader_sound (fuel : Nat) :
         · cases h
       · cases h
 
-theorem Rfc8259.read_sound (s : String) (v : Value) (h : Rfc8259.read? s = some v) : Rfc8259.Text s.toList v := by
+theorem Rfc8259.read_sound (s : String) (v : Value) (h : Rfc8259.read? s = some v) : Rfc8259.Strict s.toList v := by
   unfold read? Rfc8259.read at h
   split at h
   · rename_i w rest hw

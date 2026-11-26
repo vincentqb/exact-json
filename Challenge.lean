@@ -13,16 +13,19 @@ public section
 /-!
 # Canonical, strictly typed JSON
 
-A JSON text is one that RFC 8259's grammar derives (`Rfc8259.Text`), with no key repeated in a table
-and no lone surrogate; it holds each table with its members in key order, and a number with a point
-or an exponent as the exact decimal it spells, a `Decimal`, in normal form by construction
-(`Decimal.Normal`). A canonical text is a JSON text that writing what it holds gives back. A value's
-text is `write` of its parts: in strings, escapes for `"`, `\`, control characters and line
-separators (`mustEscape`) and no others, an integer in decimal, a decimal laid out by
-`Decimal.text`, keys as they come. That text is JSON exactly when no table in the value repeats a
-key (`Value.Distinct`), and holds the value with every table's members sorted by key
-(`Value.sorted`); no text holds a control character (below U+0020, or U+007F to U+009F) or a line or
-paragraph separator (U+2028, U+2029). Reading takes bytes in a spelling (`Spelling.Spells`):
+A JSON text (`Rfc8259.Text`) is a text of RFC 8259's grammar (`Rfc8259.Plain`, its strings as UTF-16
+code units and its objects as lists of members) whose tree has a faithful value (`Rfc8259.Faithful`:
+no string holds an unpaired surrogate, and no object repeats a key), the value it holds: each table
+with its members in key order, and a number with a point or an exponent as the exact decimal it
+spells, a `Decimal`, in normal form by construction (`Decimal.Normal`). A canonical text is a JSON
+text that writing what it holds gives back. A value's text is `write` of its parts: in strings,
+escapes for `"`, `\` and the characters `mustEscape` names, those JSON requires escaped (below
+U+0020) and the rest of Unicode's categories Cc, Zl and Zp (U+007F to U+009F, U+2028, U+2029), and
+no others, so that a text is one line of printable text; an integer in decimal, a decimal laid out
+by `Decimal.text`, keys as they come. That text is JSON exactly when no table in the value repeats
+a key (`Value.Distinct`), and holds the value with every table's members sorted by key
+(`Value.sorted`); no text holds a character that `mustEscape` names. Reading takes bytes in a
+spelling (`Spelling.Spells`):
 `.canonical` takes exactly the UTF-8 encodings of canonical texts, and `.any` those of JSON texts,
 each as the value it holds; either takes only values no deeper than a given bound, and reads a byte
 at a time (`Reader`), so a text can arrive in pieces; in either spelling, reading fails at the first
@@ -232,8 +235,7 @@ theorem read_refuses (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (e : ReadE
 theorem read_render_sorted (v w : Value) : Rfc8259.Text v.render.toList w ↔ v.Distinct ∧ w = v.sorted := by
   sorry
 
-theorem render_no_control (v : Value) :
-    ∀ c ∈ v.render.toList, 0x20 ≤ c.toNat ∧ ¬(0x7F ≤ c.toNat ∧ c.toNat ≤ 0x9F) ∧ c.toNat ≠ 0x2028 ∧ c.toNat ≠ 0x2029 := by
+theorem render_no_control (v : Value) : ∀ c ∈ v.render.toList, mustEscape c = false := by
   sorry
 
 theorem encode_eq {α : Type u} [ToValue α] (a : α) : encode a = (toValue a).render := by
@@ -537,8 +539,7 @@ theorem view_thread (w : Value) :
   sorry
 
 @[kills render_no_control] theorem render_no_control_rejects_newline :
-    ¬ ∀ (v : Value), ∀ c ∈ ((fun (_ : Value) => "\n") v).toList,
-      0x20 ≤ c.toNat ∧ ¬(0x7F ≤ c.toNat ∧ c.toNat ≤ 0x9F) ∧ c.toNat ≠ 0x2028 ∧ c.toNat ≠ 0x2029 := by
+    ¬ ∀ (v : Value), ∀ c ∈ ((fun (_ : Value) => "\n") v).toList, mustEscape c = false := by
   sorry
 
 @[kills render_composes] theorem render_composes_rejects_null :
