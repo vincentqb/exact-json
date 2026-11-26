@@ -272,3 +272,74 @@ example (x : Price) (h : (toValue x).depth ≤ 64) : decode 64 (encode x).toUTF8
 #guard encode ({ amount := ⟨false, 1999, -2, by decide⟩, cost? := none } : Price) == "{\"amount\":19.99}"
 
 end Domain
+
+namespace Nested
+
+inductive Outline where
+  | item (title : String)
+  | part (title : String) (children : Array Outline)
+  deriving ToValue, FromValue, LawfulValue
+
+inductive Forest where
+  | leaf (n : Nat)
+  | grove (trees : List Forest) (best? : Option Forest) (pairs : Array (Option (Forest × Nat)))
+  deriving ToValue, FromValue, LawfulValue
+
+structure Thread where
+  text : String
+  reply? : Option Thread
+  deriving ToValue, FromValue, LawfulValue
+
+structure Dir where
+  name : String
+  subdirs : Array Dir
+  deriving ToValue, FromValue, LawfulValue
+
+def deep : Outline := .part "a" #[.item "b", .part "c" #[.part "d" #[.item "e"], .part "f" #[]]]
+
+def forest : Forest :=
+  .grove [.leaf 1, .grove [] none #[]] (some (.leaf 2)) #[none, some (.grove [.leaf 3] none #[some (.leaf 4, 5)], 6)]
+
+def thread : Thread := ⟨"a", some ⟨"b", some ⟨"c", none⟩⟩⟩
+
+def dir : Dir := ⟨"/", #[⟨"bin", #[]⟩, ⟨"usr", #[⟨"lib", #[]⟩]⟩]⟩
+
+#guard ((decodeText (encode deep) : Except String Outline).map encode).toOption == some (encode deep)
+#guard ((decodeText (encode forest) : Except String Forest).map encode).toOption == some (encode forest)
+#guard ((decodeText (encode thread) : Except String Thread).map encode).toOption == some (encode thread)
+#guard ((decodeText (encode dir) : Except String Dir).map encode).toOption == some (encode dir)
+
+#guard encode (Outline.part "x" #[]) == "{\"part\":{\"children\":[],\"title\":\"x\"}}"
+#guard encode (Forest.grove [] none #[]) == "{\"grove\":{\"pairs\":[],\"trees\":[]}}"
+#guard encode thread == "{\"reply\":{\"reply\":{\"text\":\"c\"},\"text\":\"b\"},\"text\":\"a\"}"
+#guard encode (Forest.grove [] none #[none, some (.leaf 1, 2)]) ==
+  "{\"grove\":{\"pairs\":[null,[{\"leaf\":{\"n\":1}},2]],\"trees\":[]}}"
+
+#guard ((decodeText "{\"part\":{\"children\":[{\"item\":{\"title\":\"b\",\"z\":1}}],\"title\":\"a\"}}" :
+  Except String Outline).map encode).toOption == some "{\"part\":{\"children\":[{\"item\":{\"title\":\"b\"}}],\"title\":\"a\"}}"
+#guard keeps Outline (.table #[("part", .table #[("children", .array #[.table #[("item", .table #[("title", .string "b"),
+    ("z", .null)])]]), ("extra", .integer 1), ("title", .string "a")])])
+  (toValue (Outline.part "a" #[.item "b"]))
+#guard keeps Thread (.table #[("reply", .table #[("note", .null), ("text", .string "b")]), ("text", .string "a")])
+  (toValue (Thread.mk "a" (some ⟨"b", none⟩)))
+#guard keeps Dir (.table #[("name", .string "/"), ("subdirs", .array #[.table #[("mode", .integer 7), ("name", .string "x"),
+    ("subdirs", .array #[])]])])
+  (toValue (Dir.mk "/" #[⟨"x", #[]⟩]))
+
+#guard rejects Outline (.table #[("part", .table #[("children", .array #[.integer 1]), ("title", .string "a")])])
+#guard rejects Outline (.table #[("part", .table #[("children", .string "x"), ("title", .string "a")])])
+#guard rejects Outline (.table #[("part", .table #[("children", .array #[.table #[("item", .table #[])]]),
+  ("title", .string "a")])])
+#guard rejects Thread (.table #[("reply", .null), ("text", .string "a")])
+#guard rejects Forest (.table #[("grove", .table #[("pairs", .array #[.array #[.table #[("leaf", .table #[("n", .integer 1)])]]]),
+  ("trees", .array #[])])])
+#guard rejects Dir (.table #[("name", .string "/"), ("subdirs", .array #[.null])])
+
+example : LawfulValue Outline := inferInstance
+example : LawfulValue Forest := inferInstance
+example : LawfulValue Thread := inferInstance
+example (x : Outline) (h : (toValue x).depth ≤ 64) : decode 64 (encode x).toUTF8 = .ok x := decode_encode 64 x h
+example (w : Value) (t : Thread) (h : fromValue? w = .ok t) : FromValue.view (α := Thread) w = toValue t :=
+  LawfulValue.fromValue_exact t w h
+
+end Nested

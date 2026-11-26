@@ -36,16 +36,6 @@ error: deriving ExactJSON instances for mutual inductive types is not supported
 #guard_msgs in
 deriving instance ToValue for Even
 
-inductive Tree where
-  | node (children : List Tree)
-
-/--
-error: deriving ExactJSON instances for nested inductive types is not supported: a constructor holds `Tree` inside
-another type
--/
-#guard_msgs in
-deriving instance ToValue for Tree
-
 inductive Vec : Nat → Type where
   | nil : Vec 0
   | cons {n : Nat} (head : Nat) (tail : Vec n) : Vec (n + 1)
@@ -76,11 +66,21 @@ error: the type of field `v` depends on another field
 #guard_msgs in
 deriving instance ToValue for Sized
 
+inductive Twin where
+  | leaf
+  | twin (kids : Array (Option (Option Twin)))
+
+/--
+error: field `kids` holds `Twin` other than as itself or inside arrays, lists, options of it and pairs
+-/
+#guard_msgs in
+deriving instance ToValue for Twin
+
 inductive Fn where
   | mk (f : Nat → Fn)
 
 /--
-error: field `f` holds `Fn` other than as itself
+error: field `f` holds `Fn` other than as itself or inside arrays, lists, options of it and pairs
 -/
 #guard_msgs in
 deriving instance ToValue for Fn

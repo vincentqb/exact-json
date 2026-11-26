@@ -1,6 +1,7 @@
 module
 
 public import ExactJSON.Codec
+public import ExactJSON.Nest
 public meta import Lean.Elab.Deriving.Basic
 public meta import Lean.Elab.Deriving.Util
 
@@ -27,9 +28,6 @@ def slots (name : String) : List (String × Bool) → List (String × Value) →
     else .error s!"missing key {pushString "" key}"
   | (key, optional) :: schema, [] =>
     if optional then (none :: ·) <$> slots name schema [] else .error s!"missing key {pushString "" key}"
-
-abbrev Lawful {α : Type u} (read : Value → Except String α) (see : Value → Value) (enc : α → Value) : Prop :=
-  ∀ a w, read w = .ok a ↔ see w = enc a
 
 def only (keys : List String) : Value → Value
   | .table ⟨ms⟩ => .table ⟨ms.filter fun m => keys.contains m.1⟩
@@ -219,6 +217,12 @@ theorem opt_map {α : Type u} [ToValue α] {read : Value → Except String α} {
     (h : ∀ a : α, read (toValue a) = .ok a) (o : Option α) : opt read key (o.map toValue) = .ok o := by
   cases o <;> simp [opt, h, withContext, Except.mapError, Functor.map, Except.map]
 
+theorem opt_map_of {α : Type u} {read : Value → Except String α} {enc : α → Value} {key : String} {o : Option α}
+    (h : ∀ a, o = some a → read (enc a) = .ok a) : opt read key (o.map enc) = .ok o := by
+  cases o with
+  | none => rfl
+  | some a => simp [opt, h a rfl, withContext, Except.mapError, Functor.map, Except.map]
+
 private theorem withContext_ok {α : Type u} {context : String} {x : Except String α} {a : α}
     (h : withContext context x = .ok a) : x = .ok a := by
   cases x with
@@ -304,22 +308,33 @@ theorem fix_ok {α : Type u} (step : (Value → Except String α) → Value → 
   fuel_ok step enc hstep _ a (Nat.lt_succ_self _)
 
 def fuelView (step : (Value → Value) → Value → Value) : Nat → Value → Value
-  | 0, _ => .null
+  | 0, .null => .null
+  | 0, _ => .boolean true
   | n + 1, v => step (fuelView step n) v
 
 def fixView (step : (Value → Value) → Value → Value) (v : Value) : Value :=
   fuelView step (Value.depth v + 1) v
 
+private theorem fuelView_zero_keeps (step : (Value → Value) → Value → Value) : Keeps (fuelView step 0) := by
+  intro w
+  cases w <;> first | exact Iff.rfl | exact ⟨nofun, nofun⟩
+
 theorem fix_iff {α : Type u} (step : (Value → Except String α) → Value → Except String α)
     (vstep : (Value → Value) → Value → Value) (enc : α → Value) (hnull : ∀ a, enc a ≠ .null)
-    (hstep : ∀ decode view, Lawful decode view enc → Lawful (step decode) (vstep view) enc) :
+    (hbool : ∀ a, enc a ≠ .boolean true)
+    (hstep : ∀ decode view, Lawful decode view enc → Keeps view → Lawful (step decode) (vstep view) enc)
+    (hkeep : ∀ view, Keeps (vstep view)) :
     Lawful (fix step) (fixView vstep) enc := by
-  have key : ∀ n, Lawful (fuel step n) (fuelView vstep n) enc := by
+  have key : ∀ n, Lawful (fuel step n) (fuelView vstep n) enc ∧ Keeps (fuelView vstep n) := by
     intro n
     induction n with
-    | zero => exact fun a _ => ⟨fun h => (by cases h), fun h => absurd h.symm (hnull a)⟩
-    | succ n ih => exact hstep _ _ ih
-  exact fun a w => key (Value.depth w + 1) a w
+    | zero =>
+      refine ⟨fun a w => ⟨fun h => (by cases h), fun h => ?_⟩, fuelView_zero_keeps vstep⟩
+      cases w with
+      | null => exact absurd h.symm (hnull a)
+      | _ => exact absurd h.symm (hbool a)
+    | succ n ih => exact ⟨hstep _ _ ih.1 ih.2, hkeep _⟩
+  exact fun a w => (key (Value.depth w + 1)).1 a w
 
 theorem depth_le_items {v : Value} : ∀ {xs : List Value}, v ∈ xs → Value.depth v ≤ itemsDepth xs
   | _ :: _, .head _ => by simp only [itemsDepth]; omega
@@ -351,6 +366,18 @@ theorem depth_ofTag_record {n : String} {schema : List (String × Bool)} {es : L
   simp only [ofTag, record, Value.depth, membersDepth, List.toArray]
   omega
 
+theorem depth_record {schema : List (String × Bool)} {es : List (Option Value)} {v : Value}
+    (hfit : Fits schema es) (hmem : some v ∈ es) : Value.depth v < Value.depth (record schema es) := by
+  obtain ⟨k, hk⟩ := mem_present hfit hmem
+  have := depth_le_members hk
+  simp only [record, Value.depth]
+  omega
+
+theorem mem_of_map_some {α : Type u} {es : List (Option Value)} {o : Option α} {f : α → Value} {b : α}
+    (hb : o = some b) (h : o.map f ∈ es) : some (f b) ∈ es := by
+  subst hb
+  exact h
+
 theorem depth_ofTag_array {n : String} {xs : List Value} {v : Value} (hmem : v ∈ xs) :
     Value.depth v < Value.depth (ofTag (n, some (.array ⟨xs⟩))) := by
   have := depth_le_items hmem
@@ -371,6 +398,12 @@ theorem AllValid.map {α : Type u} [ToValue α] {es} (h : ∀ a : α, (toValue a
   cases o with
   | none => exact .none t
   | some a => exact .some (h a) t
+
+theorem AllValid.map_of {α : Type u} {enc : α → Value} {es} {o : Option α}
+    (h : ∀ a, o = Option.some a → (enc a).Valid) (t : AllValid es) : AllValid (o.map enc :: es) := by
+  cases o with
+  | none => exact AllValid.none t
+  | some a => exact AllValid.some (h a rfl) t
 
 theorem present_keys_sublist : ∀ {schema : List (String × Bool)} {es : List (Option Value)},
     ((present schema es).map (·.1)).Sublist (schema.map (·.1))
@@ -407,6 +440,12 @@ theorem record_ne_null {schema : List (String × Bool)} {es : List (Option Value
 
 theorem ofTag_ne_null (t : String × Option Value) : ofTag t ≠ .null := by
   obtain ⟨n, _ | p⟩ := t <;> nofun
+
+theorem ofTag_ne_boolean (t : String × Option Value) : ofTag t ≠ .boolean true := by
+  obtain ⟨n, _ | p⟩ := t <;> nofun
+
+theorem record_ne_boolean {schema : List (String × Bool)} {es : List (Option Value)} :
+    record schema es ≠ .boolean true := nofun
 
 theorem valid_of_depth {α : Type u} (enc : α → Value)
     (h : ∀ a, (∀ b, Value.depth (enc b) < Value.depth (enc a) → (enc b).Valid) → (enc a).Valid) : ∀ a, (enc a).Valid := by
@@ -655,6 +694,27 @@ def Rv.apOpt {α β : Type u} [FromValue α] (f : Rv (Option α → β)) (key : 
 
 def Rv.apRec {α β : Type u} (f : Rv (α → β)) (key : String) (view : Value → Value) : Rv β :=
   ⟨f.views ++ [(key, view)]⟩
+
+structure NView (α : Type u) : Type where
+  run : Value → Value
+
+def NView.self {α : Type u} (view : Value → Value) : NView α := ⟨view⟩
+
+def NView.closed {α : Type u} [FromValue α] : NView α := ⟨FromValue.view (α := α)⟩
+
+def NView.arr {α : Type u} (v : NView α) : NView (Array α) := ⟨arrView v.run⟩
+
+def NView.list {α : Type u} (v : NView α) : NView (List α) := ⟨arrView v.run⟩
+
+def NView.opt {α : Type u} (v : NView α) : NView (Option α) := ⟨v.run⟩
+
+def NView.prod {α β : Type u} (v : NView α) (w : NView β) : NView (α × β) := ⟨prodView v.run w.run⟩
+
+def Rv.apNest {α β : Type u} (f : Rv (α → β)) (key : String) (v : NView α) : Rv β :=
+  ⟨f.views ++ [(key, v.run)]⟩
+
+def Rv.apNestOpt {α β : Type u} (f : Rv (Option α → β)) (key : String) (v : NView α) : Rv β :=
+  ⟨f.views ++ [(key, v.run)]⟩
 
 def firstView : List (String × (Value → Value)) → Value → Value
   | (_, f) :: _ => f
@@ -1192,12 +1252,35 @@ inductive Shape where
   | named
   deriving Inhabited
 
+inductive Nest where
+  | self
+  | closed
+  | array (n : Nest)
+  | list (n : Nest)
+  | option (n : Nest)
+  | prod (a b : Nest)
+  deriving Inhabited
+
 structure Fld where
   name : Name
   key : String
   optional : Bool
-  recursive : Bool
+  nest : Option Nest
   deriving Inhabited
+
+def Fld.recursive (f : Fld) : Bool := f.nest.isSome
+
+def Fld.nestAt (f : Fld) (useOpt : Bool) : Option Nest :=
+  if useOpt && f.optional then
+    match f.nest with
+    | some (.option n) => some n
+    | n => n
+  else f.nest
+
+def Fld.nested (f : Fld) : Bool :=
+  match f.nest with
+  | some .self | none => false
+  | _ => true
 
 structure Ctor where
   name : Name
@@ -1220,23 +1303,36 @@ def checkKeys (fields : Array Fld) : CoreM Unit := do
 def checkType (indVal : InductiveVal) : MetaM Unit := do
   if indVal.all.length > 1 then
     throwError "deriving ExactJSON instances for mutual inductive types is not supported"
-  if indVal.isNested then
-    throwError "deriving ExactJSON instances for nested inductive types is not supported: a constructor holds `{privateToUserName indVal.name}` inside another type"
   if indVal.numIndices > 0 then
     throwError "deriving ExactJSON instances for indexed families is not supported"
-  if isStructure (← getEnv) indVal.name && indVal.isRec then
-    throwError "deriving ExactJSON instances for recursive structures is not supported"
 
-def checkField (indVal : InductiveVal) (name : Name) (type : Expr) (earlier : Array Expr) : MetaM (Bool × Bool) := do
+def nestOf (ind : Name) : Nat → Expr → MetaM (Option Nest)
+  | 0, _ => throwError "nested too deeply"
+  | n + 1, type => do
+    let type := (← instantiateMVars type).consumeMData
+    if (type.find? (·.isConstOf ind)).isNone then return none
+    if type.isAppOf ind then return some .self
+    let sub (t : Expr) : MetaM Nest := return (← nestOf ind n t).getD .closed
+    match type.getAppFn.constName?, type.getAppArgs with
+    | some ``Array, #[a] => return some (.array (← sub a))
+    | some ``List, #[a] => return some (.list (← sub a))
+    | some ``Option, #[a] =>
+      match ← nestOf ind n a with
+      | some (.option _) => throwError "an option of an option"
+      | some m => return some (.option m)
+      | none => return none
+    | some ``Prod, #[a, b] => return some (.prod (← sub a) (← sub b))
+    | _, _ => throwError "another type"
+
+def checkField (indVal : InductiveVal) (name : Name) (type : Expr) (earlier : Array Expr) : MetaM (Bool × Option Nest) := do
   if ← isProp type then
     throwError "field `{name}` is a proof, which JSON does not hold"
   if earlier.any fun x => type.containsFVar x.fvarId! then
     throwError "the type of field `{name}` depends on another field"
   let type := type.consumeMData
-  let recursive := type.isAppOf indVal.name
-  if !recursive && (type.find? (·.isConstOf indVal.name)).isSome then
-    throwError "field `{name}` holds `{privateToUserName indVal.name}` other than as itself"
-  return (type.isAppOfArity ``Option 1, recursive)
+  let nest ← try nestOf indVal.name 64 type catch _ =>
+    throwError "field `{name}` holds `{privateToUserName indVal.name}` other than as itself or inside arrays, lists, options of it and pairs"
+  return (type.isAppOfArity ``Option 1, nest)
 
 def structFields (indVal : InductiveVal) : MetaM (Array Fld) := do
   let names := getStructureFieldsFlattened (← getEnv) indVal.name (includeSubobjectFields := false)
@@ -1245,8 +1341,8 @@ def structFields (indVal : InductiveVal) : MetaM (Array Fld) := do
       let mut out := #[]
       for name in names do
         let type ← inferType (← mkProjection x name)
-        let (optional, _) ← checkField indVal name type #[x]
-        out := out.push { name, key := ← fieldKey name, optional, recursive := false }
+        let (optional, nest) ← checkField indVal name type #[x]
+        out := out.push { name, key := ← fieldKey name, optional, nest }
       checkKeys out
       return out
 
@@ -1260,11 +1356,11 @@ def ctorsOf (indVal : InductiveVal) : MetaM (Array Ctor) := do
       for i in [0:ctorInfo.numFields] do
         let x := xs[indVal.numParams + i]!
         let decl ← x.fvarId!.getDecl
-        let (optional, recursive) ← checkField indVal decl.userName decl.type earlier
+        let (optional, nest) ← checkField indVal decl.userName decl.type earlier
         earlier := earlier.push x
         if decl.userName.hasMacroScopes || decl.userName.isAnonymous then named := false
         let key ← if named then fieldKey decl.userName else pure ""
-        fields := fields.push { name := decl.userName, key, optional, recursive }
+        fields := fields.push { name := decl.userName, key, optional, nest }
       let shape :=
         if fields.isEmpty then Shape.noArgs
         else if named then Shape.named
@@ -1334,34 +1430,76 @@ def fresh (n : Name) : TermElabM Ident := return mkIdent (← mkFreshUserName n)
 def auxName (declName : Name) (suffix : String) : Ident :=
   mkIdent (`exactJSON ++ privateToUserName declName.eraseMacroScopes ++ .mkSimple suffix)
 
+def unfoldName (declName : Name) (ctor : Ctor) : Ident := auxName declName ("toValue_" ++ ctor.tag)
+
 def ctorPattern (indVal : InductiveVal) (ctor : Ctor) (vars : Array Ident) : TermElabM Term := do
   let holes ← (Array.range indVal.numParams).mapM fun _ => `(_)
   `(@$(mkIdent ctor.name):ident $holes:term* $vars:term*)
 
-def entryTerm (auxTo : Ident) (f : Fld) (access : Term) : TermElabM Term :=
-  if f.recursive then `(some ($auxTo $access))
-  else if f.optional then `(Option.map ExactJSON.toValue $access)
-  else `(some (ExactJSON.toValue $access))
+def encW (auxTo : Ident) : Nest → Term → TermElabM Term
+  | .self, x => `($auxTo $x)
+  | .closed, x => `(ExactJSON.toValue $x)
+  | .array n, x => do
+    let y ← fresh `y
+    `(ExactJSON.Derive.arrEncW $x fun $y _ => $(← encW auxTo n y))
+  | .list n, x => do
+    let y ← fresh `y
+    `(ExactJSON.Derive.listEncW $x fun $y _ => $(← encW auxTo n y))
+  | .option n, x => do
+    let y ← fresh `y
+    `(ExactJSON.Derive.optEncW $x fun $y _ => $(← encW auxTo n y))
+  | .prod a b, x => do
+    let y ← fresh `y
+    let z ← fresh `z
+    `(ExactJSON.Derive.prodEncW $x (fun $y _ => $(← encW auxTo a y)) (fun $z _ => $(← encW auxTo b z)))
 
-def encodeRecord (auxTo : Ident) (fields : Array Fld) (access : Array Term) : TermElabM Term := do
+def encF (auxTo : Ident) : Nest → TermElabM Term
+  | .self => `($auxTo)
+  | .closed => `(ExactJSON.toValue)
+  | .array n => do `(ExactJSON.Derive.arrEnc $(← encF auxTo n))
+  | .list n => do `(ExactJSON.Derive.listEnc $(← encF auxTo n))
+  | .option n => do `(ExactJSON.Derive.optEnc $(← encF auxTo n))
+  | .prod a b => do `(ExactJSON.Derive.prodEnc $(← encF auxTo a) $(← encF auxTo b))
+
+def itemTerm (auxTo : Ident) (wf : Bool) (f : Fld) (x : Term) : TermElabM Term :=
+  match f.nest with
+  | none => `(ExactJSON.toValue $x)
+  | some n => if wf then encW auxTo n x else do `($(← encF auxTo n) $x)
+
+def entryTerm (auxTo : Ident) (wf : Bool) (f : Fld) (access : Term) : TermElabM Term :=
+  match f.nestAt true, f.optional with
+  | none, true => `(Option.map ExactJSON.toValue $access)
+  | none, false => `(some (ExactJSON.toValue $access))
+  | some n, true => do
+    if wf then
+      let y ← fresh `y
+      `(ExactJSON.Derive.optEntryW $access fun $y _ => $(← encW auxTo n y))
+    else `(Option.map $(← encF auxTo n) $access)
+  | some n, false => do
+    if wf then `(some $(← encW auxTo n access)) else `(some ($(← encF auxTo n) $access))
+
+def encodeRecord (auxTo : Ident) (wf : Bool) (fields : Array Fld) (access : Array Term) : TermElabM Term := do
   let order := sortByKey (Array.range fields.size) (fields[·]!.key)
-  let entries ← order.mapM fun i => entryTerm auxTo fields[i]! access[i]!
+  let entries ← order.mapM fun i => entryTerm auxTo wf fields[i]! access[i]!
   `(ExactJSON.Derive.record $(← schemaTerm fields) [$entries,*])
 
-def ctorPayload (auxTo : Ident) (ctor : Ctor) (vars : Array Ident) : TermElabM Term := do
-  let enc (f : Fld) (x : Ident) : TermElabM Term :=
-    if f.recursive then `($auxTo $x) else `(ExactJSON.toValue $x)
-  let payload ← match ctor.shape with
+def ctorPayload (auxTo : Ident) (wf : Bool) (ctor : Ctor) (vars : Array Ident) : TermElabM Term := do
+  match ctor.shape with
     | .noArgs => `(none)
-    | .single => `(some $(← enc ctor.fields[0]! vars[0]!))
+    | .single => `(some $(← itemTerm auxTo wf ctor.fields[0]! ⟨vars[0]!.raw⟩))
     | .positional => do
-      let items ← (Array.range vars.size).mapM fun i => enc ctor.fields[i]! vars[i]!
+      let items ← (Array.range vars.size).mapM fun i => itemTerm auxTo wf ctor.fields[i]! ⟨vars[i]!.raw⟩
       `(some (ExactJSON.Value.array ⟨[$items,*]⟩))
-    | .named => do `(some $(← encodeRecord auxTo ctor.fields (vars.map (⟨·.raw⟩))))
-  return payload
+    | .named => do `(some $(← encodeRecord auxTo wf ctor.fields (vars.map (⟨·.raw⟩))))
 
-def encodeCtor (auxTo : Ident) (ctor : Ctor) (vars : Array Ident) : TermElabM Term := do
-  `(ExactJSON.Derive.ofTag ($(strLit ctor.tag), $(← ctorPayload auxTo ctor vars)))
+def encodeCtor (auxTo : Ident) (wf : Bool) (ctor : Ctor) (vars : Array Ident) : TermElabM Term := do
+  `(ExactJSON.Derive.ofTag ($(strLit ctor.tag), $(← ctorPayload auxTo wf ctor vars)))
+
+def varBinders (vars : Array Ident) : TermElabM (Array (TSyntax ``bracketedBinder)) :=
+  vars.mapM fun v => `(bracketedBinderF| ($v : _))
+
+def isWF (env : Environment) (indVal : InductiveVal) (fields : Array Fld) : Bool :=
+  fields.any (·.nested) || (isStructure env indVal.name && fields.any (·.recursive))
 
 def mkToValueCmds (declName : Name) : TermElabM (Array Command) := do
   let indVal ← getConstInfoInduct declName
@@ -1371,35 +1509,95 @@ def mkToValueCmds (declName : Name) : TermElabM (Array Command) := do
   let ps ← params indVal
   let binders ← instBinders ps [``ToValue]
   let x ← fresh `x
-  let (body, notNull) ← if isStructure (← getEnv) declName then do
-      let fields ← structFields indVal
-      let access ← fields.mapM fun f => `($x.$(mkIdent f.name):ident)
-      pure (← encodeRecord auxTo fields access, ← `(fun _ => ExactJSON.Derive.record_ne_null))
-    else do
-      let ctors ← ctorsOf indVal
-      let mut alts := #[]
-      let mut nnAlts := #[]
-      for ctor in ctors do
-        let vars ← ctor.fields.mapM fun _ => fresh `a
-        let pat ← ctorPattern indVal ctor vars
-        alts := alts.push (← `(matchAltExpr| | $pat:term => $(← encodeCtor auxTo ctor vars)))
-        nnAlts := nnAlts.push (← `(matchAltExpr| | $pat:term =>
-          ExactJSON.Derive.ofTag_ne_null ($(strLit ctor.tag), $(← ctorPayload auxTo ctor vars))))
-      let a ← fresh `a
-      pure (← `(match $x:ident with $alts:matchAlt*), ← `(fun $a => match $a:ident with $nnAlts:matchAlt*))
   let notNullName ← mkInstName ``NotNull declName
-  return #[
-    ← `(def $auxTo:ident $binders:bracketedBinder* ($x : $(ps.indType)) : ExactJSON.Value := $body),
+  let env ← getEnv
+  if isStructure env declName then
+    let fields ← structFields indVal
+    if !isWF env indVal fields then
+      let access ← fields.mapM fun f => `($x.$(mkIdent f.name):ident)
+      return #[
+        ← `(def $auxTo:ident $binders:bracketedBinder* ($x : $(ps.indType)) : ExactJSON.Value :=
+          $(← encodeRecord auxTo false fields access)),
+        ← `(instance $(mkIdent ctx.instName):ident $binders:bracketedBinder* : ExactJSON.ToValue $(ps.indType) := ⟨$auxTo⟩),
+        ← `(instance $(mkIdent notNullName):ident $binders:bracketedBinder* : ExactJSON.NotNull $(ps.indType) :=
+          ⟨fun _ => ExactJSON.Derive.record_ne_null⟩)]
+    let ctor := (← ctorsOf indVal)[0]!
+    let vars ← fields.mapM fun _ => fresh `a
+    let pat ← ctorPattern indVal ctor vars
+    let access : Array Term := vars.map (⟨·.raw⟩)
+    let unfold := unfoldName declName ctor
+    let a ← fresh `a
+    return #[
+      ← `(def $auxTo:ident $binders:bracketedBinder* ($x : $(ps.indType)) : ExactJSON.Value :=
+          match $x:ident with
+          | $pat:term => $(← encodeRecord auxTo true fields access)
+        termination_by sizeOf $x
+        decreasing_by all_goals (simp_wf; omega)),
+      ← `(theorem $unfold:ident $binders:bracketedBinder* $(← varBinders vars):bracketedBinder* :
+          $auxTo $pat = $(← encodeRecord auxTo false fields access) := by
+        rw [$auxTo:ident] <;> first | rfl | simp only [ExactJSON.Derive.arrEncW_eq, ExactJSON.Derive.listEncW_eq,
+          ExactJSON.Derive.optEncW_eq, ExactJSON.Derive.optEntryW_eq, ExactJSON.Derive.prodEncW_eq]),
+      ← `(instance $(mkIdent ctx.instName):ident $binders:bracketedBinder* : ExactJSON.ToValue $(ps.indType) := ⟨$auxTo⟩),
+      ← `(instance $(mkIdent notNullName):ident $binders:bracketedBinder* : ExactJSON.NotNull $(ps.indType) :=
+          ⟨fun $a => match $a:ident with
+            | $pat:term => by
+              show $auxTo $pat ≠ ExactJSON.Value.null
+              rw [$unfold:ident]
+              exact ExactJSON.Derive.record_ne_null⟩)]
+  let ctors ← ctorsOf indVal
+  let wf := isWF env indVal (ctors.flatMap (·.fields))
+  let mut alts := #[]
+  let mut nnAlts := #[]
+  let mut unfolds := #[]
+  for ctor in ctors do
+    let vars ← ctor.fields.mapM fun _ => fresh `a
+    let pat ← ctorPattern indVal ctor vars
+    alts := alts.push (← `(matchAltExpr| | $pat:term => $(← encodeCtor auxTo wf ctor vars)))
+    if wf then
+      let unfold := unfoldName declName ctor
+      unfolds := unfolds.push (← `(theorem $unfold:ident $binders:bracketedBinder* $(← varBinders vars):bracketedBinder* :
+          $auxTo $pat = $(← encodeCtor auxTo false ctor vars) := by
+        rw [$auxTo:ident] <;> first | rfl | simp only [ExactJSON.Derive.arrEncW_eq, ExactJSON.Derive.listEncW_eq,
+          ExactJSON.Derive.optEncW_eq, ExactJSON.Derive.optEntryW_eq, ExactJSON.Derive.prodEncW_eq]))
+      nnAlts := nnAlts.push (← `(matchAltExpr| | $pat:term => by
+        show $auxTo $pat ≠ ExactJSON.Value.null
+        rw [$unfold:ident]
+        exact ExactJSON.Derive.ofTag_ne_null _))
+    else
+      nnAlts := nnAlts.push (← `(matchAltExpr| | $pat:term =>
+        ExactJSON.Derive.ofTag_ne_null ($(strLit ctor.tag), $(← ctorPayload auxTo false ctor vars))))
+  let a ← fresh `a
+  let body ← `(match $x:ident with $alts:matchAlt*)
+  let defCmd ← if wf then
+      `(def $auxTo:ident $binders:bracketedBinder* ($x : $(ps.indType)) : ExactJSON.Value := $body
+        termination_by sizeOf $x
+        decreasing_by all_goals (simp_wf; omega))
+    else `(def $auxTo:ident $binders:bracketedBinder* ($x : $(ps.indType)) : ExactJSON.Value := $body)
+  return #[defCmd] ++ unfolds ++ #[
     ← `(instance $(mkIdent ctx.instName):ident $binders:bracketedBinder* : ExactJSON.ToValue $(ps.indType) := ⟨$auxTo⟩),
-    ← `(instance $(mkIdent notNullName):ident $binders:bracketedBinder* : ExactJSON.NotNull $(ps.indType) := ⟨$notNull⟩)]
+    ← `(instance $(mkIdent notNullName):ident $binders:bracketedBinder* : ExactJSON.NotNull $(ps.indType) :=
+      ⟨fun $a => match $a:ident with $nnAlts:matchAlt*⟩)]
 
-def readerTerm (fields : Array Fld) (lam : Term) (read : Fld → Term) (useOpt : Bool) (keyOf : Nat → String)
-    (order : Array Nat) : TermElabM Term := do
+def readN (decode : Term) : Nest → TermElabM Term
+  | .self => pure decode
+  | .closed => `(ExactJSON.fromValue?)
+  | .array n => do `(ExactJSON.Derive.arrRead $(← readN decode n))
+  | .list n => do `(ExactJSON.Derive.listRead $(← readN decode n))
+  | .option n => do `(ExactJSON.Derive.optRead $(← readN decode n))
+  | .prod a b => do `(ExactJSON.Derive.prodRead $(← readN decode a) $(← readN decode b))
+
+def readerOf (decode : Term) (f : Fld) (useOpt : Bool) : TermElabM Term :=
+  match f.nestAt useOpt with
+  | some n => readN decode n
+  | none => `(ExactJSON.fromValue?)
+
+def readerTerm (fields : Array Fld) (lam : Term) (read : Fld → Bool → TermElabM Term) (useOpt : Bool)
+    (keyOf : Nat → String) (order : Array Nat) : TermElabM Term := do
   let mut r ← `(ExactJSON.Derive.Rd.pure $lam)
   for i in order do
     let f := fields[i]!
-    let rd ← if useOpt && f.optional then `(ExactJSON.Derive.opt $(read f) $(strLit (keyOf i)))
-      else `(ExactJSON.Derive.req $(read f) $(strLit (keyOf i)))
+    let rd ← if useOpt && f.optional then `(ExactJSON.Derive.opt $(← read f useOpt) $(strLit (keyOf i)))
+      else `(ExactJSON.Derive.req $(← read f useOpt) $(strLit (keyOf i)))
     r ← `(ExactJSON.Derive.Rd.ap $r $rd)
   return r
 
@@ -1422,13 +1620,13 @@ def ctorLambda (ctor : Ctor) (order : Array Nat) : TermElabM Term := do
   let sortedYs := order.map (ys[·]!)
   `(fun $sortedYs:ident* => $(← ctorApp ctor (ys.map (⟨·.raw⟩))))
 
-def decodeAltBody (ctor : Ctor) (read : Fld → Term) : TermElabM Term := do
+def decodeAltBody (ctor : Ctor) (read : Fld → Bool → TermElabM Term) : TermElabM Term := do
   let tag := strLit ctor.tag
   match ctor.shape with
     | .noArgs => do `(ExactJSON.Derive.noArgs $tag $(← ctorApp ctor #[]))
     | .single => do
       let p ← fresh `p
-      `(ExactJSON.Derive.withPayload $tag (fun $p => $(← ctorLambda ctor #[0]) <$> $(read ctor.fields[0]!) $p))
+      `(ExactJSON.Derive.withPayload $tag (fun $p => $(← ctorLambda ctor #[0]) <$> $(← read ctor.fields[0]! false) $p))
     | .positional => do
       let order := Array.range ctor.fields.size
       let r ← readerTerm ctor.fields (← ctorLambda ctor order) read false (fun i => s!"[{i}]") order
@@ -1438,10 +1636,18 @@ def decodeAltBody (ctor : Ctor) (read : Fld → Term) : TermElabM Term := do
       let r ← readerTerm ctor.fields (← ctorLambda ctor order) read true (ctor.fields[·]!.key) order
       `(ExactJSON.Derive.withPayload $tag (ExactJSON.Derive.decodeFields $tag $(← schemaTerm ctor.fields) $r))
 
-def decodeAlt (ctor : Ctor) (read : Fld → Term) : TermElabM Term := do
+def decodeAlt (ctor : Ctor) (read : Fld → Bool → TermElabM Term) : TermElabM Term := do
   `(($(strLit ctor.tag), $(← decodeAltBody ctor read)))
 
 def typeLabel (declName : Name) : Term := strLit (privateToUserName declName.eraseMacroScopes).toString
+
+def viewN (self : Term) : Nest → TermElabM Term
+  | .self => `(ExactJSON.Derive.NView.self $self)
+  | .closed => `(ExactJSON.Derive.NView.closed)
+  | .array n => do `(ExactJSON.Derive.NView.arr $(← viewN self n))
+  | .list n => do `(ExactJSON.Derive.NView.list $(← viewN self n))
+  | .option n => do `(ExactJSON.Derive.NView.opt $(← viewN self n))
+  | .prod a b => do `(ExactJSON.Derive.NView.prod $(← viewN self a) $(← viewN self b))
 
 def viewChain (fields : Array Fld) (lam : Term) (result : Term) (useOpt : Bool) (keyOf : Nat → String)
     (order : Array Nat) (self : Term) : TermElabM Term := do
@@ -1449,9 +1655,16 @@ def viewChain (fields : Array Fld) (lam : Term) (result : Term) (useOpt : Bool) 
   for i in order do
     let f := fields[i]!
     let k := strLit (keyOf i)
-    r ← if f.recursive then `(ExactJSON.Derive.Rv.apRec $r $k $self)
-      else if useOpt && f.optional then `(ExactJSON.Derive.Rv.apOpt $r $k)
-      else `(ExactJSON.Derive.Rv.ap $r $k)
+    let opt := useOpt && f.optional
+    let cur := r
+    let next : TermElabM Term := match f.nestAt useOpt, opt with
+      | some .self, true => `(ExactJSON.Derive.Rv.apNestOpt $cur $k (ExactJSON.Derive.NView.self $self))
+      | some .self, false => `(ExactJSON.Derive.Rv.apRec $cur $k $self)
+      | some n, true => do `(ExactJSON.Derive.Rv.apNestOpt $cur $k $(← viewN self n))
+      | some n, false => do `(ExactJSON.Derive.Rv.apNest $cur $k $(← viewN self n))
+      | none, true => `(ExactJSON.Derive.Rv.apOpt $cur $k)
+      | none, false => `(ExactJSON.Derive.Rv.ap $cur $k)
+    r ← next
   `(($r : ExactJSON.Derive.Rv $result).views)
 
 def payloadView (ctor : Ctor) (result self : Term) : TermElabM Term := do
@@ -1476,6 +1689,23 @@ def viewStepTerm (ctors : Array Ctor) (result : Term) : TermElabM Term := do
   let v ← fresh `v
   `(fun $self $v => ExactJSON.Value.keepWith $(← altViews ctors result self) $v)
 
+def agreeN (h : Term) : Nest → TermElabM Term
+  | .self => pure h
+  | .closed => `(fun _ _ => rfl)
+  | .array n => do `(ExactJSON.Derive.agree_arr $(← agreeN h n))
+  | .list n => do `(ExactJSON.Derive.agree_arr $(← agreeN h n))
+  | .option n => agreeN h n
+  | .prod a b => do `(ExactJSON.Derive.agree_prod $(← agreeN h a) $(← agreeN h b))
+
+def agreeChain (h : Term) (fields : Array Fld) (order : Array Nat) (useOpt : Bool) : TermElabM Term := do
+  let mut t ← `(ExactJSON.Derive.Agree.nil)
+  for i in order.reverse do
+    let fa ← match fields[i]!.nestAt useOpt with
+      | some n => agreeN h n
+      | none => `(fun _ _ => rfl)
+    t ← `(ExactJSON.Derive.Agree.cons $fa $t)
+  return t
+
 def respectsTerm (ctors : Array Ctor) : TermElabM Term := do
   let self ← fresh `self
   let self' ← fresh `self'
@@ -1483,23 +1713,24 @@ def respectsTerm (ctors : Array Ctor) : TermElabM Term := do
   let h ← fresh `h
   let u ← fresh `u
   let hu ← fresh `hu
-  let chain (fields : Array Fld) (order : Array Nat) : TermElabM Term := do
-    let mut t ← `(ExactJSON.Derive.Agree.nil)
-    for i in order.reverse do
-      let fa ← if fields[i]!.recursive then pure (⟨h⟩ : Term) else `(fun _ _ => rfl)
-      t ← `(ExactJSON.Derive.Agree.cons $fa $t)
-    return t
   let mut t ← `(ExactJSON.Derive.Agree.nil)
   for c in ctors.reverse do
     let pa ← match c.shape with
       | .noArgs => `(fun _ _ => rfl)
-      | .single => `(fun $u $hu => ExactJSON.Derive.firstView_agree $(← chain c.fields #[0]) $u $hu)
+      | .single => `(fun $u $hu => ExactJSON.Derive.firstView_agree $(← agreeChain h c.fields #[0] false) $u $hu)
       | .positional => `(fun $u $hu => ExactJSON.Derive.itemsView_agree
-          (ExactJSON.Derive.Agree.mono (Nat.le_of_lt $hu) $(← chain c.fields (Array.range c.fields.size))))
+          (ExactJSON.Derive.Agree.mono (Nat.le_of_lt $hu) $(← agreeChain h c.fields (Array.range c.fields.size) false)))
       | .named => `(fun $u $hu => ExactJSON.Derive.keepWith_agree
-          (ExactJSON.Derive.Agree.mono (Nat.le_of_lt $hu) $(← chain c.fields (keyOrder c.fields))))
+          (ExactJSON.Derive.Agree.mono (Nat.le_of_lt $hu) $(← agreeChain h c.fields (keyOrder c.fields) true)))
     t ← `(ExactJSON.Derive.Agree.cons $pa $t)
   `(fun $self $self' $v $h => ExactJSON.Derive.keepWith_agree (v := $v) $t)
+
+def recordRespects (fields : Array Fld) : TermElabM Term := do
+  let self ← fresh `self
+  let self' ← fresh `self'
+  let v ← fresh `v
+  let h ← fresh `h
+  `(fun $self $self' $v $h => ExactJSON.Derive.keepWith_agree (v := $v) $(← agreeChain h fields (keyOrder fields) true))
 
 def mkFromValueCmds (declName : Name) : TermElabM (Array Command) := do
   let indVal ← getConstInfoInduct declName
@@ -1515,22 +1746,40 @@ def mkFromValueCmds (declName : Name) : TermElabM (Array Command) := do
     `(instance $(mkIdent ctx.instName):ident $binders:bracketedBinder* : ExactJSON.FromValue $(ps.indType) :=
       ⟨$auxFrom, $view⟩)
   let idView ← `(id)
+  let plain : Fld → Bool → TermElabM Term := fun _ _ => `(ExactJSON.fromValue?)
+  let decode ← fresh `decode
+  let readRec : Fld → Bool → TermElabM Term := readerOf decode
+  let viewSelf ← `(ExactJSON.FromValue.view (α := $(ps.indType)))
   if isStructure (← getEnv) declName then
     let fields ← structFields indVal
     let lam ← structLambda fields ps.indType
-    let r ← readerTerm fields lam (fun _ => ⟨mkIdent ``ExactJSON.fromValue?⟩) true (fields[·]!.key) (keyOrder fields)
-    let views ← viewChain fields lam ps.indType true (fields[·]!.key) (keyOrder fields) idView
-    return #[← `(def $auxFrom:ident $binders:bracketedBinder* ($v : ExactJSON.Value) : $resultType :=
-        ExactJSON.Derive.decodeFields $(typeLabel declName) $(← schemaTerm fields) $r $v),
-      ← inst (← `(fun $v => ExactJSON.Value.keepWith $views $v))]
+    if !fields.any (·.recursive) then
+      let r ← readerTerm fields lam plain true (fields[·]!.key) (keyOrder fields)
+      let views ← viewChain fields lam ps.indType true (fields[·]!.key) (keyOrder fields) idView
+      return #[← `(def $auxFrom:ident $binders:bracketedBinder* ($v : ExactJSON.Value) : $resultType :=
+          ExactJSON.Derive.decodeFields $(typeLabel declName) $(← schemaTerm fields) $r $v),
+        ← inst (← `(fun $v => ExactJSON.Value.keepWith $views $v))]
+    let r ← readerTerm fields lam readRec true (fields[·]!.key) (keyOrder fields)
+    let self ← fresh `self
+    let vstep ← `(fun $self $v => ExactJSON.Value.keepWith
+      $(← viewChain fields lam ps.indType true (fields[·]!.key) (keyOrder fields) self) $v)
+    return #[
+      ← `(def $auxStep:ident $binders:bracketedBinder* ($decode : ExactJSON.Value → $resultType) ($v : ExactJSON.Value) :
+        $resultType := ExactJSON.Derive.decodeFields $(typeLabel declName) $(← schemaTerm fields) $r $v),
+      ← `(def $auxFrom:ident $binders:bracketedBinder* ($v : ExactJSON.Value) : $resultType :=
+        ExactJSON.Derive.fix $auxStep $v),
+      ← inst (← `(fun $v => ExactJSON.Derive.fixView $vstep $v)),
+      ← `(theorem $(auxName declName "view_eq"):ident $binders:bracketedBinder* ($v : ExactJSON.Value) :
+        ExactJSON.FromValue.view (α := $(ps.indType)) $v =
+          ExactJSON.Value.keepWith $(← viewChain fields lam ps.indType true (fields[·]!.key) (keyOrder fields) viewSelf) $v :=
+        ExactJSON.Derive.fixView_eq (step := $vstep) $(← recordRespects fields) $v)]
   let ctors := sortByKey (← ctorsOf indVal) (·.tag)
   if !indVal.isRec then
-    let alts ← ctors.mapM fun c => decodeAlt c fun _ => ⟨mkIdent ``ExactJSON.fromValue?⟩
+    let alts ← ctors.mapM fun c => decodeAlt c plain
     return #[← `(def $auxFrom:ident $binders:bracketedBinder* ($v : ExactJSON.Value) : $resultType :=
         ExactJSON.Derive.decodeTagged [$alts,*] $v),
       ← inst (← `(fun $v => ExactJSON.Value.keepWith $(← altViews ctors ps.indType idView) $v))]
-  let decode ← fresh `decode
-  let alts ← ctors.mapM fun c => decodeAlt c fun f => if f.recursive then ⟨decode⟩ else ⟨mkIdent ``ExactJSON.fromValue?⟩
+  let alts ← ctors.mapM fun c => decodeAlt c readRec
   return #[
     ← `(def $auxStep:ident $binders:bracketedBinder* ($decode : ExactJSON.Value → $resultType) ($v : ExactJSON.Value) :
       $resultType := ExactJSON.Derive.decodeTagged [$alts,*] $v),
@@ -1539,7 +1788,7 @@ def mkFromValueCmds (declName : Name) : TermElabM (Array Command) := do
     ← inst (← `(fun $v => ExactJSON.Derive.fixView $(← viewStepTerm ctors ps.indType) $v)),
     ← `(theorem $(auxName declName "view_eq"):ident $binders:bracketedBinder* ($v : ExactJSON.Value) :
       ExactJSON.FromValue.view (α := $(ps.indType)) $v =
-        ExactJSON.Value.keepWith $(← altViews ctors ps.indType (← `(ExactJSON.FromValue.view (α := $(ps.indType))))) $v :=
+        ExactJSON.Value.keepWith $(← altViews ctors ps.indType viewSelf) $v :=
       ExactJSON.Derive.fixView_eq (step := $(← viewStepTerm ctors ps.indType)) $(← respectsTerm ctors) $v)]
 
 def fitsTerm (fields : Array Fld) (order : Array Nat) : TermElabM Term := do
@@ -1548,27 +1797,95 @@ def fitsTerm (fields : Array Fld) (order : Array Nat) : TermElabM Term := do
     t ← if fields[i]!.optional then `(ExactJSON.Derive.Fits.opt $t) else `(ExactJSON.Derive.Fits.req $t)
   return t
 
-def readsTerm (fields : Array Fld) (lam : Term) (order : Array Nat) (useOpt : Bool) (fact : Nat → TermElabM Term)
-    (value : Nat → Term) : TermElabM Term := do
+def readsTerm (lam : Term) (order : Array Nat) (fact : Nat → TermElabM Term) (value : Nat → Term) : TermElabM Term := do
   let mut t ← `(ExactJSON.Derive.Reads.pure (b := $lam))
   let mut done : Array Term := #[]
   for i in order do
-    let h ← if useOpt && fields[i]!.optional then
-        `(ExactJSON.Derive.opt_map ExactJSON.LawfulValue.fromValue_toValue $(← fact i))
-      else `(ExactJSON.Derive.req_some $(← fact i))
     let g ← if done.isEmpty then pure lam else `($lam $done*)
-    t ← `(ExactJSON.Derive.Reads.ap (g := $g) (a := $(value i)) $t $h)
+    t ← `(ExactJSON.Derive.Reads.ap (g := $g) (a := $(value i)) $t $(← fact i))
     done := done.push (value i)
   return t
 
-def allValidTerm (fields : Array Fld) (order : Array Nat) (access : Nat → Term) (valid : Nat → TermElabM Term) :
-    TermElabM Term := do
+def allValidTerm (order : Array Nat) (entry : Nat → Term → TermElabM Term) : TermElabM Term := do
   let mut t ← `(ExactJSON.Derive.AllValid.nil)
   for i in order.reverse do
-    t ← if fields[i]!.optional then
-        `(ExactJSON.Derive.AllValid.map ExactJSON.LawfulValue.toValue_valid $(access i) $t)
-      else `(ExactJSON.Derive.AllValid.some $(← valid i) $t)
+    t ← entry i t
   return t
+
+def keepsN (ihk : Term) : Nest → TermElabM Term
+  | .self => pure ihk
+  | .closed => `(fun w => (ExactJSON.LawfulValue.view_part w).null_iff)
+  | .array _ | .list _ => `(ExactJSON.Derive.keeps_arrView _)
+  | .option n => keepsN ihk n
+  | .prod _ _ => `(ExactJSON.Derive.keeps_prodView _ _)
+
+def nnN : Nest → TermElabM Term
+  | .self | .closed => `(ExactJSON.NotNull.toValue_ne_null)
+  | .array _ => `(ExactJSON.Derive.arrEnc_ne_null _)
+  | .list _ => `(ExactJSON.Derive.listEnc_ne_null _)
+  | .prod _ _ => `(ExactJSON.Derive.prodEnc_ne_null _ _)
+  | .option _ => throwError "an option of an option"
+
+def lawN (ihv ihk : Term) : Nest → TermElabM Term
+  | .self => pure ihv
+  | .closed => `(ExactJSON.LawfulValue.fromValue_iff)
+  | .array n => do `(ExactJSON.Derive.lawful_arr $(← lawN ihv ihk n))
+  | .list n => do `(ExactJSON.Derive.lawful_list $(← lawN ihv ihk n))
+  | .option n => do `(ExactJSON.Derive.lawful_opt $(← lawN ihv ihk n) $(← keepsN ihk n) $(← nnN n))
+  | .prod a b => do `(ExactJSON.Derive.lawful_prod $(← lawN ihv ihk a) $(← lawN ihv ihk b))
+
+def partsN (h : Term) : Nest → TermElabM Term
+  | .self => pure h
+  | .closed => `(fun u _ => ExactJSON.LawfulValue.view_part u)
+  | .array n | .list n => do `(ExactJSON.Derive.parts_arr $(← partsN h n))
+  | .option n => partsN h n
+  | .prod a b => do `(ExactJSON.Derive.parts_prod $(← partsN h a) $(← partsN h b))
+
+def rtN (ih : Term) : Nest → Term → Term → TermElabM Term
+  | .self, x, d => `($ih $x $d)
+  | .closed, x, _ => `(ExactJSON.LawfulValue.fromValue_toValue $x)
+  | .array n, _, d => do
+    let y ← fresh `y
+    let hy ← fresh `hy
+    `(ExactJSON.Derive.arrRead_arrEnc fun $y $hy =>
+      $(← rtN ih n y (← `(Nat.lt_of_le_of_lt (ExactJSON.Derive.depth_arrEnc $hy) $d))))
+  | .list n, _, d => do
+    let y ← fresh `y
+    let hy ← fresh `hy
+    `(ExactJSON.Derive.listRead_listEnc fun $y $hy =>
+      $(← rtN ih n y (← `(Nat.lt_of_le_of_lt (ExactJSON.Derive.depth_listEnc $hy) $d))))
+  | .option n, _, d => do
+    let y ← fresh `y
+    let hy ← fresh `hy
+    `(ExactJSON.Derive.optRead_optEnc (fun $y $hy =>
+      $(← rtN ih n y (← `(Nat.lt_of_le_of_lt (ExactJSON.Derive.depth_optEnc $hy) $d)))) $(← nnN n))
+  | .prod a b, x, d => do
+    `(ExactJSON.Derive.prodRead_prodEnc
+      $(← rtN ih a (← `(Prod.fst $x)) (← `(Nat.lt_of_le_of_lt ExactJSON.Derive.depth_prodEnc₁ $d)))
+      $(← rtN ih b (← `(Prod.snd $x)) (← `(Nat.lt_of_le_of_lt ExactJSON.Derive.depth_prodEnc₂ $d))))
+
+def validN (ih : Term) : Nest → Term → Term → TermElabM Term
+  | .self, x, d => `($ih $x $d)
+  | .closed, x, _ => `(ExactJSON.LawfulValue.toValue_valid $x)
+  | .array n, _, d => do
+    let y ← fresh `y
+    let hy ← fresh `hy
+    `(ExactJSON.Derive.valid_arrEnc fun $y $hy =>
+      $(← validN ih n y (← `(Nat.lt_of_le_of_lt (ExactJSON.Derive.depth_arrEnc $hy) $d))))
+  | .list n, _, d => do
+    let y ← fresh `y
+    let hy ← fresh `hy
+    `(ExactJSON.Derive.valid_listEnc fun $y $hy =>
+      $(← validN ih n y (← `(Nat.lt_of_le_of_lt (ExactJSON.Derive.depth_listEnc $hy) $d))))
+  | .option n, _, d => do
+    let y ← fresh `y
+    let hy ← fresh `hy
+    `(ExactJSON.Derive.valid_optEnc fun $y $hy =>
+      $(← validN ih n y (← `(Nat.lt_of_le_of_lt (ExactJSON.Derive.depth_optEnc $hy) $d))))
+  | .prod a b, x, d => do
+    `(ExactJSON.Derive.valid_prodEnc
+      $(← validN ih a (← `(Prod.fst $x)) (← `(Nat.lt_of_le_of_lt ExactJSON.Derive.depth_prodEnc₁ $d)))
+      $(← validN ih b (← `(Prod.snd $x)) (← `(Nat.lt_of_le_of_lt ExactJSON.Derive.depth_prodEnc₂ $d))))
 
 private def rflPat : Ident := mkIdent `rfl
 
@@ -1602,8 +1919,9 @@ private def nilTacs (es : Array Ident) (hlen : Ident) : TermElabM (Array (TSynta
   return #[← `(tactic| have $hnil:ident := ExactJSON.Derive.nil_of_length (l := [$esTerms,*]) $hlen),
     ← `(tactic| subst $hnil:ident)]
 
-private def recordForward (fields : Array Fld) (order : Array Nat) (useOpt : Bool) (lawfulOf : Fld → Term)
-    (name schema views sorted ok : Term) (wrap : Term → TermElabM Term) : TermElabM (Array (TSyntax `tactic)) := do
+private def recordForward (fields : Array Fld) (order : Array Nat) (useOpt : Bool)
+    (lawfulOf : Fld → Bool → TermElabM Term) (name schema views sorted ok : Term) (wrap : Term → TermElabM Term)
+    (pre : Array (TSyntax `tactic)) : TermElabM (Array (TSyntax `tactic)) := do
   let es ← fresh `es
   let rest ← fresh `rest
   let hf ← fresh `hf
@@ -1614,11 +1932,11 @@ private def recordForward (fields : Array Fld) (order : Array Nat) (useOpt : Boo
   for k in (Array.range order.size).reverse do
     let f := fields[order[k]!]!
     let lemma ← if useOpt && f.optional then `(ExactJSON.Derive.opt_view) else `(ExactJSON.Derive.req_view)
-    seen ← `(ExactJSON.Derive.seeAll_cons ($lemma $(hIds[k]!) $(lawfulOf f)) $seen)
+    seen ← `(ExactJSON.Derive.seeAll_cons ($lemma $(hIds[k]!) $(← lawfulOf f useOpt)) $seen)
   let body ← `((ExactJSON.Derive.keepWith_of_fields (name := $name) (schema := $schema) (views := $views) rfl $sorted
     $hf).trans (congrArg (ExactJSON.Derive.record $schema) $seen))
   return #[← `(tactic| obtain ⟨$es:ident, $rest:ident, $hf:ident, $hlen:ident, $hr:ident⟩ := $ok)] ++ chain ++
-    (← nilTacs eIds hlen) ++ #[← `(tactic| exact $(← wrap body))]
+    (← nilTacs eIds hlen) ++ pre ++ #[← `(tactic| exact $(← wrap body))]
 
 private def readsWith (lam : Term) (values : Array Term) (facts : Array Term) : TermElabM Term := do
   let mut t ← `(ExactJSON.Derive.Reads.pure (b := $lam))
@@ -1629,9 +1947,9 @@ private def readsWith (lam : Term) (values : Array Term) (facts : Array Term) : 
     done := done.push values[k]!
   return t
 
-private def recordBackward (fields : Array Fld) (order : Array Nat) (useOpt : Bool) (lawfulOf : Fld → Term)
-    (name schema views sorted fits entries : Term) (hw : Ident) (lam r : Term) (values : Array Term)
-    (wrap : Term → TermElabM Term) : TermElabM (Array (TSyntax `tactic)) := do
+private def recordBackward (fields : Array Fld) (order : Array Nat) (useOpt : Bool)
+    (lawfulOf : Fld → Bool → TermElabM Term) (name schema views sorted fits entries : Term) (hw : Ident) (lam r : Term)
+    (values : Array Term) (wrap : Term → TermElabM Term) : TermElabM (Array (TSyntax `tactic)) := do
   let es ← fresh `es
   let hf ← fresh `hf
   let hs ← fresh `hs
@@ -1646,7 +1964,7 @@ private def recordBackward (fields : Array Fld) (order : Array Nat) (useOpt : Bo
       ExactJSON.Derive.seeAll_cons_inv $hs))
     let f := fields[order[k]!]!
     let lemma ← if useOpt && f.optional then `(ExactJSON.Derive.opt_see) else `(ExactJSON.Derive.req_see)
-    facts := facts.push (← `($lemma $hv $(lawfulOf f)))
+    facts := facts.push (← `($lemma $hv $(← lawfulOf f useOpt)))
   tacs := tacs.push (← `(tactic| obtain $rflPat:ident := ExactJSON.Derive.seeAll_nil_inv $hs))
   let reads ← readsWith lam values facts
   tacs := tacs.push (← `(tactic| exact $(← wrap (← `(ExactJSON.Derive.decodeFields_of_fields (r := $r) $hf $reads)))))
@@ -1662,18 +1980,59 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
   let ps ← params indVal
   let binders ← instBinders ps [``ToValue, ``FromValue, ``LawfulValue]
   let instName := mkIdent (← mkInstName ``LawfulValue declName)
+  let env ← getEnv
   let x ← fresh `x
   let w ← fresh `w
   let h ← fresh `h
   let hw ← fresh `hw
+  let ih ← fresh `ih
+  let ihv ← fresh `ihv
+  let ihk ← fresh `ihk
+  let view ← fresh `view
+  let decode ← fresh `decode
+  let a ← fresh `a
   let lawfulField : Term := ⟨mkIdent ``ExactJSON.LawfulValue.fromValue_iff⟩
-  let fieldPart (h : Option Ident) (f : Fld) : TermElabM Term :=
-    if f.recursive then pure ⟨h.get!⟩ else `(fun u _ => ExactJSON.LawfulValue.view_part u)
-  let chainPart (h : Option Ident) (fields : Array Fld) (order : Array Nat) : TermElabM Term := do
+  let lawfulOf (f : Fld) (useOpt : Bool) : TermElabM Term :=
+    match f.nestAt useOpt with
+    | some n => lawN ihv ihk n
+    | none => pure lawfulField
+  let fieldPart (h : Option Ident) (f : Fld) (useOpt : Bool) : TermElabM Term :=
+    match f.nestAt useOpt, h with
+    | some n, some h => partsN h n
+    | _, _ => `(fun u _ => ExactJSON.LawfulValue.view_part u)
+  let chainPart (h : Option Ident) (fields : Array Fld) (order : Array Nat) (useOpt : Bool) : TermElabM Term := do
     let mut t ← `(ExactJSON.Derive.PartsBelow.nil)
     for i in order.reverse do
-      t ← `(ExactJSON.Derive.PartsBelow.cons $(← fieldPart h fields[i]!) $t)
+      t ← `(ExactJSON.Derive.PartsBelow.cons $(← fieldPart h fields[i]! useOpt) $t)
     return t
+  let entryFact (f : Fld) (useOpt : Bool) (acc : Term) (depth : TermElabM Term) (depthSome : Term → TermElabM Term) :
+      TermElabM Term :=
+    match f.nestAt useOpt, useOpt && f.optional with
+    | none, true => `(ExactJSON.Derive.opt_map ExactJSON.LawfulValue.fromValue_toValue $acc)
+    | none, false => `(ExactJSON.Derive.req_some (ExactJSON.LawfulValue.fromValue_toValue $acc))
+    | some n, false => do `(ExactJSON.Derive.req_some $(← rtN ih n acc (← depth)))
+    | some n, true => do
+      let b ← fresh `b
+      let hb ← fresh `hb
+      `(ExactJSON.Derive.opt_map_of fun $b $hb => $(← rtN ih n b (← depthSome hb)))
+  let rawFact (f : Fld) (acc : Term) (depth : TermElabM Term) : TermElabM Term :=
+    match f.nest with
+    | some n => do rtN ih n acc (← depth)
+    | none => `(ExactJSON.LawfulValue.fromValue_toValue $acc)
+  let entryValid (f : Fld) (useOpt : Bool) (acc : Term) (depth : TermElabM Term) (depthSome : Term → TermElabM Term)
+      (t : Term) : TermElabM Term :=
+    match f.nestAt useOpt, useOpt && f.optional with
+    | none, true => `(ExactJSON.Derive.AllValid.map ExactJSON.LawfulValue.toValue_valid $acc $t)
+    | none, false => `(ExactJSON.Derive.AllValid.some (ExactJSON.LawfulValue.toValue_valid $acc) $t)
+    | some n, false => do `(ExactJSON.Derive.AllValid.some $(← validN ih n acc (← depth)) $t)
+    | some n, true => do
+      let b ← fresh `b
+      let hb ← fresh `hb
+      `(ExactJSON.Derive.AllValid.map_of (fun $b $hb => $(← validN ih n b (← depthSome hb))) $t)
+  let rawValid (f : Fld) (acc : Term) (depth : TermElabM Term) : TermElabM Term :=
+    match f.nest with
+    | some n => do validN ih n acc (← depth)
+    | none => `(ExactJSON.LawfulValue.toValue_valid $acc)
   let mkCmds (iff rt viewPart valid : Term) : TermElabM (Array Command) := do
     return #[
       ← `(theorem $auxIff:ident $binders:bracketedBinder* ($x : $(ps.indType)) ($w : ExactJSON.Value) :
@@ -1687,46 +2046,85 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
         view_part := $viewPart
         toValue_valid := $valid)]
   let idView ← `(id)
-  if isStructure (← getEnv) declName then
+  if isStructure env declName then
     let fields ← structFields indVal
     let order := keyOrder fields
-    let access ← (Array.range fields.size).mapM fun i => `($x.$(mkIdent fields[i]!.name):ident)
     let lam ← structLambda fields ps.indType
-    let b ← if fields.isEmpty then pure lam else `($lam $(order.map (access[·]!))*)
-    let reads ← readsTerm fields lam order true (fun i =>
-      if fields[i]!.optional then pure access[i]! else `(ExactJSON.LawfulValue.fromValue_toValue $(access[i]!)))
-      (access[·]!)
-    let valid ← allValidTerm fields order (access[·]!) fun i => `(ExactJSON.LawfulValue.toValue_valid $(access[i]!))
-    let r ← readerTerm fields lam (fun _ => ⟨mkIdent ``ExactJSON.fromValue?⟩) true (fields[·]!.key) order
-    let es ← order.mapM fun i => entryTerm auxTo fields[i]! access[i]!
     let schema ← schemaTerm fields
     let sorted ← keysSorted (sortedKeys fields)
-    let views ← viewChain fields lam ps.indType true (fields[·]!.key) order idView
     let name := typeLabel declName
-    let fwd ← recordForward fields order true (fun _ => lawfulField) name schema views sorted
-      (← `(ExactJSON.Derive.decodeFields_ok (name := $name) (schema := $schema) (r := $r) (v := $w) (b := $x) $h)) pure
-    let bwd ← recordBackward fields order true (fun _ => lawfulField) name schema views sorted
-      (← fitsTerm fields order) (← `([$es,*])) hw lam r (order.map (access[·]!)) pure
-    let iff ← `(⟨fun $h => by $(← seqOf fwd), fun $hw => by $(← seqOf bwd)⟩)
-    let rt ← `(ExactJSON.Derive.decodeFields_record (name := $name) (schema := $schema) (es := [$es,*]) (r := $r)
-      (b := $b) $sorted $(← fitsTerm fields order) $reads)
-    let validT ← `(fun $x => ExactJSON.Derive.valid_record (schema := $schema) $sorted $valid)
-    let viewPart ← `(fun $w => ExactJSON.Derive.keepWith_partBelow $(← chainPart none fields order))
+    let fits ← fitsTerm fields order
+    if !fields.any (·.recursive) then
+      let access ← (Array.range fields.size).mapM fun i => `($x.$(mkIdent fields[i]!.name):ident)
+      let b ← if fields.isEmpty then pure lam else `($lam $(order.map (access[·]!))*)
+      let none' : TermElabM Term := `(rfl)
+      let reads ← readsTerm lam order (fun i => entryFact fields[i]! true access[i]! none' fun _ => none') (access[·]!)
+      let valid ← allValidTerm order fun i t => entryValid fields[i]! true access[i]! none' (fun _ => none') t
+      let r ← readerTerm fields lam (fun _ _ => `(ExactJSON.fromValue?)) true (fields[·]!.key) order
+      let es ← order.mapM fun i => entryTerm auxTo false fields[i]! access[i]!
+      let views ← viewChain fields lam ps.indType true (fields[·]!.key) order idView
+      let fwd ← recordForward fields order true (fun _ _ => pure lawfulField) name schema views sorted
+        (← `(ExactJSON.Derive.decodeFields_ok (name := $name) (schema := $schema) (r := $r) (v := $w) (b := $x) $h)) pure
+        #[]
+      let bwd ← recordBackward fields order true (fun _ _ => pure lawfulField) name schema views sorted fits
+        (← `([$es,*])) hw lam r (order.map (access[·]!)) pure
+      let iff ← `(⟨fun $h => by $(← seqOf fwd), fun $hw => by $(← seqOf bwd)⟩)
+      let rt ← `(ExactJSON.Derive.decodeFields_record (name := $name) (schema := $schema) (es := [$es,*]) (r := $r)
+        (b := $b) $sorted $fits $reads)
+      let validT ← `(fun $x => ExactJSON.Derive.valid_record (schema := $schema) $sorted $valid)
+      let viewPart ← `(fun $w => ExactJSON.Derive.keepWith_partBelow $(← chainPart none fields order true))
+      return ← mkCmds iff rt viewPart validT
+    let ctor := (← ctorsOf indVal)[0]!
+    let vars ← fields.mapM fun _ => fresh `a
+    let pat ← ctorPattern indVal ctor vars
+    let acc : Array Term := vars.map (⟨·.raw⟩)
+    let unfold := unfoldName declName ctor
+    let b ← if fields.isEmpty then pure lam else `($lam $(order.map (acc[·]!))*)
+    let r ← readerTerm fields lam (readerOf ⟨decode⟩) true (fields[·]!.key) order
+    let es ← order.mapM fun i => entryTerm auxTo false fields[i]! acc[i]!
+    let self ← fresh `self
+    let sv ← fresh `v
+    let vstep ← `(fun $self $sv => ExactJSON.Value.keepWith
+      $(← viewChain fields lam ps.indType true (fields[·]!.key) order self) $sv)
+    let views ← viewChain fields lam ps.indType true (fields[·]!.key) order view
+    let depth (i : Nat) : TermElabM Term := do
+      `(ExactJSON.Derive.depth_record $fits $(← memTerm (order.idxOf i)))
+    let depthSome (i : Nat) (hb : Term) : TermElabM Term := do
+      `(ExactJSON.Derive.depth_record $fits (ExactJSON.Derive.mem_of_map_some $hb $(← memTerm (order.idxOf i))))
+    let reads ← readsTerm lam order (fun i => entryFact fields[i]! true acc[i]! (depth i) (depthSome i)) (acc[·]!)
+    let valid ← allValidTerm order fun i t => entryValid fields[i]! true acc[i]! (depth i) (depthSome i) t
+    let unfoldTac ← `(tactic| rw [$unfold:ident])
+    let fwd ← recordForward fields order true lawfulOf name schema views sorted
+      (← `(ExactJSON.Derive.decodeFields_ok (name := $name) (schema := $schema) (r := $r) (v := $w) $h)) pure #[unfoldTac]
+    let bwd ← recordBackward fields order true lawfulOf name schema views sorted fits (← `([$es,*])) hw lam r
+      (order.map (acc[·]!)) pure
+    let bwdAlt ← `(matchAltExpr| | $pat:term, $hw:ident => by
+      $(← seqOf (#[← `(tactic| rw [$unfold:ident] at $hw:ident)] ++ bwd)))
+    let iff ← `(ExactJSON.Derive.fix_iff $auxStep $vstep $auxTo (fun $a => ExactJSON.NotNull.toValue_ne_null $a)
+      (fun $a => match $a:ident with | $pat:term => by rw [$unfold:ident]; exact ExactJSON.Derive.record_ne_boolean)
+      (fun $decode $view $ihv $ihk $a $w => ⟨fun $h => by $(← seqOf fwd),
+        fun $hw => match $a:ident, $hw:ident with $bwdAlt:matchAlt⟩)
+      (fun _ => ExactJSON.Derive.keeps_keepWith _) $x $w)
+    let rt ← `(ExactJSON.Derive.fix_ok $auxStep $auxTo (fun $decode $a $ih => match $a:ident with
+      | $pat:term => by
+        rw [$unfold:ident] at $ih:ident ⊢
+        exact ExactJSON.Derive.decodeFields_record (name := $name) (schema := $schema) (es := [$es,*]) (r := $r)
+          (b := $b) $sorted $fits $reads) $x)
+    let validT ← `(ExactJSON.Derive.valid_of_depth $auxTo (fun $a $ih => match $a:ident with
+      | $pat:term => by
+        rw [$unfold:ident] at $ih:ident ⊢
+        exact ExactJSON.Derive.valid_record (schema := $schema) $sorted $valid))
+    let pself ← fresh `self
+    let pv ← fresh `v
+    let ph ← fresh `h
+    let viewPart ← `(ExactJSON.Derive.fixView_part (step := $vstep)
+      (fun $pself $pv $ph => ExactJSON.Derive.keepWith_partBelow (v := $pv) $(← chainPart (some ph) fields order true)))
     return ← mkCmds iff rt viewPart validT
   let ctors ← ctorsOf indVal
+  let wf := isWF env indVal (ctors.flatMap (·.fields))
   let sorted := sortByKey ctors (·.tag)
   let tags := sorted.map (strLit ·.tag)
   let hn ← fresh `hn
-  let ih ← fresh `ih
-  let ihv ← fresh `ihv
-  let view ← fresh `view
-  let fieldFact (vars : Array Ident) (ctor : Ctor) (depth : Nat → TermElabM Term) (i : Nat) : TermElabM Term :=
-    if ctor.fields[i]!.recursive then do `($ih $(vars[i]!) $(← depth i))
-    else if ctor.fields[i]!.optional && ctor.shape matches .named then pure vars[i]!
-    else `(ExactJSON.LawfulValue.fromValue_toValue $(vars[i]!))
-  let fieldValid (vars : Array Ident) (ctor : Ctor) (depth : Nat → TermElabM Term) (i : Nat) : TermElabM Term :=
-    if ctor.fields[i]!.recursive then do `($ih $(vars[i]!) $(← depth i))
-    else `(ExactJSON.LawfulValue.toValue_valid $(vars[i]!))
   let depthOf (ctor : Ctor) (i : Nat) : TermElabM Term := do
     match ctor.shape with
     | .noArgs | .single => `(ExactJSON.Derive.depth_ofTag_some)
@@ -1734,54 +2132,68 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
     | .named =>
       let order := keyOrder ctor.fields
       `(ExactJSON.Derive.depth_ofTag_record $(← fitsTerm ctor.fields order) $(← memTerm (order.idxOf i)))
-  let decode ← fresh `decode
-  let readField (f : Fld) : Term := if f.recursive then ⟨decode⟩ else ⟨mkIdent ``ExactJSON.fromValue?⟩
-  let encField (f : Fld) (x : Ident) : TermElabM Term :=
-    if f.recursive then `($auxTo $x) else `(ExactJSON.toValue $x)
+  let depthSomeOf (ctor : Ctor) (i : Nat) (hb : Term) : TermElabM Term := do
+    let order := keyOrder ctor.fields
+    `(ExactJSON.Derive.depth_ofTag_record $(← fitsTerm ctor.fields order)
+      (ExactJSON.Derive.mem_of_map_some $hb $(← memTerm (order.idxOf i))))
+  let readField : Fld → Bool → TermElabM Term := readerOf ⟨decode⟩
+  let unfoldPre (c : Ctor) (hyps : Array Ident) (goal : Bool := true) : TermElabM (Array (TSyntax `tactic)) := do
+    if !wf then return #[]
+    let u := unfoldName declName c
+    match hyps[0]?, goal with
+    | none, _ => return #[← `(tactic| rw [$u:ident])]
+    | some hyp, true => return #[← `(tactic| rw [$u:ident] at $hyp:ident ⊢)]
+    | some hyp, false => return #[← `(tactic| rw [$u:ident] at $hyp:ident)]
   let roundTrip (ctor : Ctor) (vars : Array Ident) : TermElabM Term := do
-    let fact := fieldFact vars ctor (depthOf ctor)
     let j := (sorted.findIdx? (·.name == ctor.name)).getD 0
     let alts ← sorted.mapM fun c => decodeAlt c readField
     let head ← `(tactic| refine (ExactJSON.Derive.decodeTagged_ofTag (alts := [$alts,*]) (n := $(strLit ctor.tag))
-      (p := $(← ctorPayload auxTo ctor vars)) (alt := $(← decodeAltBody ctor readField))
+      (p := $(← ctorPayload auxTo false ctor vars)) (alt := $(← decodeAltBody ctor readField))
       (by exact ExactJSON.nodup_of_increase $hn) (by exact $(← memTerm j))).trans ?_)
     let payload ← match ctor.shape with
       | .noArgs => `(ExactJSON.Derive.noArgs_none)
-      | .single => do `(ExactJSON.Derive.withPayload_map (f := $(← ctorLambda ctor #[0])) $(← fact 0))
+      | .single => do
+        `(ExactJSON.Derive.withPayload_map (f := $(← ctorLambda ctor #[0]))
+          $(← rawFact ctor.fields[0]! ⟨vars[0]!.raw⟩ (depthOf ctor 0)))
       | .positional => do
         let order := Array.range ctor.fields.size
         let lam ← ctorLambda ctor order
         let b ← `($lam $(order.map (fun i => (⟨vars[i]!.raw⟩ : Term)))*)
         let r ← readerTerm ctor.fields lam readField false (fun i => s!"[{i}]") order
-        let xs ← order.mapM fun i => encField ctor.fields[i]! vars[i]!
+        let xs ← order.mapM fun i => itemTerm auxTo false ctor.fields[i]! ⟨vars[i]!.raw⟩
         `(ExactJSON.Derive.withPayload_items (xs := [$xs,*]) (r := $r) (b := $b) rfl
-          $(← readsTerm ctor.fields lam order false fact (fun i => ⟨vars[i]!.raw⟩)))
+          $(← readsTerm lam order (fun i => entryFact ctor.fields[i]! false ⟨vars[i]!.raw⟩ (depthOf ctor i) fun _ => `(rfl))
+            (fun i => ⟨vars[i]!.raw⟩)))
       | .named => do
         let order := keyOrder ctor.fields
         let lam ← ctorLambda ctor order
         let b ← `($lam $(order.map (fun i => (⟨vars[i]!.raw⟩ : Term)))*)
         let r ← readerTerm ctor.fields lam readField true (ctor.fields[·]!.key) order
-        let es ← order.mapM fun i => entryTerm auxTo ctor.fields[i]! ⟨vars[i]!.raw⟩
+        let es ← order.mapM fun i => entryTerm auxTo false ctor.fields[i]! ⟨vars[i]!.raw⟩
         `(ExactJSON.Derive.withPayload_fields (name := $(strLit ctor.tag)) (schema := $(← schemaTerm ctor.fields))
           (es := [$es,*]) (r := $r) (b := $b) $(← keysSorted (sortedKeys ctor.fields))
-          $(← fitsTerm ctor.fields order) $(← readsTerm ctor.fields lam order true fact (fun i => ⟨vars[i]!.raw⟩)))
-    `(by $head:tactic; exact $payload)
+          $(← fitsTerm ctor.fields order)
+          $(← readsTerm lam order (fun i => entryFact ctor.fields[i]! true ⟨vars[i]!.raw⟩ (depthOf ctor i) (depthSomeOf ctor i))
+            (fun i => ⟨vars[i]!.raw⟩)))
+    let pre ← unfoldPre ctor #[ih]
+    `(by $(← seqOf (pre ++ #[head, ← `(tactic| exact $payload)])))
   let validity (ctor : Ctor) (vars : Array Ident) : TermElabM Term := do
-    let v := fieldValid vars ctor (depthOf ctor)
-    match ctor.shape with
-    | .noArgs => `(ExactJSON.Derive.valid_ofTag_none)
-    | .single => do `(ExactJSON.Derive.valid_ofTag_some $(← v 0))
-    | .positional => do
-      let mut t ← `(ExactJSON.Derive.itemsValid_nil)
-      for i in (Array.range ctor.fields.size).reverse do
-        t ← `(ExactJSON.Derive.itemsValid_cons $(← v i) $t)
-      `(ExactJSON.Derive.valid_ofTag_some (ExactJSON.Derive.valid_array $t))
-    | .named => do
-      let order := keyOrder ctor.fields
-      `(ExactJSON.Derive.valid_ofTag_some (ExactJSON.Derive.valid_record (schema := $(← schemaTerm ctor.fields))
-        $(← keysSorted (sortedKeys ctor.fields))
-        $(← allValidTerm ctor.fields order (fun i => vars[i]!) v)))
-  let lawfulOf (f : Fld) : Term := if f.recursive then ⟨ihv⟩ else lawfulField
+    let v (i : Nat) := rawValid ctor.fields[i]! ⟨vars[i]!.raw⟩ (depthOf ctor i)
+    let t ← match ctor.shape with
+      | .noArgs => `(ExactJSON.Derive.valid_ofTag_none)
+      | .single => do `(ExactJSON.Derive.valid_ofTag_some $(← v 0))
+      | .positional => do
+        let mut t ← `(ExactJSON.Derive.itemsValid_nil)
+        for i in (Array.range ctor.fields.size).reverse do
+          t ← `(ExactJSON.Derive.itemsValid_cons $(← v i) $t)
+        `(ExactJSON.Derive.valid_ofTag_some (ExactJSON.Derive.valid_array $t))
+      | .named => do
+        let order := keyOrder ctor.fields
+        `(ExactJSON.Derive.valid_ofTag_some (ExactJSON.Derive.valid_record (schema := $(← schemaTerm ctor.fields))
+          $(← keysSorted (sortedKeys ctor.fields))
+          $(← allValidTerm order fun i t => entryValid ctor.fields[i]! true ⟨vars[i]!.raw⟩ (depthOf ctor i)
+            (depthSomeOf ctor i) t)))
+    if wf then `(by $(← seqOf ((← unfoldPre ctor #[ih]) ++ #[← `(tactic| exact $t)]))) else pure t
   let selfView : Term := if indVal.isRec then ⟨view⟩ else idView
   let altsList ← `([$(← sorted.mapM fun c => decodeAlt c readField),*])
   let viewsList ← altViews sorted ps.indType selfView
@@ -1790,17 +2202,19 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
     let a ← fresh `a
     let ha ← fresh `h
     let tag := strLit c.tag
+    let pre ← unfoldPre c #[]
     let tacs ← match c.shape with
       | .noArgs => do
         let hp ← fresh `hp
         let hb ← fresh `hb
-        pure #[← `(tactic| obtain ⟨$hp:ident, $hb:ident⟩ := ExactJSON.Derive.noArgs_ok $ha),
-          ← `(tactic| subst $hp:ident $hb:ident), ← `(tactic| rfl)]
+        pure (#[← `(tactic| obtain ⟨$hp:ident, $hb:ident⟩ := ExactJSON.Derive.noArgs_ok $ha),
+          ← `(tactic| subst $hp:ident $hb:ident)] ++ pre ++ #[← `(tactic| try rfl)])
       | .single => do
         let y ← fresh `y
         let hy ← fresh `hy
-        pure #[← `(tactic| obtain ⟨$y:ident, $rflPat:ident, $hy:ident⟩ :=
-          ExactJSON.Derive.single_sound (k := $tag) $ha $(lawfulOf c.fields[0]!)), ← `(tactic| exact $hy)]
+        pure (#[← `(tactic| obtain ⟨$y:ident, $rflPat:ident, $hy:ident⟩ :=
+          ExactJSON.Derive.single_sound (k := $tag) $ha $(← lawfulOf c.fields[0]! false))] ++ pre ++
+          #[← `(tactic| exact $hy)])
       | .positional => do
         let order := Array.range c.fields.size
         let v ← fresh `v
@@ -1822,8 +2236,9 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
         tacs := tacs.push (← `(tactic| subst $hv:ident))
         let mut items ← `(ExactJSON.Derive.mapItems_nil)
         for k in (Array.range order.size).reverse do
-          items ← `(ExactJSON.Derive.mapItems_cons (($(lawfulOf c.fields[k]!) $(aIds[k]!) $(yIds[k]!)).mp $(hyIds[k]!))
-            $items)
+          items ← `(ExactJSON.Derive.mapItems_cons (($(← lawfulOf c.fields[k]! false) $(aIds[k]!) $(yIds[k]!)).mp
+            $(hyIds[k]!)) $items)
+        tacs := tacs ++ pre
         tacs := tacs.push (← `(tactic| exact congrArg
           (fun q => ExactJSON.Derive.ofTag ($tag, some (ExactJSON.Value.array ⟨q⟩))) $items))
         pure tacs
@@ -1837,7 +2252,7 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
         let h1 ← fresh `h
         let rest ← recordForward c.fields order true lawfulOf tag schema cviews (← keysSorted (sortedKeys c.fields))
           (← `(ExactJSON.Derive.decodeFields_ok (name := $tag) (schema := $schema) (r := $r) (v := $v) $h1))
-          fun body => `(congrArg (fun q => ExactJSON.Derive.ofTag ($tag, some q)) $body)
+          (fun body => `(congrArg (fun q => ExactJSON.Derive.ofTag ($tag, some q)) $body)) pre
         pure (#[← `(tactic| obtain ⟨$v:ident, $rflPat:ident, $h1:ident⟩ := ExactJSON.Derive.withPayload_ok $ha)] ++ rest)
     `(fun $p $a $ha => by $(← seqOf tacs))
   let mut altsView ← `(ExactJSON.Derive.AltsView.nil)
@@ -1850,7 +2265,7 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
     let hp ← fresh `hp
     let perAlt ← match c.shape with
       | .noArgs => `(fun $p $hp => ExactJSON.Derive.noArgs_see $hp)
-      | .single => `(fun $p $hp => ExactJSON.Derive.single_see $hp $(lawfulOf c.fields[0]!))
+      | .single => do `(fun $p $hp => ExactJSON.Derive.single_see $hp $(← lawfulOf c.fields[0]! false))
       | .positional => do
         let order := Array.range c.fields.size
         let lam ← ctorLambda c order
@@ -1869,7 +2284,7 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
           let hy ← fresh `hy
           tacs := tacs.push (← `(tactic| obtain ⟨$(yIds[k]!):ident, $xs':ident, $rflPat:ident, $hy:ident, $hxs:ident⟩ :=
             ExactJSON.Derive.mapItems_cons_inv $hxs))
-          facts := facts.push (← `(ExactJSON.Derive.req_some (($(lawfulOf c.fields[k]!) _ _).mpr $hy)))
+          facts := facts.push (← `(ExactJSON.Derive.req_some (($(← lawfulOf c.fields[k]! false) _ _).mpr $hy)))
         tacs := tacs.push (← `(tactic| obtain $rflPat:ident := ExactJSON.Derive.mapItems_nil_inv $hxs))
         let ys : Array Term := yIds.map (⟨·.raw⟩)
         let reads ← readsWith lam (order.map fun i => (⟨vars[i]!.raw⟩ : Term)) facts
@@ -1882,7 +2297,7 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
         let r ← readerTerm c.fields lam readField true (c.fields[·]!.key) order
         let schema ← schemaTerm c.fields
         let cviews ← viewChain c.fields lam ps.indType true (c.fields[·]!.key) order selfView
-        let es ← order.mapM fun i => entryTerm auxTo c.fields[i]! ⟨vars[i]!.raw⟩
+        let es ← order.mapM fun i => entryTerm auxTo false c.fields[i]! ⟨vars[i]!.raw⟩
         let v ← fresh `v
         let hv ← fresh `hv
         let rest ← recordBackward c.fields order true lawfulOf (strLit c.tag) schema cviews
@@ -1890,30 +2305,35 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
           (order.map fun i => (⟨vars[i]!.raw⟩ : Term)) fun t => `(ExactJSON.Derive.withPayload_of $t)
         `(fun $p $hp => by $(← seqOf (#[← `(tactic| obtain ⟨$v:ident, $rflPat:ident, $hv:ident⟩ :=
           ExactJSON.Derive.some_of_map $hp)] ++ rest)))
-    `(ExactJSON.Derive.decodeTagged_of_view (alts := $altsList) (views := $viewsList) (k := $(strLit c.tag))
+    let core ← `(ExactJSON.Derive.decodeTagged_of_view (alts := $altsList) (views := $viewsList) (k := $(strLit c.tag))
       (alt := $(← decodeAltBody c readField)) (f := $(← payloadView c ps.indType selfView))
-      (q := $(← ctorPayload auxTo c vars)) (ExactJSON.nodup_of_increase $hn) rfl $(← memTerm j) $(← memTerm j) $hw
+      (q := $(← ctorPayload auxTo false c vars)) (ExactJSON.nodup_of_increase $hn) rfl $(← memTerm j) $(← memTerm j) $hw
       $perAlt)
-  let a ← fresh `a
+    if wf then `(by $(← seqOf ((← unfoldPre c #[hw] false) ++ #[← `(tactic| exact $core)]))) else pure core
   let mut rtAlts := #[]
   let mut vAlts := #[]
   let mut bwdAlts := #[]
+  let mut boolAlts := #[]
   for ctor in ctors do
     let vars ← ctor.fields.mapM fun _ => fresh `a
     let pat ← ctorPattern indVal ctor vars
     rtAlts := rtAlts.push (← `(matchAltExpr| | $pat:term => $(← roundTrip ctor vars)))
     vAlts := vAlts.push (← `(matchAltExpr| | $pat:term => $(← validity ctor vars)))
     bwdAlts := bwdAlts.push (← `(matchAltExpr| | $pat:term, $hw:ident => $(← ctorBackward ctor vars)))
+    let boolProof ← if wf then
+        `(by $(← seqOf ((← unfoldPre ctor #[]) ++ #[← `(tactic| exact ExactJSON.Derive.ofTag_ne_boolean _)])))
+      else `(ExactJSON.Derive.ofTag_ne_boolean _)
+    boolAlts := boolAlts.push (← `(matchAltExpr| | $pat:term => $boolProof))
   let payloadPart (h : Option Ident) (c : Ctor) : TermElabM Term := do
     let u ← fresh `u
     let hu ← fresh `hu
     match c.shape with
     | .noArgs => `(fun $u _ => ExactJSON.Value.Part.refl $u)
-    | .single => `(fun $u $hu => ExactJSON.Derive.firstView_partBelow $(← chainPart h c.fields #[0]) $u $hu)
+    | .single => `(fun $u $hu => ExactJSON.Derive.firstView_partBelow $(← chainPart h c.fields #[0] false) $u $hu)
     | .positional => `(fun $u $hu => ExactJSON.Derive.itemsView_partBelow
-        (ExactJSON.Derive.PartsBelow.mono (Nat.le_of_lt $hu) $(← chainPart h c.fields (Array.range c.fields.size))))
+        (ExactJSON.Derive.PartsBelow.mono (Nat.le_of_lt $hu) $(← chainPart h c.fields (Array.range c.fields.size) false)))
     | .named => `(fun $u $hu => ExactJSON.Derive.keepWith_partBelow
-        (ExactJSON.Derive.PartsBelow.mono (Nat.le_of_lt $hu) $(← chainPart h c.fields (keyOrder c.fields))))
+        (ExactJSON.Derive.PartsBelow.mono (Nat.le_of_lt $hu) $(← chainPart h c.fields (keyOrder c.fields) true)))
   let avPart (h : Option Ident) : TermElabM Term := do
     let mut t ← `(ExactJSON.Derive.PartsBelow.nil)
     for c in sorted.reverse do
@@ -1932,7 +2352,8 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
       (← `(fun $x => match $x:ident with $vAlts:matchAlt*))
   let iff ← `(have $hn : ExactJSON.keysIncrease $names = true := $hnProof
     ExactJSON.Derive.fix_iff $auxStep $(← viewStepTerm sorted ps.indType) $auxTo
-      (fun $a => ExactJSON.NotNull.toValue_ne_null $a) (fun $decode $view $ihv $x $w => $body) $x $w)
+      (fun $a => ExactJSON.NotNull.toValue_ne_null $a) (fun $a => match $a:ident with $boolAlts:matchAlt*)
+      (fun $decode $view $ihv $ihk $x $w => $body) (fun _ => ExactJSON.Derive.keeps_keepWith _) $x $w)
   let rt ← `(have $hn : ExactJSON.keysIncrease $names = true := $hnProof
     ExactJSON.Derive.fix_ok $auxStep $auxTo (fun $decode $a $ih => match $a:ident with $rtAlts:matchAlt*) $x)
   let pself ← fresh `self
