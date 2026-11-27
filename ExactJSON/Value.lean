@@ -167,6 +167,7 @@ class LawfulValue (α : Type u) [ToValue α] [FromValue α] : Prop where
   fromValue_iff : ∀ (a : α) (w : Value), fromValue? w = .ok a ↔ FromValue.view (α := α) w = toValue a
   view_toValue : ∀ a : α, FromValue.view (α := α) (toValue a) = toValue a
   view_part : ∀ w : Value, (FromValue.view (α := α) w).Part w
+  view_max : ∀ (b : α) (w : Value), (toValue b).Part w → (toValue b).Part (FromValue.view (α := α) w)
   toValue_valid : ∀ a : α, (toValue a).Valid
 
 @[expose] def Value.keepWith (keys : List (String × (Value → Value))) : Value → Value
@@ -204,17 +205,23 @@ inductive Value.Kind where
     | _ => none
   | _ => none
 
+@[expose] def Value.repeats (key : String) : Value → Bool
+  | .table ⟨ms⟩ => 1 < ms.countP (·.1 == key)
+  | _ => false
+
 @[expose] def Value.keepTagged (tag : String) (cases : List (String × List (String × (Value → Value)))) (w : Value) :
     Value :=
-  Value.keepWith (((Value.tagOf tag w).bind fun k => List.lookup k cases).getD [(tag, id)]) w
+  if Value.repeats tag w then w
+  else Value.keepWith (((Value.tagOf tag w).bind fun k => List.lookup k cases).getD [(tag, id)]) w
 
 @[expose] def Value.keepAdjacent (tag content : String) (cases : List (String × (Value → Value))) (w : Value) : Value :=
-  Value.keepWith [(tag, id), (content, ((Value.tagOf tag w).bind fun k => List.lookup k cases).getD id)] w
+  if Value.repeats tag w then w
+  else Value.keepWith [(tag, id), (content, ((Value.tagOf tag w).bind fun k => List.lookup k cases).getD id)] w
 
-@[expose] def Value.keepFirst (cases : List ((Value → Bool) × (Value → Value))) (w : Value) : Value :=
-  match cases.find? (·.1 w) with
-  | some (_, f) => f w
-  | none => w
+@[expose] def Value.keepUnique (cases : List ((Value → Bool) × (Value → Value))) (w : Value) : Value :=
+  match cases.filter (·.1 w) with
+  | [(_, f)] => f w
+  | _ => w
 
 @[expose] def ExactCodec {α : Type u} [ToValue α] [FromValue α] (f : α → Value) : Prop :=
   ∀ a, toValue a = f a ∧ ∀ w : Value, fromValue? w = .ok a ↔ w = f a

@@ -337,6 +337,65 @@ def dir : Dir := ⟨"/", #[⟨"bin", #[]⟩, ⟨"usr", #[⟨"lib", #[]⟩]⟩]�
   ("trees", .array #[])])])
 #guard rejects Dir (.table #[("name", .string "/"), ("subdirs", .array #[.null])])
 
+example (p q : Pair Nat String)
+    (h : fromValue? (.table #[("fst", .integer 1), ("snd", .string "s"), ("zz", .null)]) = .ok p)
+    (hq : (toValue q).Part (.table #[("fst", .integer 1), ("snd", .string "s"), ("zz", .null)])) :
+    (toValue q).Part (toValue p) :=
+  LawfulValue.read_greatest h q hq
+
+#guard (fromValue? (.table #[("fst", .integer 1), ("snd", .string "s"), ("zz", .null)]) :
+  Except String (Pair Nat String)).isOk
+
+namespace HandWritten
+
+inductive Ending where
+  | landed
+  | handedBack
+  | died
+  deriving DecidableEq, Repr
+
+def Ending.label : Ending → String
+  | .landed => "landed"
+  | .handedBack => "handed-back"
+  | .died => "died"
+
+def endingOf (s : String) : Option Ending := [Ending.landed, .handedBack, .died].find? (·.label == s)
+
+instance : ToValue Ending := ⟨fun e => .string e.label⟩
+
+instance : FromValue Ending where
+  fromValue?
+    | .string s => match endingOf s with
+      | some e => .ok e
+      | none => .error s!"not how a lane ends: {s}"
+    | _ => .error "not how a lane ends"
+
+instance : NotNull Ending := ⟨fun _ h => nomatch h⟩
+
+instance : LawfulValue Ending where
+  fromValue_iff e w := by
+    show _ ↔ w = toValue e
+    constructor
+    · intro h
+      cases w with
+      | string s =>
+        simp only [fromValue?] at h
+        split at h
+        · cases h
+          have := List.find?_some ‹endingOf s = some _›
+          simp only [beq_iff_eq] at this
+          exact congrArg Value.string this.symm
+        · cases h
+      | _ => cases h
+    · rintro rfl
+      cases e <;> rfl
+  view_toValue _ := rfl
+  view_part w := Value.Part.refl w
+  view_max _ _ h := h
+  toValue_valid e := by cases e <;> rfl
+
+end HandWritten
+
 example : LawfulValue Outline := inferInstance
 example : LawfulValue Forest := inferInstance
 example : LawfulValue Thread := inferInstance

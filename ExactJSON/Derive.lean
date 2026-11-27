@@ -1360,6 +1360,23 @@ private theorem tagOf_only {keys : List String} {tag : String} (hk : keys.contai
     simp only [only, Value.tagOf, lookup_filter_contains hk ms]
   | _ => rfl
 
+private theorem repeats_only {keys : List String} {tag : String} (hk : keys.contains tag = true) (v : Value) :
+    Value.repeats tag (only keys v) = Value.repeats tag v := by
+  cases v with
+  | table ms =>
+    obtain ⟨ms⟩ := ms
+    simp only [only, Value.repeats, List.countP_filter]
+    congr 2
+    apply List.countP_congr
+    intro m _
+    by_cases h : (m.1 == tag) = true
+    · have hm : m.1 = tag := beq_iff_eq.mp h
+      have hc : m.1 ∈ keys := by rw [hm]; simpa using hk
+      simp [h, hc]
+    · simp only [Bool.not_eq_true] at h
+      simp [h]
+  | _ => rfl
+
 private theorem keepWith_pair (tag content : String) (f g : Value → Value) (w : Value) :
     Value.keepWith [(tag, f), (content, g)] w = match only [tag, content] w with
       | .table ⟨ms⟩ => .table ⟨ms.map (see [(tag, f), (content, g)])⟩
@@ -1408,6 +1425,12 @@ theorem single_soundW {α γ : Type u} {wrap : String × Option Value → Value}
 def adjWrap (tag content : String) (tagFirst : Bool) : String × Option Value → Value
   | (k, none) => .table ⟨[(tag, .string k)]⟩
   | (k, some p) => if tagFirst then .table ⟨[(tag, .string k), (content, p)]⟩ else .table ⟨[(content, p), (tag, .string k)]⟩
+
+theorem repeats_adjWrap {tag content : String} {tagFirst : Bool} (htc : tag ≠ content) (k : String)
+    (p : Option Value) : Value.repeats tag (adjWrap tag content tagFirst (k, p)) = false := by
+  cases p with
+  | none => simp [adjWrap, Value.repeats]
+  | some q => cases tagFirst <;> simp [adjWrap, Value.repeats, beq_false_of_ne (Ne.symm htc)]
 
 def adjName : Value → Except String String
   | .string k => .ok k
@@ -1498,7 +1521,10 @@ theorem adjRead_sound {tag content : String} {tagFirst : Bool} (htc : tag ≠ co
   have ho := adjRead_ok h
   have ht : Value.tagOf tag w = some k := by
     rw [← tagOf_only (keys := [tag, content]) (by simp) w, ho, tagOf_adjWrap htc]
+  have hr : Value.repeats tag w = false := by
+    rw [← repeats_only (keys := [tag, content]) (by simp) w, ho, repeats_adjWrap htc]
   unfold Value.keepAdjacent
+  rw [hr, ite_eq_right Bool.false_ne_true]
   rw [ht, keepWith_pair, ho, seeTag_eq]
   cases p with
   | none => simp [adjWrap, see, List.lookup]
@@ -1511,6 +1537,12 @@ theorem adjRead_of_view {tag content : String} {tagFirst : Bool} (htc : tag ≠ 
     (h : Value.keepAdjacent tag content views w = adjWrap tag content tagFirst (k, q)) :
     ∃ p, adjRead tag content tagFirst w = .ok (k, p) ∧ p.map (seeTag views k) = q := by
   unfold Value.keepAdjacent at h
+  by_cases hr : Value.repeats tag w = true
+  · rw [ite_eq_left hr] at h
+    subst h
+    rw [repeats_adjWrap htc] at hr
+    cases hr
+  rw [ite_eq_right hr] at h
   rw [keepWith_pair] at h
   have hct : (content == tag) = false := beq_false_of_ne (Ne.symm htc)
   cases hv : only [tag, content] w with
@@ -1596,6 +1628,10 @@ theorem adjRead_of_view {tag content : String} {tagFirst : Bool} (htc : tag ≠ 
 theorem keepAdjacent_partBelow {tag content : String} {views : List (String × (Value → Value))} {w : Value}
     (h : PartsBelow w.depth views) : (Value.keepAdjacent tag content views w).Part w := by
   unfold Value.keepAdjacent
+  by_cases hr : Value.repeats tag w = true
+  · rw [ite_eq_left hr]
+    exact Value.Part.refl w
+  rw [ite_eq_right hr]
   refine keepWith_partBelow (.cons (fun u _ => Value.Part.refl u) (.cons (fun u hu => ?_) .nil))
   cases ht : Value.tagOf tag w with
   | none => exact Value.Part.refl u
@@ -1608,6 +1644,9 @@ theorem keepAdjacent_partBelow {tag content : String} {views : List (String × (
 theorem keepAdjacent_agree {tag content : String} {views views' : List (String × (Value → Value))} {w : Value}
     (h : Agree w.depth views views') : Value.keepAdjacent tag content views w = Value.keepAdjacent tag content views' w := by
   unfold Value.keepAdjacent
+  by_cases hr : Value.repeats tag w = true
+  · rw [ite_eq_left hr, ite_eq_left hr]
+  rw [ite_eq_right hr, ite_eq_right hr]
   refine keepWith_agree (.cons (fun _ _ => rfl) (.cons (fun u hu => ?_) .nil))
   cases Value.tagOf tag w with
   | none => rfl
@@ -1618,7 +1657,12 @@ theorem keepAdjacent_agree {tag content : String} {views views' : List (String �
     cases List.lookup k views <;> cases List.lookup k views' <;> simp
 
 theorem keeps_keepAdjacent (tag content : String) (views : List (String × (Value → Value))) :
-    Keeps (Value.keepAdjacent tag content views) := fun w => keeps_keepWith _ w
+    Keeps (Value.keepAdjacent tag content views) := fun w => by
+  unfold Value.keepAdjacent
+  by_cases hr : Value.repeats tag w = true
+  · rw [ite_eq_left hr]
+  · rw [ite_eq_right hr]
+    exact keeps_keepWith _ w
 
 theorem adjWrap_ne_null (tag content : String) (tagFirst : Bool) (t : String × Option Value) :
     adjWrap tag content tagFirst t ≠ .null := by
@@ -1674,7 +1718,8 @@ def intWrap : String × Option Value → Value
   | (k, none) => .string k
 
 def intRead (tag : String) (v : Value) : Except String (String × Option Value) :=
-  match Value.tagOf tag v with
+  if Value.repeats tag v then .error s!"key {pushString "" tag} repeated"
+  else match Value.tagOf tag v with
   | some k => .ok (k, some v)
   | none => .error s!"missing key {pushString "" tag}, a constructor's name"
 
@@ -1685,9 +1730,9 @@ def decodeInternal {α : Type u} (tag : String) (alts : List (String × (Option 
 def caseViews (cases : List (String × List (String × (Value → Value)))) : List (String × (Value → Value)) :=
   cases.map fun c => (c.1, Value.keepWith c.2)
 
-theorem intRead_wrap {tag k : String} {p : Value} (h : Value.tagOf tag p = some k) :
+theorem intRead_wrap {tag k : String} {p : Value} (hr : Value.repeats tag p = false) (h : Value.tagOf tag p = some k) :
     intRead tag (intWrap (k, some p)) = .ok (k, some p) := by
-  simp [intWrap, intRead, h]
+  simp [intWrap, intRead, hr, h]
 
 private theorem lookup_caseViews (cases : List (String × List (String × (Value → Value)))) (k : String) :
     List.lookup k (caseViews cases) = (List.lookup k cases).map Value.keepWith := by
@@ -1702,6 +1747,10 @@ theorem intRead_sound {tag : String} (cases : List (String × List (String × (V
     (p : Option Value) (h : intRead tag w = .ok (k, p)) (hk : k ∈ (caseViews cases).map (·.1)) :
     Value.keepTagged tag cases w = intWrap (k, p.map (seeTag (caseViews cases) k)) := by
   unfold intRead at h
+  by_cases hr : Value.repeats tag w = true
+  · rw [ite_eq_left hr] at h
+    cases h
+  rw [ite_eq_right hr] at h
   cases ht : Value.tagOf tag w with
   | none => rw [ht] at h; cases h
   | some k' =>
@@ -1709,7 +1758,8 @@ theorem intRead_sound {tag : String} (cases : List (String × List (String × (V
     cases h
     have hk' : k ∈ cases.map (·.1) := by simpa [caseViews] using hk
     obtain ⟨vs, hvs⟩ := lookup_some_of_mem hk'
-    simp [Value.keepTagged, ht, hvs, intWrap, seeTag_eq, lookup_caseViews, Option.bind]
+    simp only [Bool.not_eq_true] at hr
+    simp [Value.keepTagged, hr, ht, hvs, intWrap, seeTag_eq, lookup_caseViews, Option.bind]
 
 inductive TagCases (tag : String) : List (String × List (String × (Value → Value))) → Prop
   | nil : TagCases tag []
@@ -1759,9 +1809,19 @@ private theorem keepWith_tagOf {tag : String} {vs : List (String × (Value → V
   | _ => rfl
 
 theorem intRead_of_view {tag : String} {cases : List (String × List (String × (Value → Value)))}
-    (hc : TagCases tag cases) {w : Value} {k : String} {q : Value} (htag : Value.tagOf tag q = some k)
+    (hc : TagCases tag cases) {w : Value} {k : String} {q : Value} (hrq : Value.repeats tag q = false)
+    (htag : Value.tagOf tag q = some k)
     (hk : k ∈ cases.map (·.1)) (h : Value.keepTagged tag cases w = intWrap (k, some q)) :
     ∃ p, intRead tag w = .ok (k, p) ∧ p.map (seeTag (caseViews cases) k) = some q := by
+  unfold Value.keepTagged at h
+  by_cases hr : Value.repeats tag w = true
+  · rw [ite_eq_left hr] at h
+    simp only [intWrap] at h
+    subst h
+    rw [hrq] at hr
+    cases hr
+  rw [ite_eq_right hr] at h
+  simp only [Bool.not_eq_true] at hr
   have hid : List.lookup tag (((Value.tagOf tag w).bind fun k => List.lookup k cases).getD [(tag, id)]) = some id := by
     cases ht : Value.tagOf tag w with
     | none => simp
@@ -1769,13 +1829,12 @@ theorem intRead_of_view {tag : String} {cases : List (String × List (String × 
       cases hl : List.lookup j cases with
       | none => simp [Option.bind, hl]
       | some vs => simpa [Option.bind, hl] using hc.lookup hl
-  unfold Value.keepTagged at h
   have hw := keepWith_tagOf hid w
   rw [h] at hw
   simp only [intWrap] at hw
   rw [htag] at hw
   obtain ⟨vs, hvs⟩ := lookup_some_of_mem hk
-  refine ⟨some w, by simp [intRead, ← hw], ?_⟩
+  refine ⟨some w, by simp [intRead, hr, ← hw], ?_⟩
   simp only [Option.map_some, seeTag_eq, lookup_caseViews, hvs, Option.map_some, Option.getD_some]
   rw [← hw] at h
   simpa [Option.bind, hvs, intWrap] using h
@@ -1800,6 +1859,10 @@ private theorem CasesBelow.lookup {n : Nat} {k : String} {vs : List (String × (
 theorem keepTagged_partBelow {tag : String} {cases : List (String × List (String × (Value → Value)))} {w : Value}
     (h : CasesBelow w.depth cases) : (Value.keepTagged tag cases w).Part w := by
   unfold Value.keepTagged
+  by_cases hr : Value.repeats tag w = true
+  · rw [ite_eq_left hr]
+    exact Value.Part.refl w
+  rw [ite_eq_right hr]
   apply keepWith_partBelow
   cases ht : Value.tagOf tag w with
   | none => exact .cons (fun u _ => Value.Part.refl u) .nil
@@ -1831,6 +1894,9 @@ private theorem CasesAgree.lookup {n : Nat} {k : String} :
 theorem keepTagged_agree {tag : String} {cases cases' : List (String × List (String × (Value → Value)))} {w : Value}
     (h : CasesAgree w.depth cases cases') : Value.keepTagged tag cases w = Value.keepTagged tag cases' w := by
   unfold Value.keepTagged
+  by_cases hr : Value.repeats tag w = true
+  · rw [ite_eq_left hr, ite_eq_left hr]
+  rw [ite_eq_right hr, ite_eq_right hr]
   cases Value.tagOf tag w with
   | none => rfl
   | some j =>
@@ -1840,7 +1906,12 @@ theorem keepTagged_agree {tag : String} {cases cases' : List (String × List (St
       exact keepWith_agree ha
 
 theorem keeps_keepTagged (tag : String) (cases : List (String × List (String × (Value → Value)))) :
-    Keeps (Value.keepTagged tag cases) := fun w => keeps_keepWith _ w
+    Keeps (Value.keepTagged tag cases) := fun w => by
+  unfold Value.keepTagged
+  by_cases hr : Value.repeats tag w = true
+  · rw [ite_eq_left hr]
+  · rw [ite_eq_right hr]
+    exact keeps_keepWith _ w
 
 private theorem present_split {k : String} {v : Value} :
     ∀ {pre : List (String × Bool)} {epre : List (Option Value)} {post : List (String × Bool)}
@@ -1898,6 +1969,29 @@ theorem tagOf_record {tag k : String} {pre : List (String × Bool)} {epre : List
     Value.tagOf tag (record (pre ++ (tag, false) :: post) (epre ++ some (.string k) :: epost)) = some k := by
   simp only [record, Value.tagOf, lookup_record_split hlen hk]
 
+private theorem countP_present_absent {k : String} :
+    ∀ {schema : List (String × Bool)} {es : List (Option Value)}, k ∉ schema.map (·.1) →
+      (present schema es).countP (·.1 == k) = 0
+  | [], _, _ => rfl
+  | (_, _) :: _, [], _ => rfl
+  | (k', b) :: schema, e :: es, h => by
+    have hk : k' ≠ k := fun hk => h (by simp [hk])
+    have ht : k ∉ schema.map (·.1) := fun hm => h (by simp [hm])
+    cases e with
+    | none => exact countP_present_absent (schema := schema) (es := es) ht
+    | some u =>
+      show ((k', u) :: present schema es).countP (·.1 == k) = 0
+      rw [List.countP_cons, countP_present_absent ht]
+      simp [beq_false_of_ne hk]
+
+theorem repeats_record {tag : String} {v : Value} {pre : List (String × Bool)} {epre : List (Option Value)}
+    {post : List (String × Bool)} {epost : List (Option Value)} (hlen : pre.length = epre.length)
+    (hk : tag ∉ pre.map (·.1)) (hk' : tag ∉ post.map (·.1)) :
+    Value.repeats tag (record (pre ++ (tag, false) :: post) (epre ++ some v :: epost)) = false := by
+  simp only [record, Value.repeats, present_split hlen, List.countP_append, List.countP_cons,
+    countP_present_absent hk, countP_present_absent hk', beq_self_eq_true]
+  decide
+
 theorem hasKey_record_present {key : String} {v : Value} {pre : List (String × Bool)} {epre : List (Option Value)}
     {post : List (String × Bool)} {epost : List (Option Value)} (hlen : pre.length = epre.length)
     (hk : key ∉ pre.map (·.1)) :
@@ -1908,14 +2002,14 @@ theorem hasKey_record_absent {key : String} {schema : List (String × Bool)} {es
     (hk : key ∉ schema.map (·.1)) : Value.hasKey key (record schema es) = false := by
   simp only [record, Value.hasKey, lookup_present_absent hk, Option.isSome_none]
 
-def firstTag : List (String × (Value → Bool)) → Value → Option String
+def onlyTag : List (String × (Value → Bool)) → Value → Option String
   | [], _ => none
-  | (k, t) :: rest, w => if t w then some k else firstTag rest w
+  | (k, t) :: rest, w => if t w then (if rest.any (·.2 w) then none else some k) else onlyTag rest w
 
 def untRead (tests : List (String × (Value → Bool))) (v : Value) : Except String (String × Option Value) :=
-  match firstTag tests v with
+  match onlyTag tests v with
   | some k => .ok (k, some v)
-  | none => typeMismatch "a value of one of its constructors' shapes" v
+  | none => typeMismatch "a value of exactly one of its constructors' shapes" v
 
 def decodeUntagged {α : Type u} (tests : List (String × (Value → Bool)))
     (alts : List (String × (Option Value → Except String α))) (v : Value) : Except String α :=
@@ -1925,73 +2019,148 @@ def ucases : List (String × (Value → Bool)) → List (String × (Value → Va
   | (_, t) :: ts, (_, f) :: fs => (t, f) :: ucases ts fs
   | _, _ => []
 
-theorem firstTag_cons_true {k : String} {t : Value → Bool} {rest : List (String × (Value → Bool))} {w : Value}
-    (h : t w = true) : firstTag ((k, t) :: rest) w = some k := by
-  simp [firstTag, h]
+theorem onlyTag_cons_true {k : String} {t : Value → Bool} {rest : List (String × (Value → Bool))} {w : Value}
+    (h : t w = true) (hr : rest.any (·.2 w) = false) : onlyTag ((k, t) :: rest) w = some k := by
+  simp [onlyTag, h, hr]
 
-theorem firstTag_cons_false {k : String} {t : Value → Bool} {rest : List (String × (Value → Bool))} {w : Value}
-    (h : t w = false) : firstTag ((k, t) :: rest) w = firstTag rest w := by
-  simp [firstTag, h]
+theorem onlyTag_cons_false {k : String} {t : Value → Bool} {rest : List (String × (Value → Bool))} {w : Value}
+    (h : t w = false) : onlyTag ((k, t) :: rest) w = onlyTag rest w := by
+  simp [onlyTag, h]
 
-private theorem firstTag_mem : ∀ {tests : List (String × (Value → Bool))} {w : Value} {k : String},
-    firstTag tests w = some k → k ∈ tests.map (·.1)
+theorem any_nil_false (w : Value) : ([] : List (String × (Value → Bool))).any (·.2 w) = false := rfl
+
+theorem any_cons_false {k : String} {t : Value → Bool} {rest : List (String × (Value → Bool))} {w : Value}
+    (h : t w = false) (hr : rest.any (·.2 w) = false) : ((k, t) :: rest).any (·.2 w) = false := by
+  simp [List.any_cons, h, hr]
+
+private theorem onlyTag_mem : ∀ {tests : List (String × (Value → Bool))} {w : Value} {k : String},
+    onlyTag tests w = some k → k ∈ tests.map (·.1)
   | [], _, _, h => by cases h
   | (k', t) :: rest, w, k, h => by
     by_cases ht : t w = true
-    · rw [firstTag_cons_true ht] at h
-      cases h
-      exact List.mem_cons_self
-    · rw [firstTag_cons_false (by simpa using ht)] at h
-      exact List.mem_cons_of_mem _ (firstTag_mem h)
+    · by_cases hr : rest.any (·.2 w) = true
+      · simp [onlyTag, ht, hr] at h
+      · simp only [Bool.not_eq_true] at hr
+        rw [onlyTag_cons_true ht hr] at h
+        cases h
+        exact List.mem_cons_self
+    · rw [onlyTag_cons_false (by simpa using ht)] at h
+      exact List.mem_cons_of_mem _ (onlyTag_mem h)
+
+private theorem onlyTag_spec : ∀ {tests : List (String × (Value → Bool))} {w : Value} {j : String},
+    onlyTag tests w = some j → ∀ p ∈ tests, p.2 w = true → p.1 = j
+  | [], _, _, h, _, hp, _ => by cases hp
+  | (k, t) :: rest, w, j, h, p, hp, hpw => by
+    by_cases ht : t w = true
+    · by_cases hr : rest.any (·.2 w) = true
+      · simp [onlyTag, ht, hr] at h
+      · simp only [Bool.not_eq_true] at hr
+        rw [onlyTag_cons_true ht hr] at h
+        cases h
+        rcases List.mem_cons.mp hp with rfl | hm
+        · rfl
+        · exact absurd hpw (List.any_eq_false.mp hr p hm)
+    · rw [onlyTag_cons_false (by simpa using ht)] at h
+      rcases List.mem_cons.mp hp with rfl | hm
+      · exact absurd hpw ht
+      · exact onlyTag_spec h p hm hpw
+
+private theorem onlyTag_test : ∀ {tests : List (String × (Value → Bool))} {w : Value} {j : String},
+    onlyTag tests w = some j → ∃ t, (j, t) ∈ tests ∧ t w = true
+  | [], _, _, h => by cases h
+  | (k, t) :: rest, w, j, h => by
+    by_cases ht : t w = true
+    · by_cases hr : rest.any (·.2 w) = true
+      · simp [onlyTag, ht, hr] at h
+      · simp only [Bool.not_eq_true] at hr
+        rw [onlyTag_cons_true ht hr] at h
+        cases h
+        exact ⟨t, List.mem_cons_self, ht⟩
+    · rw [onlyTag_cons_false (by simpa using ht)] at h
+      obtain ⟨t', hm, ht'⟩ := onlyTag_test h
+      exact ⟨t', List.mem_cons_of_mem _ hm, ht'⟩
 
 theorem untRead_wrap {tests : List (String × (Value → Bool))} {k : String} {p : Value}
-    (h : firstTag tests p = some k) : untRead tests (intWrap (k, some p)) = .ok (k, some p) := by
+    (h : onlyTag tests p = some k) : untRead tests (intWrap (k, some p)) = .ok (k, some p) := by
   simp [intWrap, untRead, h]
 
-private theorem keepFirst_cons {t : Value → Bool} {f : Value → Value} {cs : List ((Value → Bool) × (Value → Value))}
-    {w : Value} : Value.keepFirst ((t, f) :: cs) w = if t w then f w else Value.keepFirst cs w := by
-  unfold Value.keepFirst
-  by_cases h : t w = true <;> simp [h]
+private theorem keepUnique_cons_true {t : Value → Bool} {f : Value → Value} {cs : List ((Value → Bool) × (Value → Value))}
+    {w : Value} (h : t w = true) :
+    Value.keepUnique ((t, f) :: cs) w = if (cs.filter (·.1 w)).isEmpty then f w else w := by
+  unfold Value.keepUnique
+  rw [List.filter_cons, ite_eq_left h]
+  cases hc : cs.filter (·.1 w) with
+  | nil => rfl
+  | cons c cs' => rfl
 
-private theorem keepFirst_ucases : ∀ {tests : List (String × (Value → Bool))} {views : List (String × (Value → Value))}
+private theorem keepUnique_cons_false {t : Value → Bool} {f : Value → Value} {cs : List ((Value → Bool) × (Value → Value))}
+    {w : Value} (h : t w = false) : Value.keepUnique ((t, f) :: cs) w = Value.keepUnique cs w := by
+  unfold Value.keepUnique
+  rw [List.filter_cons, ite_eq_right (by simp [h])]
+
+private theorem filter_ucases_isEmpty : ∀ {tests : List (String × (Value → Bool))} {views : List (String × (Value → Value))}
+    {w : Value}, tests.map (·.1) = views.map (·.1) →
+      ((ucases tests views).filter (·.1 w)).isEmpty = !tests.any (·.2 w)
+  | [], [], _, _ => rfl
+  | [], _ :: _, _, hk => by simp at hk
+  | _ :: _, [], _, hk => by simp at hk
+  | (k1, t) :: ts, (k2, f) :: fs, w, hk => by
+    simp only [List.map_cons, List.cons.injEq] at hk
+    simp only [ucases, List.filter_cons, List.any_cons]
+    by_cases ht : t w = true
+    · simp [ht]
+    · simp only [Bool.not_eq_true] at ht
+      simp only [ht, Bool.false_eq_true, ite_false, Bool.false_or]
+      exact filter_ucases_isEmpty hk.2
+
+private theorem keepUnique_ucases : ∀ {tests : List (String × (Value → Bool))} {views : List (String × (Value → Value))}
     {w : Value} {k : String}, tests.map (·.1) = views.map (·.1) → (views.map (·.1)).Nodup →
-    firstTag tests w = some k → Value.keepFirst (ucases tests views) w = seeTag views k w
+    onlyTag tests w = some k → Value.keepUnique (ucases tests views) w = seeTag views k w
   | [], _, _, _, _, _, h => by cases h
   | _ :: _, [], _, _, hk, _, _ => by simp at hk
   | (k1, t) :: ts, (k2, f) :: fs, w, k, hk, hnd, h => by
     simp only [List.map_cons, List.cons.injEq] at hk
     obtain ⟨rfl, hk⟩ := hk
     simp only [ucases]
-    rw [keepFirst_cons]
     by_cases ht : t w = true
-    · rw [firstTag_cons_true ht] at h
-      cases h
-      simp [ht, seeTag]
-    · rw [firstTag_cons_false (by simpa using ht)] at h
-      rw [ite_eq_right ht]
+    · by_cases hr : ts.any (·.2 w) = true
+      · simp [onlyTag, ht, hr] at h
+      · simp only [Bool.not_eq_true] at hr
+        rw [onlyTag_cons_true ht hr] at h
+        cases h
+        rw [keepUnique_cons_true ht, filter_ucases_isEmpty hk, hr]
+        simp [seeTag]
+    · simp only [Bool.not_eq_true] at ht
+      rw [onlyTag_cons_false ht] at h
+      rw [keepUnique_cons_false ht]
       have hne : k ≠ k1 := by
         intro he
         rw [List.map_cons, List.nodup_cons] at hnd
-        exact hnd.1 (he ▸ hk ▸ firstTag_mem h)
+        exact hnd.1 (he ▸ hk ▸ onlyTag_mem h)
       rw [List.map_cons, List.nodup_cons] at hnd
-      rw [keepFirst_ucases hk hnd.2 h]
+      rw [keepUnique_ucases hk hnd.2 h]
       simp only [seeTag, lookup_cons_ne hne]
 
-private theorem keepFirst_none : ∀ {tests : List (String × (Value → Bool))} {views : List (String × (Value → Value))}
-    {w : Value}, tests.map (·.1) = views.map (·.1) → firstTag tests w = none →
-    Value.keepFirst (ucases tests views) w = w
-  | [], _, _, _, _ => rfl
+private theorem keepUnique_none : ∀ {tests : List (String × (Value → Bool))} {views : List (String × (Value → Value))}
+    {w : Value}, tests.map (·.1) = views.map (·.1) → onlyTag tests w = none →
+    Value.keepUnique (ucases tests views) w = w
+  | [], [], _, _, _ => rfl
+  | [], _ :: _, _, hk, _ => by simp at hk
   | _ :: _, [], _, hk, _ => by simp at hk
   | (k1, t) :: ts, (k2, f) :: fs, w, hk, h => by
     simp only [List.map_cons, List.cons.injEq] at hk
     simp only [ucases]
-    rw [keepFirst_cons]
     by_cases ht : t w = true
-    · rw [firstTag_cons_true ht] at h
-      cases h
-    · rw [firstTag_cons_false (by simpa using ht)] at h
-      rw [ite_eq_right ht]
-      exact keepFirst_none hk.2 h
+    · rw [keepUnique_cons_true ht, filter_ucases_isEmpty hk.2]
+      by_cases hr : ts.any (·.2 w) = true
+      · simp [hr]
+      · simp only [Bool.not_eq_true] at hr
+        rw [onlyTag_cons_true ht hr] at h
+        cases h
+    · simp only [Bool.not_eq_true] at ht
+      rw [onlyTag_cons_false ht] at h
+      rw [keepUnique_cons_false ht]
+      exact keepUnique_none hk.2 h
 
 inductive UTests : List (String × (Value → Bool)) → List (String × (Value → Value)) → Prop
   | nil : UTests [] []
@@ -2016,71 +2185,106 @@ private theorem UTests.part : ∀ {tests : List (String × (Value → Bool))} {v
     · simp only [seeTag, lookup_cons_ne hk]
       exact t.part k w
 
-private theorem firstTag_preserve : ∀ {tests : List (String × (Value → Bool))} {views : List (String × (Value → Value))},
-    UTests tests views → (views.map (·.1)).Nodup → ∀ {w : Value} {j : String}, firstTag tests w = some j →
-      firstTag tests (seeTag views j w) = some j
-  | _, _, .nil, _, _, _, h => by cases h
-  | _, _, .cons (k := k) (t := t) (f := f) (views := vs) hm hkeep _ rest, hnd, w, j, h => by
+private theorem UTests.mono : ∀ {tests : List (String × (Value → Bool))} {views : List (String × (Value → Value))},
+    UTests tests views → ∀ p ∈ tests, ∀ v w : Value, v.Part w → p.2 v = true → p.2 w = true
+  | _, _, .nil, _, hp => by cases hp
+  | _, _, .cons hm _ _ t, p, hp => by
+    rcases List.mem_cons.mp hp with rfl | hp
+    · exact hm
+    · exact t.mono p hp
+
+private theorem onlyTag_of_unique : ∀ {tests : List (String × (Value → Bool))} {w : Value} {j : String},
+    (tests.map (·.1)).Nodup → (∃ t, (j, t) ∈ tests ∧ t w = true) → (∀ p ∈ tests, p.2 w = true → p.1 = j) →
+      onlyTag tests w = some j
+  | [], _, _, _, ⟨_, h, _⟩, _ => by cases h
+  | (k, t) :: rest, w, j, hnd, ⟨t', hm, ht'⟩, hu => by
     rw [List.map_cons, List.nodup_cons] at hnd
     by_cases ht : t w = true
-    · rw [firstTag_cons_true ht] at h
-      cases h
-      simp only [seeTag, lookup_cons_self]
-      exact firstTag_cons_true (hkeep w ht)
-    · rw [firstTag_cons_false (by simpa using ht)] at h
-      have hne : j ≠ k := by
-        intro he
-        exact hnd.1 (he ▸ rest.keys ▸ firstTag_mem h)
-      have hs : seeTag ((k, f) :: vs) j = seeTag vs j := by simp only [seeTag, lookup_cons_ne hne]
-      rw [hs]
-      have hg : t (seeTag vs j w) = false := by
-        cases hgt : t (seeTag vs j w)
-        · rfl
-        · exact absurd (hm _ w (rest.part j w) hgt) ht
-      rw [firstTag_cons_false hg]
-      exact firstTag_preserve rest hnd.2 h
+    · have hk : k = j := hu (k, t) List.mem_cons_self ht
+      subst hk
+      refine onlyTag_cons_true ht (List.any_eq_false.mpr fun p hp hpw => ?_)
+      have hpk : p.1 = k := hu p (List.mem_cons_of_mem _ hp) hpw
+      have hmem : p.1 ∈ rest.map (·.1) := List.mem_map.mpr ⟨p, hp, rfl⟩
+      exact hnd.1 (hpk ▸ hmem)
+    · simp only [Bool.not_eq_true] at ht
+      rw [onlyTag_cons_false ht]
+      refine onlyTag_of_unique hnd.2 ⟨t', ?_, ht'⟩ fun p hp hpw => hu p (List.mem_cons_of_mem _ hp) hpw
+      rcases List.mem_cons.mp hm with he | hm
+      · simp only [Prod.mk.injEq] at he
+        obtain ⟨rfl, rfl⟩ := he
+        rw [ht] at ht'
+        cases ht'
+      · exact hm
+
+private theorem UTests.keep : ∀ {tests : List (String × (Value → Bool))} {views : List (String × (Value → Value))},
+    UTests tests views → (views.map (·.1)).Nodup → ∀ {j : String} {t : Value → Bool} {w : Value}, (j, t) ∈ tests →
+      t w = true → t (seeTag views j w) = true
+  | _, _, .nil, _, _, _, _, hm, _ => by cases hm
+  | _, _, .cons (k := k) (t := t0) (f := f0) (tests := ts) (views := vs) _ hkeep _ rest, hnd, j, t, w, hm, ht => by
+    rw [List.map_cons, List.nodup_cons] at hnd
+    by_cases hjk : j = k
+    · subst hjk
+      rcases List.mem_cons.mp hm with he | hm'
+      · simp only [Prod.mk.injEq] at he
+        obtain ⟨-, rfl⟩ := he
+        simp only [seeTag, lookup_cons_self]
+        exact hkeep w ht
+      · have hmem : j ∈ ts.map (·.1) := List.mem_map.mpr ⟨(j, t), hm', rfl⟩
+        exact absurd (rest.keys ▸ hmem) hnd.1
+    · rcases List.mem_cons.mp hm with he | hm'
+      · simp only [Prod.mk.injEq] at he
+        exact absurd he.1 hjk
+      · simp only [seeTag, lookup_cons_ne hjk]
+        exact rest.keep hnd.2 hm' ht
+
+private theorem onlyTag_preserve {tests : List (String × (Value → Bool))} {views : List (String × (Value → Value))}
+    (hu : UTests tests views) (hnd : (views.map (·.1)).Nodup) {w : Value} {j : String}
+    (h : onlyTag tests w = some j) : onlyTag tests (seeTag views j w) = some j := by
+  obtain ⟨t, hm, ht⟩ := onlyTag_test h
+  refine onlyTag_of_unique (hu.keys ▸ hnd) ⟨t, hm, hu.keep hnd hm ht⟩ fun p hp hpw => ?_
+  exact onlyTag_spec h p hp (hu.mono p hp _ w (hu.part j w) hpw)
 
 theorem untRead_sound {tests : List (String × (Value → Bool))} {views : List (String × (Value → Value))}
     (hu : UTests tests views) (hnd : (views.map (·.1)).Nodup) (w : Value) (k : String) (p : Option Value)
     (h : untRead tests w = .ok (k, p)) (_ : k ∈ views.map (·.1)) :
-    Value.keepFirst (ucases tests views) w = intWrap (k, p.map (seeTag views k)) := by
+    Value.keepUnique (ucases tests views) w = intWrap (k, p.map (seeTag views k)) := by
   unfold untRead at h
-  cases hf : firstTag tests w with
+  cases hf : onlyTag tests w with
   | none => rw [hf] at h; simp [typeMismatch] at h
   | some k' =>
     rw [hf] at h
     cases h
-    rw [keepFirst_ucases hu.keys hnd hf]
+    rw [keepUnique_ucases hu.keys hnd hf]
     rfl
 
 theorem untRead_of_view {tests : List (String × (Value → Bool))} {views : List (String × (Value → Value))}
     (hu : UTests tests views) (hnd : (views.map (·.1)).Nodup) {w : Value} {k : String} {q : Value}
-    (hq : firstTag tests q = some k) (h : Value.keepFirst (ucases tests views) w = intWrap (k, some q)) :
+    (hq : onlyTag tests q = some k) (h : Value.keepUnique (ucases tests views) w = intWrap (k, some q)) :
     ∃ p, untRead tests w = .ok (k, p) ∧ p.map (seeTag views k) = some q := by
   simp only [intWrap] at h
-  cases hf : firstTag tests w with
+  cases hf : onlyTag tests w with
   | none =>
-    rw [keepFirst_none hu.keys hf] at h
+    rw [keepUnique_none hu.keys hf] at h
     subst h
     rw [hf] at hq
     cases hq
   | some j =>
-    rw [keepFirst_ucases hu.keys hnd hf] at h
-    have hj := firstTag_preserve hu hnd hf
+    rw [keepUnique_ucases hu.keys hnd hf] at h
+    have hj := onlyTag_preserve hu hnd hf
     rw [h, hq] at hj
     cases hj
     exact ⟨some w, by simp [untRead, hf], by rw [Option.map_some, h]⟩
 
-theorem keepFirst_part {tests : List (String × (Value → Bool))} {views : List (String × (Value → Value))}
+theorem keepUnique_part {tests : List (String × (Value → Bool))} {views : List (String × (Value → Value))}
     (hu : UTests tests views) (hnd : (views.map (·.1)).Nodup) (w : Value) :
-    (Value.keepFirst (ucases tests views) w).Part w := by
-  cases hf : firstTag tests w with
-  | none => rw [keepFirst_none hu.keys hf]; exact Value.Part.refl w
-  | some j => rw [keepFirst_ucases hu.keys hnd hf]; exact hu.part j w
+    (Value.keepUnique (ucases tests views) w).Part w := by
+  cases hf : onlyTag tests w with
+  | none => rw [keepUnique_none hu.keys hf]; exact Value.Part.refl w
+  | some j => rw [keepUnique_ucases hu.keys hnd hf]; exact hu.part j w
 
-theorem keeps_keepFirst {tests : List (String × (Value → Bool))} {views : List (String × (Value → Value))}
-    (hu : UTests tests views) (hnd : (views.map (·.1)).Nodup) : Keeps (Value.keepFirst (ucases tests views)) :=
-  fun w => (keepFirst_part hu hnd w).null_iff
+theorem keeps_keepUnique {tests : List (String × (Value → Bool))} {views : List (String × (Value → Value))}
+    (hu : UTests tests views) (hnd : (views.map (·.1)).Nodup) : Keeps (Value.keepUnique (ucases tests views)) :=
+  fun w => (keepUnique_part hu hnd w).null_iff
 
 private theorem part_kind_eq : ∀ {v w : Value}, v.Part w → v.kind = w.kind
   | _, _, .null => rfl
@@ -2194,6 +2398,333 @@ instance {α : Type u} [ToValue α] : Kinded (Std.ExtTreeMap String α) := ⟨.t
 theorem kind_record {schema : List (String × Bool)} {es : List (Option Value)} : (record schema es).kind = .table := rfl
 
 theorem kind_array {xs : List Value} : (Value.array ⟨xs⟩).kind = .array := rfl
+
+def Covers (x : Value) (f : Value → Value) : Prop := ∀ u : Value, x.Part u → x.Part (f u)
+
+theorem covers_id (x : Value) : Covers x id := fun _ h => h
+
+theorem covers_view {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] (a : α) :
+    Covers (toValue a) (FromValue.view (α := α)) := fun u h => LawfulValue.view_max a u h
+
+private theorem lookup_of_mem' {β : Type u} : ∀ {l : List (String × β)} {k : String} {b : β},
+    (l.map (·.1)).Nodup → (k, b) ∈ l → List.lookup k l = some b
+  | (k', b') :: l, k, b, hnd, hmem => by
+    rw [List.map_cons, List.nodup_cons] at hnd
+    rcases List.mem_cons.mp hmem with he | hm
+    · simp only [Prod.mk.injEq] at he
+      obtain ⟨rfl, rfl⟩ := he
+      simp [List.lookup]
+    · have hne : k ≠ k' := fun he => hnd.1 (he ▸ List.mem_map.mpr ⟨(k, b), hm, rfl⟩)
+      simp only [List.lookup, beq_false_of_ne hne]
+      exact lookup_of_mem' hnd.2 hm
+
+private theorem filterMap_covers {views : List (String × (Value → Value))} : ∀ {ms ns : List (String × Value)},
+    MembersPart ms ns → (∀ m ∈ ms, ∃ f, List.lookup m.1 views = some f ∧ Covers m.2 f) →
+      MembersPart ms (ns.filterMap fun (k, v) => (List.lookup k views).map fun f => (k, f v))
+  | _, _, .nil, _ => .nil
+  | _, _, .keep (k := k) (v := v) (w := w) h t, hc => by
+    obtain ⟨f, hf, hcv⟩ := hc (k, v) List.mem_cons_self
+    simp only [List.filterMap_cons, hf, Option.map_some]
+    exact .keep (hcv w h) (filterMap_covers t fun m hm => hc m (List.mem_cons_of_mem _ hm))
+  | _, _, .drop (m := m) t, hc => by
+    obtain ⟨k', w⟩ := m
+    cases hl : List.lookup k' views with
+    | none =>
+      simp only [List.filterMap_cons, hl, Option.map_none]
+      exact filterMap_covers t hc
+    | some f =>
+      simp only [List.filterMap_cons, hl, Option.map_some]
+      exact .drop (filterMap_covers t hc)
+
+theorem keepWith_covers {views : List (String × (Value → Value))} {ms : List (String × Value)}
+    (hc : ∀ m ∈ ms, ∃ f, List.lookup m.1 views = some f ∧ Covers m.2 f) :
+    Covers (.table ⟨ms⟩) (Value.keepWith views) := by
+  intro u h
+  cases h with
+  | table hp => exact .table (filterMap_covers hp hc)
+
+inductive CoverSlots : List (String × Bool) → List (String × (Value → Value)) → List (Option Value) → Prop
+  | nil : CoverSlots [] [] []
+  | cons {k : String} {o : Bool} {f : Value → Value} {e : Option Value} {schema : List (String × Bool)}
+      {vs : List (String × (Value → Value))} {es : List (Option Value)} :
+    (∀ x, e = some x → Covers x f) → CoverSlots schema vs es → CoverSlots ((k, o) :: schema) ((k, f) :: vs) (e :: es)
+
+private theorem mem_keys_present : ∀ {schema : List (String × Bool)} {es : List (Option Value)} {m : String × Value},
+    m ∈ present schema es → m.1 ∈ schema.map (·.1)
+  | [], _, _, h => by simp [present] at h
+  | (_, _) :: _, [], _, h => by simp [present] at h
+  | (k, _) :: schema, none :: es, m, h => List.mem_cons_of_mem _ (mem_keys_present (schema := schema) (es := es) h)
+  | (k, _) :: schema, some v :: es, m, h => by
+    rcases List.mem_cons.mp h with rfl | hm
+    · exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (mem_keys_present hm)
+
+private theorem coverSlots_present {schema : List (String × Bool)} {views : List (String × (Value → Value))}
+    {es : List (Option Value)} (hnd : (schema.map (·.1)).Nodup) (h : CoverSlots schema views es) :
+    ∀ m ∈ present schema es, ∃ f, List.lookup m.1 views = some f ∧ Covers m.2 f := by
+  revert hnd
+  induction h with
+  | nil => intro _ m hm; simp [present] at hm
+  | cons he t ih =>
+    rename_i k o f e schema vs es
+    intro hnd m hm
+    rw [List.map_cons, List.nodup_cons] at hnd
+    have rest : ∀ m ∈ present schema es, ∃ g, List.lookup m.1 ((k, f) :: vs) = some g ∧ Covers m.2 g := by
+      intro m hm'
+      obtain ⟨g, hg, hcg⟩ := ih hnd.2 m hm'
+      have hne : m.1 ≠ k := fun h => hnd.1 (h ▸ mem_keys_present hm')
+      exact ⟨g, by rw [lookup_cons_ne hne]; exact hg, hcg⟩
+    cases e with
+    | none => exact rest m hm
+    | some x =>
+      rcases List.mem_cons.mp hm with rfl | hm'
+      · exact ⟨f, lookup_cons_self, he x rfl⟩
+      · exact rest m hm'
+
+theorem record_covers {schema : List (String × Bool)} {views : List (String × (Value → Value))}
+    {es : List (Option Value)} (hnd : (schema.map (·.1)).Nodup) (h : CoverSlots schema views es) :
+    Covers (record schema es) (Value.keepWith views) :=
+  keepWith_covers (coverSlots_present hnd h)
+
+theorem coverEntry_some {x : Value} {f : Value → Value} (h : Covers x f) : ∀ y, some x = some y → Covers y f :=
+  fun _ hy => by cases hy; exact h
+
+theorem coverEntry_map {β : Type u} {enc : β → Value} {f : Value → Value} {o : Option β}
+    (h : ∀ b, o = some b → Covers (enc b) f) : ∀ y, o.map enc = some y → Covers y f := fun y hy => by
+  cases o with
+  | none => cases hy
+  | some b =>
+    cases hy
+    exact h b rfl
+
+theorem coverEntry_none {f : Value → Value} : ∀ y, (none : Option Value) = some y → Covers y f :=
+  fun _ hy => by cases hy
+
+inductive CoverItems : List (String × (Value → Value)) → List Value → Prop
+  | nil : CoverItems [] []
+  | cons {k : String} {f : Value → Value} {x : Value} {vs : List (String × (Value → Value))} {xs : List Value} :
+    Covers x f → CoverItems vs xs → CoverItems ((k, f) :: vs) (x :: xs)
+
+private theorem mapItems_covers : ∀ {views : List (String × (Value → Value))} {xs ys : List Value},
+    CoverItems views xs → ItemsPart xs ys → ItemsPart xs (mapItems views ys)
+  | _, _, _, .nil, .nil => .nil
+  | _, _, _, .cons hc t, .cons hp t' => .cons (hc _ hp) (mapItems_covers t t')
+
+theorem items_covers {views : List (String × (Value → Value))} {xs : List Value} (h : CoverItems views xs) :
+    Covers (.array ⟨xs⟩) (itemsView views) := by
+  intro u hu
+  cases hu with
+  | array hp => exact .array (mapItems_covers h hp)
+
+theorem ofTag_covers {views : List (String × (Value → Value))} {k : String} {f : Value → Value} {p : Option Value}
+    (hnd : (views.map (·.1)).Nodup) (hm : (k, f) ∈ views) (hp : ∀ x, p = some x → Covers x f) :
+    Covers (ofTag (k, p)) (Value.keepWith views) := by
+  cases p with
+  | none =>
+    intro u hu
+    cases hu
+    exact .string k
+  | some x =>
+    exact keepWith_covers fun m hm' => by
+      simp only [List.mem_singleton] at hm'
+      subst hm'
+      exact ⟨f, lookup_of_mem hnd hm, hp x rfl⟩
+
+private theorem countP_pos_of_part : ∀ {ms ns : List (String × Value)} {k : String} {v : Value},
+    MembersPart ms ns → List.lookup k ms = some v → 0 < ns.countP (·.1 == k)
+  | _, _, _, _, .nil, h => by cases h
+  | _, _, k, v, .keep (k := k') t' t, h => by
+    rw [List.countP_cons]
+    by_cases hk : (k == k') = true
+    · have : (k' == k) = true := beq_iff_eq.mpr (beq_iff_eq.mp hk).symm
+      simp [this]
+    · simp only [Bool.not_eq_true] at hk
+      simp only [List.lookup, hk] at h
+      have := countP_pos_of_part t h
+      omega
+  | _, _, _, _, .drop t, h => by
+    rw [List.countP_cons]
+    have := countP_pos_of_part t h
+    omega
+
+private theorem lookup_part_unique : ∀ {ms ns : List (String × Value)} {k : String} {v : Value},
+    MembersPart ms ns → List.lookup k ms = some v → ns.countP (·.1 == k) ≤ 1 →
+      ∃ v', List.lookup k ns = some v' ∧ v.Part v'
+  | _, _, _, _, .nil, h, _ => by cases h
+  | _, _, k, v, .keep (k := k') (v := a) (w := b) hab t, h, hc => by
+    by_cases hk : (k == k') = true
+    · simp only [List.lookup, hk, Option.some.injEq] at h
+      subst h
+      exact ⟨b, by simp [List.lookup, hk], hab⟩
+    · simp only [Bool.not_eq_true] at hk
+      simp only [List.lookup, hk] at h
+      have hk' : (k' == k) = false := beq_false_of_ne fun he => by subst he; simp at hk
+      rw [List.countP_cons] at hc
+      simp only [hk', Bool.false_eq_true, ite_false, Nat.add_zero] at hc
+      obtain ⟨v', hv', hp⟩ := lookup_part_unique t h hc
+      exact ⟨v', by simp only [List.lookup, hk]; exact hv', hp⟩
+  | _, _, k, v, .drop (m := m) t, h, hc => by
+    obtain ⟨k', y⟩ := m
+    by_cases hk : (k == k') = true
+    · have hpos := countP_pos_of_part t h
+      have hk' : (k' == k) = true := beq_iff_eq.mpr (beq_iff_eq.mp hk).symm
+      rw [List.countP_cons] at hc
+      simp only [hk', ite_true] at hc
+      omega
+    · simp only [Bool.not_eq_true] at hk
+      have hk' : (k' == k) = false := beq_false_of_ne fun he => by subst he; simp at hk
+      rw [List.countP_cons] at hc
+      simp only [hk', Bool.false_eq_true, ite_false, Nat.add_zero] at hc
+      obtain ⟨v', hv', hp⟩ := lookup_part_unique t h hc
+      exact ⟨v', by simp only [List.lookup, hk]; exact hv', hp⟩
+
+theorem tagOf_of_part {tag c : String} {x u : Value} (h : x.Part u) (ht : Value.tagOf tag x = some c)
+    (hr : Value.repeats tag u = false) : Value.tagOf tag u = some c := by
+  cases h with
+  | table hp =>
+    rename_i ms ns
+    simp only [Value.tagOf] at ht
+    cases hl : List.lookup tag ms with
+    | none => rw [hl] at ht; cases ht
+    | some v =>
+      rw [hl] at ht
+      have hc : ns.countP (·.1 == tag) ≤ 1 := by
+        simp only [Value.repeats, decide_eq_false_iff_not, Nat.not_lt] at hr
+        exact hr
+      obtain ⟨v', hv', hp'⟩ := lookup_part_unique hp hl hc
+      cases v with
+      | string s =>
+        simp only [Option.some.injEq] at ht
+        subst ht
+        cases hp'
+        simp only [Value.tagOf, hv']
+      | _ => cases ht
+  | _ => cases ht
+
+theorem keepTagged_covers {tag c : String} {cases : List (String × List (String × (Value → Value)))}
+    {cvs : List (String × (Value → Value))} {x : Value} (hnd : (cases.map (·.1)).Nodup) (hm : (c, cvs) ∈ cases)
+    (ht : Value.tagOf tag x = some c) (hcov : Covers x (Value.keepWith cvs)) :
+    Covers x (Value.keepTagged tag cases) := by
+  intro u hu
+  unfold Value.keepTagged
+  by_cases hr : Value.repeats tag u = true
+  · rw [ite_eq_left hr]
+    exact hu
+  · rw [ite_eq_right hr]
+    simp only [Bool.not_eq_true] at hr
+    rw [tagOf_of_part hu ht hr]
+    simp only [Option.bind, lookup_of_mem' hnd hm, Option.getD_some]
+    exact hcov u hu
+
+theorem keepAdjacent_covers {tag content : String} {tagFirst : Bool} (htc : tag ≠ content)
+    {views : List (String × (Value → Value))} {k : String} {f : Value → Value} {p : Option Value}
+    (hnd : (views.map (·.1)).Nodup) (hm : (k, f) ∈ views) (hp : ∀ x, p = some x → Covers x f) :
+    Covers (adjWrap tag content tagFirst (k, p)) (Value.keepAdjacent tag content views) := by
+  intro u hu
+  unfold Value.keepAdjacent
+  by_cases hr : Value.repeats tag u = true
+  · rw [ite_eq_left hr]
+    exact hu
+  · rw [ite_eq_right hr]
+    simp only [Bool.not_eq_true] at hr
+    rw [tagOf_of_part hu (tagOf_adjWrap htc k p) hr]
+    simp only [Option.bind, lookup_of_mem hnd hm, Option.getD_some]
+    have htag : List.lookup tag [(tag, (id : Value → Value)), (content, f)] = some id := by simp [List.lookup]
+    have hcont : List.lookup content [(tag, (id : Value → Value)), (content, f)] = some f := by
+      simp [List.lookup, beq_false_of_ne (Ne.symm htc)]
+    cases p with
+    | none =>
+      refine keepWith_covers (fun m hm' => ?_) u hu
+      simp only [List.mem_singleton] at hm'
+      subst hm'
+      exact ⟨id, htag, covers_id _⟩
+    | some x =>
+      cases tagFirst with
+      | true =>
+        refine keepWith_covers (fun m hm' => ?_) u hu
+        rcases List.mem_cons.mp hm' with rfl | hm'
+        · exact ⟨id, htag, covers_id _⟩
+        · simp only [List.mem_singleton] at hm'
+          subst hm'
+          exact ⟨f, hcont, hp x rfl⟩
+      | false =>
+        refine keepWith_covers (fun m hm' => ?_) u hu
+        rcases List.mem_cons.mp hm' with rfl | hm'
+        · exact ⟨f, hcont, hp x rfl⟩
+        · simp only [List.mem_singleton] at hm'
+          subst hm'
+          exact ⟨id, htag, covers_id _⟩
+
+theorem keepUnique_covers {tests : List (String × (Value → Bool))} {views : List (String × (Value → Value))}
+    (hu : UTests tests views) (hnd : (views.map (·.1)).Nodup) {c : String} {x : Value} {f : Value → Value}
+    (hx : onlyTag tests x = some c) (hm : (c, f) ∈ views) (hcov : Covers x f) :
+    Covers x (Value.keepUnique (ucases tests views)) := by
+  intro u hpu
+  cases hf : onlyTag tests u with
+  | none =>
+    rw [keepUnique_none hu.keys hf]
+    exact hpu
+  | some j =>
+    rw [keepUnique_ucases hu.keys hnd hf]
+    obtain ⟨t, hmt, ht⟩ := onlyTag_test hx
+    have hj : c = j := onlyTag_spec hf (c, t) hmt (hu.mono (c, t) hmt x u hpu ht)
+    subst hj
+    simp only [seeTag, lookup_of_mem hnd hm]
+    exact hcov u hpu
+
+theorem covers_of_depth {α : Type u} (enc : α → Value) (view : Value → Value)
+    (h : ∀ a, (∀ b, (enc b).depth < (enc a).depth → Covers (enc b) view) → Covers (enc a) view) (a : α) :
+    Covers (enc a) view := by
+  have key : ∀ n, ∀ a, (enc a).depth < n → Covers (enc a) view := by
+    intro n
+    induction n with
+    | zero => intro a ha; exact absurd ha (Nat.not_lt_zero _)
+    | succ n ih => intro a ha; exact h a fun b hb => ih b (by omega)
+  exact key _ a (Nat.lt_succ_self _)
+
+private theorem itemsPart_covers {β : Type u} {e : β → Value} {g : Value → Value} :
+    ∀ {xs : List β} {ys : List Value}, (∀ y ∈ xs, Covers (e y) g) → ItemsPart (xs.map e) ys →
+      ItemsPart (xs.map e) (ys.map g)
+  | [], [], _, .nil => .nil
+  | _ :: _, _ :: _, h, .cons hp t =>
+    .cons (h _ List.mem_cons_self _ hp) (itemsPart_covers (fun y hy => h y (List.mem_cons_of_mem _ hy)) t)
+
+theorem covers_arrEnc {β : Type u} {e : β → Value} {g : Value → Value} {xs : Array β}
+    (h : ∀ y ∈ xs, Covers (e y) g) : Covers (arrEnc e xs) (arrView g) := by
+  intro u hu
+  have he : arrEnc e xs = .array ⟨xs.toList.map e⟩ := by
+    simp only [arrEnc]
+    exact congrArg Value.array (Array.ext' (by simp))
+  rw [he] at hu ⊢
+  cases hu with
+  | array hp =>
+    rename_i ys
+    show Value.Part _ (.array (Array.map g ⟨ys⟩))
+    rw [show Array.map g ⟨ys⟩ = ⟨ys.map g⟩ from Array.ext' (by simp)]
+    exact .array (itemsPart_covers (fun y hy => h y (Array.mem_toList_iff.mp hy)) hp)
+
+theorem covers_listEnc {β : Type u} {e : β → Value} {g : Value → Value} {xs : List β}
+    (h : ∀ y ∈ xs, Covers (e y) g) : Covers (listEnc e xs) (arrView g) :=
+  covers_arrEnc fun y hy => h y (by simpa using hy)
+
+theorem covers_optEnc {β : Type u} {e : β → Value} {g : Value → Value} {o : Option β}
+    (h : ∀ y, o = some y → Covers (e y) g) (hk : Keeps g) : Covers (optEnc e o) g := by
+  cases o with
+  | none =>
+    intro u hu
+    cases hu
+    show Value.null.Part (g .null)
+    rw [(hk .null).mpr rfl]
+    exact .null
+  | some y => exact h y rfl
+
+theorem covers_prodEnc {β γ : Type u} {e₁ : β → Value} {e₂ : γ → Value} {g₁ g₂ : Value → Value} {p : β × γ}
+    (h₁ : Covers (e₁ p.1) g₁) (h₂ : Covers (e₂ p.2) g₂) : Covers (prodEnc e₁ e₂ p) (prodView g₁ g₂) := by
+  intro u hu
+  match u, hu with
+  | .array ⟨[a, b]⟩, .array (.cons ha (.cons hb .nil)) =>
+    show Value.Part _ (.array #[g₁ a, g₂ b])
+    exact .array (.cons (h₁ a ha) (.cons (h₂ b hb) .nil))
 
 end ExactJSON.Derive
 
@@ -2826,7 +3357,7 @@ def sumView (style : SumStyle) (ctors : Array Ctor) (result self : Term) : TermE
   | .adjacent t c => do `(ExactJSON.Value.keepAdjacent $(strLit t) $(strLit c) $(← altViews ctors result self))
   | .internal t => do `(ExactJSON.Value.keepTagged $(strLit t) $(← caseLists ctors result self))
   | .untagged => do
-    `(ExactJSON.Value.keepFirst (ExactJSON.Derive.ucases $(← testsTerm ctors) $(← altViews ctors result self)))
+    `(ExactJSON.Value.keepUnique (ExactJSON.Derive.ucases $(← testsTerm ctors) $(← altViews ctors result self)))
 
 def decodeSum (style : SumStyle) (ctors : Array Ctor) (alts v : Term) : TermElabM Term :=
   match style with
@@ -3046,6 +3577,29 @@ def validN (ih : Term) : Nest → Term → Term → TermElabM Term
       $(← validN ih a (← `(Prod.fst $x)) (← `(Nat.lt_of_le_of_lt ExactJSON.Derive.depth_prodEnc₁ $d)))
       $(← validN ih b (← `(Prod.snd $x)) (← `(Nat.lt_of_le_of_lt ExactJSON.Derive.depth_prodEnc₂ $d))))
 
+def coverN (ih ihk : Term) : Nest → Term → Term → TermElabM Term
+  | .self, x, d => `($ih $x $d)
+  | .closed, x, _ => `(ExactJSON.Derive.covers_view $x)
+  | .array n, _, d => do
+    let y ← fresh `y
+    let hy ← fresh `hy
+    `(ExactJSON.Derive.covers_arrEnc fun $y $hy =>
+      $(← coverN ih ihk n y (← `(Nat.lt_of_le_of_lt (ExactJSON.Derive.depth_arrEnc $hy) $d))))
+  | .list n, _, d => do
+    let y ← fresh `y
+    let hy ← fresh `hy
+    `(ExactJSON.Derive.covers_listEnc fun $y $hy =>
+      $(← coverN ih ihk n y (← `(Nat.lt_of_le_of_lt (ExactJSON.Derive.depth_listEnc $hy) $d))))
+  | .option n, _, d => do
+    let y ← fresh `y
+    let hy ← fresh `hy
+    `(ExactJSON.Derive.covers_optEnc (fun $y $hy =>
+      $(← coverN ih ihk n y (← `(Nat.lt_of_le_of_lt (ExactJSON.Derive.depth_optEnc $hy) $d)))) $(← keepsN ihk n))
+  | .prod a b, x, d => do
+    `(ExactJSON.Derive.covers_prodEnc
+      $(← coverN ih ihk a (← `(Prod.fst $x)) (← `(Nat.lt_of_le_of_lt ExactJSON.Derive.depth_prodEnc₁ $d)))
+      $(← coverN ih ihk b (← `(Prod.snd $x)) (← `(Nat.lt_of_le_of_lt ExactJSON.Derive.depth_prodEnc₂ $d))))
+
 private def rflPat : Ident := mkIdent `rfl
 
 private def seqOf (tacs : Array (TSyntax `tactic)) : TermElabM (TSyntax ``Lean.Parser.Tactic.tacticSeq) :=
@@ -3140,6 +3694,8 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
   let auxStep := auxName declName "step"
   let auxIff := auxName declName "fromValue_iff"
   let auxRT := auxName declName "fromValue_toValue"
+  let auxPart := auxName declName "view_part"
+  let auxViewEq := auxName declName "view_eq"
   let ps ← params indVal
   let binders ← instBinders ps [``ToValue, ``FromValue, ``LawfulValue]
   let instName := mkIdent (← mkInstName ``LawfulValue declName)
@@ -3200,19 +3756,50 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
     match f.nest with
     | some n => do validN ih n acc (← depth)
     | none => `(ExactJSON.LawfulValue.toValue_valid $acc)
-  let mkCmds (iff rt viewPart valid : Term) : TermElabM (Array Command) := do
+  let keepsSelf ← `(fun $w => ($auxPart $w).null_iff)
+  let entryCover (f : Fld) (useOpt : Bool) (acc : Term) (depth : TermElabM Term)
+      (depthSome : Term → TermElabM Term) : TermElabM Term :=
+    if f.const?.isSome then `(ExactJSON.Derive.coverEntry_some (ExactJSON.Derive.covers_id _)) else
+    match f.nestAt useOpt, useOpt && f.optional with
+    | none, true => `(ExactJSON.Derive.coverEntry_map fun b _ => ExactJSON.Derive.covers_view b)
+    | none, false => `(ExactJSON.Derive.coverEntry_some (ExactJSON.Derive.covers_view $acc))
+    | some n, false => do `(ExactJSON.Derive.coverEntry_some $(← coverN ih keepsSelf n acc (← depth)))
+    | some n, true => do
+      let b ← fresh `b
+      let hb ← fresh `hb
+      `(ExactJSON.Derive.coverEntry_map fun $b $hb => $(← coverN ih keepsSelf n b (← depthSome hb)))
+  let rawCover (f : Fld) (acc : Term) (depth : TermElabM Term) : TermElabM Term :=
+    match f.nest with
+    | some n => do coverN ih keepsSelf n acc (← depth)
+    | none => `(ExactJSON.Derive.covers_view $acc)
+  let chainCover (fields : Array Fld) (order : Array Nat) (useOpt : Bool) (accOf' : Nat → Term)
+      (depth : Nat → TermElabM Term) (depthSome : Nat → Term → TermElabM Term) : TermElabM Term := do
+    let mut t ← `(ExactJSON.Derive.CoverSlots.nil)
+    for i in order.reverse do
+      t ← `(ExactJSON.Derive.CoverSlots.cons $(← entryCover fields[i]! useOpt (accOf' i) (depth i) (depthSome i)) $t)
+    return t
+  let itemsCover (fields : Array Fld) (accOf' : Nat → Term) (depth : Nat → TermElabM Term) : TermElabM Term := do
+    let mut t ← `(ExactJSON.Derive.CoverItems.nil)
+    for i in (Array.range fields.size).reverse do
+      t ← `(ExactJSON.Derive.CoverItems.cons $(← rawCover fields[i]! (accOf' i) (depth i)) $t)
+    return t
+  let mkCmds (iff rt viewPart viewMax valid : Term) : TermElabM (Array Command) := do
     return #[
       ← `(theorem $auxIff:ident $binders:bracketedBinder* ($x : $(ps.indType)) ($w : ExactJSON.Value) :
         ExactJSON.fromValue? $w = .ok $x ↔ ExactJSON.FromValue.view (α := $(ps.indType)) $w = ExactJSON.toValue $x :=
         $iff),
       ← `(theorem $auxRT:ident $binders:bracketedBinder* ($x : $(ps.indType)) :
         ExactJSON.fromValue? (ExactJSON.toValue $x) = .ok $x := $rt),
+      ← `(theorem $auxPart:ident $binders:bracketedBinder* ($w : ExactJSON.Value) :
+        (ExactJSON.FromValue.view (α := $(ps.indType)) $w).Part $w := $viewPart $w),
       ← `(instance $instName:ident $binders:bracketedBinder* : ExactJSON.LawfulValue $(ps.indType) where
         fromValue_iff := $auxIff
         view_toValue := fun $x => ($auxIff $x _).mp ($auxRT $x)
-        view_part := $viewPart
+        view_part := $auxPart
+        view_max := $viewMax
         toValue_valid := $valid)]
   let idView ← `(id)
+  let viewSelfT ← `(ExactJSON.FromValue.view (α := $(ps.indType)))
   if isStructure env declName then
     let fields ← structFields indVal
     let order := keyOrder fields
@@ -3240,7 +3827,10 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
         (b := $b) $sorted $fits $reads)
       let validT ← `(fun $x => ExactJSON.Derive.valid_record (schema := $schema) $sorted $valid)
       let viewPart ← `(fun $w => ExactJSON.Derive.keepWith_partBelow $(← chainPart none fields order true))
-      return ← mkCmds iff rt viewPart validT
+      let viewMax ← `(fun $x => ExactJSON.Derive.record_covers (schema := $schema) (es := [$es,*]) (views := $views)
+        (ExactJSON.nodup_of_increase $sorted)
+        $(← chainCover fields order true (access[·]!) (fun _ => `(rfl)) (fun _ _ => `(rfl))))
+      return ← mkCmds iff rt viewPart viewMax validT
     let ctor := (← ctorsOf indVal)[0]!
     let vars ← fields.mapM fun _ => fresh `a
     let pat ← ctorPattern indVal ctor vars
@@ -3286,7 +3876,19 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
     let ph ← fresh `h
     let viewPart ← `(ExactJSON.Derive.fixView_part (step := $vstep)
       (fun $pself $pv $ph => ExactJSON.Derive.keepWith_partBelow (v := $pv) $(← chainPart (some ph) fields order true)))
-    return ← mkCmds iff rt viewPart validT
+    let viewsM ← viewChain fields lam ps.indType true (fields[·]!.key) order viewSelfT
+    let cu ← fresh `u
+    let chu ← fresh `hu
+    let viewMax ← `(fun $x => ExactJSON.Derive.covers_of_depth $auxTo $viewSelfT
+      (fun $a $ih => match $a:ident with
+        | $pat:term => by
+          rw [$unfold:ident] at $ih:ident ⊢
+          exact fun $cu $chu => by
+            rw [$auxViewEq:ident $cu]
+            exact ExactJSON.Derive.record_covers (schema := $schema) (es := [$es,*]) (views := $viewsM)
+              (ExactJSON.nodup_of_increase $sorted) $(← chainCover fields order true (acc[·]!) depth depthSome) $cu $chu)
+      $x)
+    return ← mkCmds iff rt viewPart viewMax validT
   let (style, ctors) ← styledCtors indVal
   let wf := isWF env indVal (ctors.flatMap (·.fields))
   let sorted := sortByKey ctors (·.tag)
@@ -3358,26 +3960,34 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
     let .internal t := style | throwError "not internally tagged"
     let (pre, epre, post, epost) ← splitAt c vars t
     `(ExactJSON.Derive.tagOf_record (pre := $pre) (epre := $epre) (post := $post) (epost := $epost) rfl (by decide))
-  let firstTagProof (c : Ctor) (vars : Array Ident) : TermElabM Term := do
+  let repeatsRecord (c : Ctor) (vars : Array Ident) : TermElabM Term := do
+    let .internal t := style | throwError "not internally tagged"
+    let (pre, epre, post, epost) ← splitAt c vars t
+    `(ExactJSON.Derive.repeats_record (pre := $pre) (epre := $epre) (post := $post) (epost := $epost) rfl (by decide)
+      (by decide))
+  let onlyTagProof (c : Ctor) (vars : Array Ident) : TermElabM Term := do
     let kp ← kindProof c vars
     let j := (sorted.findIdx? (·.name == c.name)).getD 0
-    let mut proof ← match c.test? with
-      | some (true, _) => `(ExactJSON.Derive.firstTag_cons_true (ExactJSON.Derive.kindIs_true $kp))
+    let falseAt (i : Nat) : TermElabM Term := match sorted[i]!.test?, c.shape with
+      | some (true, _), _ => `(ExactJSON.Derive.kindIs_false $kp (by decide))
+      | some (false, _), .named => `(ExactJSON.Derive.hasKey_record_absent (by decide))
+      | some (false, _), _ => `(ExactJSON.Derive.hasKey_of_kind $kp (by decide))
+      | none, _ => throwError "constructor `{sorted[i]!.name}` has no test"
+    let mut anyF ← `(ExactJSON.Derive.any_nil_false _)
+    for i in ((List.range sorted.size).filter (· > j)).reverse do
+      anyF ← `(ExactJSON.Derive.any_cons_false $(← falseAt i) $anyF)
+    let trueT ← match c.test? with
+      | some (true, _) => `(ExactJSON.Derive.kindIs_true $kp)
       | some (false, r) => do
         let (pre, epre, post, epost) ← splitAt c vars r
         let ri := ((keyOrder c.fields).find? (c.fields[·]!.key == r)).getD 0
         let rv ← itemTerm auxTo false c.fields[ri]! (accOf c vars ri)
-        `(ExactJSON.Derive.firstTag_cons_true
-          (ExactJSON.Derive.hasKey_record_present (v := $rv) (pre := $pre) (epre := $epre) (post := $post)
-            (epost := $epost) rfl (by decide)))
+        `(ExactJSON.Derive.hasKey_record_present (v := $rv) (pre := $pre) (epre := $epre) (post := $post)
+            (epost := $epost) rfl (by decide))
       | none => throwError "constructor `{c.name}` has no test"
+    let mut proof ← `(ExactJSON.Derive.onlyTag_cons_true $trueT $anyF)
     for i in (List.range j).reverse do
-      let h ← match sorted[i]!.test?, c.shape with
-        | some (true, _), _ => `(ExactJSON.Derive.kindIs_false $kp (by decide))
-        | some (false, _), .named => `(ExactJSON.Derive.hasKey_record_absent (by decide))
-        | some (false, _), _ => `(ExactJSON.Derive.hasKey_of_kind $kp (by decide))
-        | none, _ => throwError "constructor `{sorted[i]!.name}` has no test"
-      proof ← `((ExactJSON.Derive.firstTag_cons_false $h).trans $proof)
+      proof ← `((ExactJSON.Derive.onlyTag_cons_false $(← falseAt i)).trans $proof)
     return proof
   let selfView : Term := if indVal.isRec then ⟨view⟩ else idView
   let altsList ← `([$(← sorted.mapM fun c => decodeAlt c readField),*])
@@ -3392,7 +4002,7 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
   let seeT : TermElabM Term := match style with
     | .adjacent t c => `(ExactJSON.Value.keepAdjacent $(strLit t) $(strLit c) $viewsList)
     | .internal t => `(ExactJSON.Value.keepTagged $(strLit t) $casesList)
-    | _ => `(ExactJSON.Value.keepFirst (ExactJSON.Derive.ucases $testsT $viewsList))
+    | _ => `(ExactJSON.Value.keepUnique (ExactJSON.Derive.ucases $testsT $viewsList))
   let chainPart' (h : Option Ident) (c : Ctor) : TermElabM Term :=
     chainPart h c.fields (keyOrder c.fields) true
   let utestsT : TermElabM Term := do
@@ -3429,8 +4039,8 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
       | _ => do
         let hr ← match style with
           | .adjacent t c => `(ExactJSON.Derive.adjRead_wrap $(strLit t) $(strLit c) $tfT $(strLit ctor.tag) $payloadT)
-          | .internal _ => `(ExactJSON.Derive.intRead_wrap $(← tagOfRecord ctor vars))
-          | _ => `(ExactJSON.Derive.untRead_wrap $(← firstTagProof ctor vars))
+          | .internal _ => `(ExactJSON.Derive.intRead_wrap $(← repeatsRecord ctor vars) $(← tagOfRecord ctor vars))
+          | _ => `(ExactJSON.Derive.untRead_wrap $(← onlyTagProof ctor vars))
         `(tactic| refine (ExactJSON.Derive.decodeWith_ofTag (read := $(← readT)) (alts := [$alts,*])
           (alt := $(← decodeAltBody ctor readField)) $hr
           (by exact ExactJSON.nodup_of_increase $hn) (by exact $(← memTerm j))).trans ?_)
@@ -3615,15 +4225,59 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
               (tagFirst := $tfT) $(← htcT))
           | .internal _ => do
             let hq ← fresh `hq
-            `(fun $hq => ExactJSON.Derive.intRead_of_view $(← tagCasesT) $(← tagOfRecord c vars)
+            `(fun $hq => ExactJSON.Derive.intRead_of_view $(← tagCasesT) $(← repeatsRecord c vars) $(← tagOfRecord c vars)
               (ExactJSON.Derive.mem_keys_of_mem $(← memTerm j)) $hq)
-          | _ => do `(ExactJSON.Derive.untRead_of_view $(← utestsT) $nodupT $(← firstTagProof c vars))
+          | _ => do `(ExactJSON.Derive.untRead_of_view $(← utestsT) $nodupT $(← onlyTagProof c vars))
         `(ExactJSON.Derive.decodeWith_of_view (read := $(← readT)) (wrap := $wrapT) (see := $(← seeT))
           (alts := $altsList) (views := $viewsList) (k := $(strLit c.tag))
           (alt := $(← decodeAltBody c readField)) (f := $(← payloadView c ps.indType selfView))
           (q := $payloadT) (ExactJSON.nodup_of_increase $hn) rfl $(← memTerm j) $(← memTerm j) $hof $hw
           $perAlt)
     if wf then `(by $(← seqOf ((← unfoldPre c #[hw] false) ++ #[← `(tactic| exact $core)]))) else pure core
+  let viewSelfM : Term := if indVal.isRec then viewSelfT else idView
+  let viewsListM ← altViews sorted ps.indType viewSelfM
+  let casesListM ← caseLists sorted ps.indType viewSelfM
+  let payloadCover (c : Ctor) (vars : Array Ident) : TermElabM Term := do
+    match c.shape with
+    | .noArgs => `(ExactJSON.Derive.coverEntry_none)
+    | .single => do `(ExactJSON.Derive.coverEntry_some $(← rawCover c.fields[0]! ⟨vars[0]!.raw⟩ (depthOf c 0)))
+    | .positional => do
+      `(ExactJSON.Derive.coverEntry_some (ExactJSON.Derive.items_covers
+        $(← itemsCover c.fields (fun i => ⟨vars[i]!.raw⟩) (depthOf c))))
+    | .named => do
+      `(ExactJSON.Derive.coverEntry_some (ExactJSON.Derive.record_covers (schema := $(← schemaTerm c.fields))
+        (ExactJSON.nodup_of_increase $(← keysSorted (sortedKeys c.fields)))
+        $(← chainCover c.fields (keyOrder c.fields) true (accOf c vars) (depthOf c) (depthSomeOf c))))
+  let payloadDirect (c : Ctor) (vars : Array Ident) : TermElabM Term := do
+    match c.shape with
+    | .single => rawCover c.fields[0]! ⟨vars[0]!.raw⟩ (depthOf c 0)
+    | .positional => do `(ExactJSON.Derive.items_covers $(← itemsCover c.fields (fun i => ⟨vars[i]!.raw⟩) (depthOf c)))
+    | .named => do
+      `(ExactJSON.Derive.record_covers (schema := $(← schemaTerm c.fields))
+        (ExactJSON.nodup_of_increase $(← keysSorted (sortedKeys c.fields)))
+        $(← chainCover c.fields (keyOrder c.fields) true (accOf c vars) (depthOf c) (depthSomeOf c)))
+    | .noArgs => throwError "constructor `{c.name}` has no payload"
+  let ctorCover (c : Ctor) (vars : Array Ident) : TermElabM Term := do
+    let j := (sorted.findIdx? (·.name == c.name)).getD 0
+    let mem ← memTerm j
+    let pv ← payloadView c ps.indType viewSelfM
+    match style with
+    | .external => `(ExactJSON.Derive.ofTag_covers (views := $viewsListM) (k := $(strLit c.tag)) (f := $pv)
+        (ExactJSON.nodup_of_increase $hn) $mem $(← payloadCover c vars))
+    | .adjacent t ct => `(ExactJSON.Derive.keepAdjacent_covers (tag := $(strLit t)) (content := $(strLit ct))
+        (tagFirst := $tfT) $(← htcT) (views := $viewsListM) (k := $(strLit c.tag)) (f := $pv)
+        (ExactJSON.nodup_of_increase $hn) $mem $(← payloadCover c vars))
+    | .internal t => do
+      let order := keyOrder c.fields
+      let cvs ← viewChain c.fields (← ctorLambda c order) ps.indType true (c.fields[·]!.key) order viewSelfM
+      `(ExactJSON.Derive.keepTagged_covers (tag := $(strLit t)) (cases := $casesListM) (c := $(strLit c.tag))
+        (cvs := $cvs) (ExactJSON.nodup_of_increase $hn) $mem $(← tagOfRecord c vars)
+        (ExactJSON.Derive.record_covers (schema := $(← schemaTerm c.fields))
+          (ExactJSON.nodup_of_increase $(← keysSorted (sortedKeys c.fields)))
+          $(← chainCover c.fields order true (accOf c vars) (depthOf c) (depthSomeOf c))))
+    | .untagged => `(ExactJSON.Derive.keepUnique_covers $(← utestsT) $nodupT $(← onlyTagProof c vars) $mem
+        $(← payloadDirect c vars))
+  let mut maxAlts := #[]
   let mut rtAlts := #[]
   let mut vAlts := #[]
   let mut bwdAlts := #[]
@@ -3632,6 +4286,16 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
     let vars ← ctor.fields.mapM fun _ => fresh `a
     let pat ← ctorPattern indVal ctor vars
     rtAlts := rtAlts.push (← `(matchAltExpr| | $pat:term => $(← roundTrip ctor vars)))
+    if indVal.isRec then
+      let cu ← fresh `u
+      let chu ← fresh `hu
+      let pre ← unfoldPre ctor #[ih]
+      let fin ← `(tactic| exact fun $cu $chu => by
+        rw [$auxViewEq:ident $cu]
+        exact $(← ctorCover ctor vars) $cu $chu)
+      maxAlts := maxAlts.push (← `(matchAltExpr| | $pat:term => by $(← seqOf (pre ++ #[fin]))))
+    else
+      maxAlts := maxAlts.push (← `(matchAltExpr| | $pat:term => $(← ctorCover ctor vars)))
     vAlts := vAlts.push (← `(matchAltExpr| | $pat:term => $(← validity ctor vars)))
     bwdAlts := bwdAlts.push (← `(matchAltExpr| | $pat:term, $hw:ident => $(← ctorBackward ctor vars)))
     let neBool ← match style with
@@ -3666,12 +4330,12 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
     | .external => do `(ExactJSON.Derive.keepWith_partBelow (v := $v) $(← avPart h))
     | .adjacent _ _ => do `(ExactJSON.Derive.keepAdjacent_partBelow (w := $v) $(← avPart h))
     | .internal _ => do `(ExactJSON.Derive.keepTagged_partBelow (w := $v) $(← casesBelow h))
-    | .untagged => do `(ExactJSON.Derive.keepFirst_part $(← utestsT) $nodupT $v)
+    | .untagged => do `(ExactJSON.Derive.keepUnique_part $(← utestsT) $nodupT $v)
   let keepsT : TermElabM Term := match style with
     | .external => `(ExactJSON.Derive.keeps_keepWith _)
     | .adjacent _ _ => `(ExactJSON.Derive.keeps_keepAdjacent _ _ _)
     | .internal _ => `(ExactJSON.Derive.keeps_keepTagged _ _)
-    | .untagged => do `(ExactJSON.Derive.keeps_keepFirst $(← utestsT) $nodupT)
+    | .untagged => do `(ExactJSON.Derive.keeps_keepUnique $(← utestsT) $nodupT)
   let names ← `([$tags,*])
   let hnProof ← keysSortedProof (sorted.map (·.tag))
   let sound ← match style with
@@ -3693,7 +4357,9 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
     let pw ← fresh `w
     let partT ← `(fun $pw => have $hn : ExactJSON.keysIncrease $names = true := $hnProof
       $(← sumPart none pw))
-    return ← mkCmds iff rt partT (← `(fun $x => match $x:ident with $vAlts:matchAlt*))
+    let maxT ← `(fun $x => have $hn : ExactJSON.keysIncrease $names = true := $hnProof
+      (match $x:ident with $maxAlts:matchAlt* : ExactJSON.Derive.Covers (ExactJSON.toValue $x) $viewSelfT))
+    return ← mkCmds iff rt partT maxT (← `(fun $x => match $x:ident with $vAlts:matchAlt*))
   let iff ← `(have $hn : ExactJSON.keysIncrease $names = true := $hnProof
     ExactJSON.Derive.fix_iff $auxStep $(← viewStepTerm style sorted ps.indType) $auxTo
       (fun $a => ExactJSON.NotNull.toValue_ne_null $a) (fun $a => match $a:ident with $boolAlts:matchAlt*)
@@ -3705,7 +4371,9 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
   let ph ← fresh `h
   let viewPart ← `(ExactJSON.Derive.fixView_part (step := $(← viewStepTerm style sorted ps.indType))
     (fun $pself $pv $ph => $(← sumPart (some ph) pv)))
-  return ← mkCmds iff rt viewPart
+  let maxT ← `(fun $x => have $hn : ExactJSON.keysIncrease $names = true := $hnProof
+    ExactJSON.Derive.covers_of_depth $auxTo $viewSelfT (fun $a $ih => match $a:ident with $maxAlts:matchAlt*) $x)
+  return ← mkCmds iff rt viewPart maxT
     (← `(ExactJSON.Derive.valid_of_depth $auxTo (fun $a $ih => match $a:ident with $vAlts:matchAlt*)))
 
 def runHandler (mk : Name → TermElabM (Array Command)) (declNames : Array Name) : CommandElabM Bool := do

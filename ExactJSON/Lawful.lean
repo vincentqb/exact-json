@@ -19,6 +19,7 @@ private theorem lawful_of_codec {α : Type u} [ToValue α] [FromValue α] {f : �
   fromValue_iff a w := by rw [hview, (h a).1]; exact (h a).2 w
   view_toValue _ := hview _
   view_part w := by rw [hview]; exact Value.Part.refl w
+  view_max _ w hw := by rw [hview]; exact hw
   toValue_valid a := (h a).1 ▸ hv a
 
 instance : LawfulValue String := lawful_of_codec codec_string (fun _ => rfl) fun _ => rfl
@@ -40,6 +41,7 @@ instance : LawfulValue FiniteFloat where
   fromValue_iff x w := (codec_finiteFloat x).2 w
   view_toValue _ := rfl
   view_part w := Value.Part.refl w
+  view_max _ _ h := h
   toValue_valid x := by
     obtain ⟨d, hd, -⟩ := (codec_finiteFloat x).1
     rw [hd]
@@ -96,6 +98,38 @@ private theorem itemsPart_map {f : Value → Value} (h : ∀ u, (f u).Part u) :
   | [] => .nil
   | x :: xs => .cons (h x) (itemsPart_map h xs)
 
+private theorem itemsPart_view {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] :
+    ∀ {xs : List α} {ys : List Value}, ItemsPart (xs.map toValue) ys →
+      ItemsPart (xs.map toValue) (ys.map (FromValue.view (α := α)))
+  | [], [], .nil => .nil
+  | _ :: _, _ :: _, .cons h t => .cons (LawfulValue.view_max _ _ h) (itemsPart_view t)
+
+private theorem membersPart_view {α : Type u} [ToValue α] [FromValue α] [LawfulValue α]
+    {g : String × Value → String × Value} (hg : ∀ k v, g (k, v) = (k, FromValue.view (α := α) v)) :
+    ∀ {ms ns : List (String × Value)}, (∀ p ∈ ms, ∃ a : α, p.2 = toValue a) → MembersPart ms ns →
+      MembersPart ms (ns.map g)
+  | [], [], _, .nil => .nil
+  | _, _ :: _, he, .drop t => .drop (membersPart_view hg he t)
+  | (k, _) :: _, (_, v) :: _, he, .keep h t => by
+    rw [List.map_cons, hg]
+    obtain ⟨a, ha⟩ := he _ List.mem_cons_self
+    simp only at ha
+    subst ha
+    exact .keep (LawfulValue.view_max a v h) (membersPart_view hg (fun p hp => he p (List.mem_cons_of_mem _ hp)) t)
+
+private theorem array_view_max {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] (xs : List α) (w : Value)
+    (h : (Value.array ⟨xs.map toValue⟩).Part w) :
+    (Value.array ⟨xs.map toValue⟩).Part (FromValue.view (α := Array α) w) := by
+  cases w with
+  | array items =>
+    obtain ⟨zs⟩ := items
+    cases h with
+    | array hp =>
+      show Value.Part _ (.array (Array.map (FromValue.view (α := α)) ⟨zs⟩))
+      rw [show Array.map (FromValue.view (α := α)) ⟨zs⟩ = ⟨zs.map (FromValue.view (α := α))⟩ from Array.ext' (by simp)]
+      exact .array (itemsPart_view hp)
+  | _ => cases h
+
 private theorem membersPart_map {g : String × Value → String × Value} (h : ∀ k v, (g (k, v)).1 = k ∧ (g (k, v)).2.Part v) :
     ∀ ms : List (String × Value), MembersPart (ms.map g) ms
   | [] => .nil
@@ -151,6 +185,9 @@ instance {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] : LawfulValu
       rw [show Array.map (FromValue.view (α := α)) ⟨xs⟩ = ⟨xs.map (FromValue.view (α := α))⟩ from Array.ext' (by simp)]
       exact .array (itemsPart_map LawfulValue.view_part xs)
     | _ => exact Value.Part.refl _
+  view_max xs w h := by
+    rw [(codec_array xs).1, show xs.map toValue = ⟨xs.toList.map toValue⟩ from Array.ext' (by simp)] at h ⊢
+    exact array_view_max xs.toList w h
   toValue_valid xs := by
     rw [(codec_array xs).1]
     simpa [Value.Valid, Value.isValid] using itemsValid_toValue xs.toList
@@ -164,6 +201,9 @@ instance {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] : LawfulValu
     show Value.array ((xs.map toValue).toArray.map (FromValue.view (α := α))) = _
     rw [List.map_toArray, map_view_toValue]
   view_part w := LawfulValue.view_part (α := Array α) w
+  view_max xs w h := by
+    rw [(codec_list xs).1, show (xs.map toValue).toArray = ⟨xs.map toValue⟩ from Array.ext' (by simp)] at h ⊢
+    exact array_view_max xs w h
   toValue_valid xs := by
     rw [(codec_list xs).1]
     simpa [Value.Valid, Value.isValid] using itemsValid_toValue xs
@@ -199,6 +239,12 @@ instance {α β : Type u} [ToValue α] [FromValue α] [LawfulValue α] [ToValue 
       exact .array (.cons (LawfulValue.view_part a) (.cons (LawfulValue.view_part b) .nil))
     | .array ⟨[]⟩ | .array ⟨[_]⟩ | .array ⟨_ :: _ :: _ :: _⟩ | .null | .string _ | .integer _ | .decimal _
     | .boolean _ | .table _ => exact Value.Part.refl _
+  view_max p w h := by
+    rw [(codec_prod p.1 p.2).1] at h ⊢
+    match w, h with
+    | .array ⟨[a, b]⟩, .array (.cons ha (.cons hb .nil)) =>
+      show Value.Part _ (.array #[FromValue.view (α := α) a, FromValue.view (α := β) b])
+      exact .array (.cons (LawfulValue.view_max p.1 a ha) (.cons (LawfulValue.view_max p.2 b hb) .nil))
   toValue_valid p := by
     rw [(codec_prod p.1 p.2).1]
     simp [Value.Valid, Value.isValid, itemsValid, LawfulValue.toValue_valid p.1, LawfulValue.toValue_valid p.2]
@@ -220,6 +266,19 @@ instance {α : Type u} [ToValue α] [FromValue α] [NotNull α] [LawfulValue α]
     | none => exact (LawfulValue.view_part (α := α) .null).null_iff.mpr rfl
     | some a => exact LawfulValue.view_toValue a
   view_part w := LawfulValue.view_part (α := α) w
+  view_max o w h := by
+    cases o with
+    | none =>
+      have hn : toValue (none : Option α) = .null := (codec_option (none : Option α)).1
+      rw [hn] at h ⊢
+      cases h
+      show Value.null.Part (FromValue.view (α := α) .null)
+      rw [(LawfulValue.view_part (α := α) .null).null_iff.mpr rfl]
+      exact .null
+    | some a =>
+      have hs : toValue (some a) = toValue a := (codec_option (some a)).1
+      rw [hs] at h ⊢
+      exact LawfulValue.view_max a w h
   toValue_valid o := by
     rw [(codec_option o).1]
     cases o with
@@ -285,6 +344,22 @@ instance {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] : LawfulValu
       rw [hm]
       exact .table (membersPart_map (fun _ v => ⟨rfl, LawfulValue.view_part v⟩) ms)
     | _ => exact Value.Part.refl _
+  view_max m w h := by
+    have ht : ∀ l : List (String × Value), l.toArray = ⟨l⟩ := fun l => Array.ext' (by simp)
+    rw [(codec_extTreeMap m).1, ht] at h ⊢
+    have he : ∀ p ∈ m.toList.map (fun (k, a) => (k, toValue a)), ∃ a : α, p.2 = toValue a := fun p hp => by
+      obtain ⟨⟨k, a⟩, -, rfl⟩ := List.mem_map.mp hp
+      exact ⟨a, rfl⟩
+    cases w with
+    | table members =>
+      obtain ⟨ns⟩ := members
+      cases h with
+      | table hp =>
+        show Value.Part _ (.table (Array.map (fun (k, v) => (k, FromValue.view (α := α) v)) ⟨ns⟩))
+        have hm : ∀ g : String × Value → String × Value, Array.map g ⟨ns⟩ = ⟨ns.map g⟩ := fun g => Array.ext' (by simp)
+        rw [hm]
+        exact .table (membersPart_view (fun _ _ => rfl) he hp)
+    | _ => cases h
   toValue_valid m := by
     rw [(codec_extTreeMap m).1, List.toArray_eq_iff.mpr rfl]
     simp only [Value.Valid, Value.isValid, Bool.and_eq_true]

@@ -39,9 +39,10 @@ does not end the stream, and at the end the result on the bytes after the last l
 A type's reader sees a part of a value (`Value.Part`: the value with some of its tables'
 members left out), its view (`FromValue.view`), and reads that part exactly: for a type whose
 instances are lawful (`LawfulValue`), a value reads as `a` exactly when its view is what `a` writes,
-a valid value that the view keeps whole. Typed decoding reads a canonical
-text and then the value it holds as the type, so it takes texts with keys that the type does not
-see, as a newer writer adds them, and texts without its optional keys. Each of the library's
+a valid value that the view keeps whole; a view leaves out only what none of the type's values could
+be read from, so what a type reads from a value is the most the value says about it. Typed decoding
+reads a canonical text and then the value it holds as the type, so it takes texts with keys that the
+type does not see, as a newer writer adds them, and texts without its optional keys. Each of the library's
 instances writes the value its codec law states and reads exactly what that law states: a scalar the
 value it writes (`ExactCodec`), and a container (an array, a list, a pair, an option, a dictionary
 `Std.ExtTreeMap String α` with its keys increasing) the values whose parts its parts read; a float
@@ -54,7 +55,8 @@ styles, externally tagged (a constructor's name, or a table of one key, its name
 arguments), internally tagged (a table holding its name under a key, beside its named arguments,
 `Value.keepTagged`), adjacently tagged (a table holding its name under one key and its arguments
 under another, `Value.keepAdjacent`), or untagged (its arguments alone, told apart by their kind or
-by a key no other constructor writes, `Value.keepFirst`), and the examples state one of each; and
+by a key no other constructor writes, a value that two of them could be read as neither,
+`Value.keepUnique`), and the examples state one of each; and
 dates and times are written in one RFC 3339 form each and read in that form only.
 -/
 
@@ -499,11 +501,11 @@ theorem view_call (w : Value) :
   sorry
 
 theorem view_ref (w : Value) :
-    FromValue.view (α := Example.Ref) w = Value.keepFirst [(Value.kindIs .string, id), (Value.kindIs .integer, id)] w := by
+    FromValue.view (α := Example.Ref) w = Value.keepUnique [(Value.kindIs .string, id), (Value.kindIs .integer, id)] w := by
   sorry
 
 theorem view_outcome (w : Value) :
-    FromValue.view (α := Example.Outcome) w = Value.keepFirst
+    FromValue.view (α := Example.Outcome) w = Value.keepUnique
       [(Value.hasKey "error", Value.keepWith [("error", id)]), (Value.hasKey "result", Value.keepWith [("result", id)])] w := by
   sorry
 
@@ -926,18 +928,28 @@ theorem view_outcome (w : Value) :
 
 @[kills view_ref] theorem view_ref_rejects_emptied :
     ¬ ∀ (w : Value), @FromValue.view Example.Ref ⟨fun _ => .error "", Value.keepWith []⟩ w =
-      Value.keepFirst [(Value.kindIs .string, id), (Value.kindIs .integer, id)] w := by
+      Value.keepUnique [(Value.kindIs .string, id), (Value.kindIs .integer, id)] w := by
   sorry
 
 @[kills view_outcome] theorem view_outcome_rejects_strict :
-    ¬ ∀ (w : Value), @FromValue.view Example.Outcome ⟨fun _ => .error "", id⟩ w = Value.keepFirst
+    ¬ ∀ (w : Value), @FromValue.view Example.Outcome ⟨fun _ => .error "", id⟩ w = Value.keepUnique
       [(Value.hasKey "error", Value.keepWith [("error", id)]), (Value.hasKey "result", Value.keepWith [("result", id)])] w := by
   sorry
 
 @[kills view_outcome] theorem view_outcome_rejects_dropped :
-    ¬ ∀ (w : Value), @FromValue.view Example.Outcome ⟨fun _ => .error "", Value.keepFirst
+    ¬ ∀ (w : Value), @FromValue.view Example.Outcome ⟨fun _ => .error "", Value.keepUnique
         [(Value.hasKey "error", Value.keepWith [("error", id)]), (Value.hasKey "result", Value.keepWith [])]⟩ w =
-      Value.keepFirst
+      Value.keepUnique
+        [(Value.hasKey "error", Value.keepWith [("error", id)]), (Value.hasKey "result", Value.keepWith [("result", id)])] w := by
+  sorry
+
+@[kills view_outcome] theorem view_outcome_rejects_first :
+    ¬ ∀ (w : Value), @FromValue.view Example.Outcome ⟨fun _ => .error "", fun w =>
+        match [(Value.hasKey "error", Value.keepWith [("error", id)]),
+          (Value.hasKey "result", Value.keepWith [("result", id)])].find? (·.1 w) with
+        | some (_, f) => f w
+        | none => w⟩ w =
+      Value.keepUnique
         [(Value.hasKey "error", Value.keepWith [("error", id)]), (Value.hasKey "result", Value.keepWith [("result", id)])] w := by
   sorry
 

@@ -208,6 +208,10 @@ theorem LawfulValue.fromValue_exact {α : Type u} [ToValue α] [FromValue α] [L
     (h : fromValue? w = .ok a) : FromValue.view (α := α) w = toValue a :=
   (LawfulValue.fromValue_iff a w).mp h
 
+theorem LawfulValue.read_greatest {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] {a : α} {w : Value}
+    (h : fromValue? w = .ok a) : ∀ b : α, (toValue b).Part w → (toValue b).Part (toValue a) := fun b hb =>
+  (LawfulValue.fromValue_iff a w).mp h ▸ LawfulValue.view_max b w hb
+
 theorem nodup_of_increase {l : List String} (h : keysIncrease l = true) : l.Nodup :=
   List.Pairwise.imp (R := (· < ·)) (fun {a b} (hab : a < b) (heq : a = b) => by subst heq; exact Std.lt_irrefl hab) ((keysIncrease_iff l).mp h)
 

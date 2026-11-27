@@ -110,6 +110,8 @@ deriving instance ToValue, FromValue, LawfulValue for Outcome
 #guard reencode Outcome (.table #[("result", .integer 1), ("z", .null)]) == some (toValue (Outcome.ok 1))
 #guard !reads Outcome (.table #[("ok", .table #[("result", .integer 1)])])
 #guard !reads Outcome (.table #[("z", .null)])
+#guard !reads Outcome (.table #[("error", .string "x"), ("result", .integer 1)])
+#guard reads Outcome (.table #[("error", .string "x"), ("z", .integer 1)])
 
 structure Fault where
   code : Int

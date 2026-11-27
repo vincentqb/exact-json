@@ -254,11 +254,11 @@ theorem view_call (w : Value) :
   rfl
 
 theorem view_ref (w : Value) :
-    FromValue.view (α := Example.Ref) w = Value.keepFirst [(Value.kindIs .string, id), (Value.kindIs .integer, id)] w :=
+    FromValue.view (α := Example.Ref) w = Value.keepUnique [(Value.kindIs .string, id), (Value.kindIs .integer, id)] w :=
   rfl
 
 theorem view_outcome (w : Value) :
-    FromValue.view (α := Example.Outcome) w = Value.keepFirst
+    FromValue.view (α := Example.Outcome) w = Value.keepUnique
       [(Value.hasKey "error", Value.keepWith [("error", id)]), (Value.hasKey "result", Value.keepWith [("result", id)])] w :=
   rfl
 
@@ -334,22 +334,33 @@ theorem view_call_rejects_dropped :
 
 theorem view_ref_rejects_emptied :
     ¬ ∀ (w : Value), @FromValue.view Example.Ref ⟨fun _ => .error "", Value.keepWith []⟩ w =
-      Value.keepFirst [(Value.kindIs .string, id), (Value.kindIs .integer, id)] w := by
+      Value.keepUnique [(Value.kindIs .string, id), (Value.kindIs .integer, id)] w := by
   intro h
   exact absurd (h (.table #[("a", .null)])) (by decide)
 
 theorem view_outcome_rejects_strict :
-    ¬ ∀ (w : Value), @FromValue.view Example.Outcome ⟨fun _ => .error "", id⟩ w = Value.keepFirst
+    ¬ ∀ (w : Value), @FromValue.view Example.Outcome ⟨fun _ => .error "", id⟩ w = Value.keepUnique
       [(Value.hasKey "error", Value.keepWith [("error", id)]), (Value.hasKey "result", Value.keepWith [("result", id)])] w := by
   intro h
   exact absurd (h (.table #[("error", .null), ("z", .null)])) (by decide)
 
 theorem view_outcome_rejects_dropped :
-    ¬ ∀ (w : Value), @FromValue.view Example.Outcome ⟨fun _ => .error "", Value.keepFirst
+    ¬ ∀ (w : Value), @FromValue.view Example.Outcome ⟨fun _ => .error "", Value.keepUnique
         [(Value.hasKey "error", Value.keepWith [("error", id)]), (Value.hasKey "result", Value.keepWith [])]⟩ w =
-      Value.keepFirst
+      Value.keepUnique
         [(Value.hasKey "error", Value.keepWith [("error", id)]), (Value.hasKey "result", Value.keepWith [("result", id)])] w := by
   intro h
   exact absurd (h (.table #[("result", .null)])) (by decide)
+
+theorem view_outcome_rejects_first :
+    ¬ ∀ (w : Value), @FromValue.view Example.Outcome ⟨fun _ => .error "", fun w =>
+        match [(Value.hasKey "error", Value.keepWith [("error", id)]),
+          (Value.hasKey "result", Value.keepWith [("result", id)])].find? (·.1 w) with
+        | some (_, f) => f w
+        | none => w⟩ w =
+      Value.keepUnique
+        [(Value.hasKey "error", Value.keepWith [("error", id)]), (Value.hasKey "result", Value.keepWith [("result", id)])] w := by
+  intro h
+  exact absurd (h (.table #[("error", .string "x"), ("result", .integer 1)])) (by decide)
 
 end ExactJSON
