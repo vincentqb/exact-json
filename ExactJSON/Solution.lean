@@ -52,9 +52,16 @@ theorem read_render_sorted_rejects_null :
 theorem render_no_control_applies : ∃ (v : Value), ∃ (c : Char), c ∈ v.render.toList :=
   ⟨.null, 'n', by decide +kernel⟩
 
-theorem read_time_consistent :
-    ∃ (readNanos : Spelling → Nat → ByteArray → Nat), ∀ (sp : Spelling) (maxDepth : Nat) (b : ByteArray),
-      readNanos sp maxDepth b ≤ Native.timeBound b.size :=
-  ⟨fun _ _ _ => 0, fun _ _ _ => Nat.zero_le _⟩
+theorem world_consistent :
+    ∃ (readNanos : Spelling → Nat → ByteArray → Nat) (readInstructions : Spelling → Nat → ByteArray → Nat)
+      (renderInstructions : Value → Nat) (streamInstructions : Spelling → Nat → ByteArray → Nat),
+      (∀ (sp : Spelling) (maxDepth : Nat) (b : ByteArray), readNanos sp maxDepth b ≤ Native.timeBound b.size) ∧
+      (∀ (sp : Spelling) (maxDepth : Nat) (b : ByteArray),
+        readInstructions sp maxDepth b ≤ Native.instructionBound b.size) ∧
+      (∀ (v : Value), renderInstructions v ≤ Native.instructionBound (write v).utf8ByteSize) ∧
+      (∀ (sp : Spelling) (maxDepth : Nat) (b : ByteArray),
+        streamInstructions sp maxDepth b ≤ Native.instructionBound b.size) :=
+  ⟨fun _ _ _ => 0, fun _ _ _ => 0, fun _ => 0, fun _ _ _ => 0, fun _ _ _ => Nat.zero_le _,
+    fun _ _ _ => Nat.zero_le _, fun _ => Nat.zero_le _, fun _ _ _ => Nat.zero_le _⟩
 
 end ExactJSON

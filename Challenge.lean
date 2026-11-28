@@ -32,7 +32,10 @@ at a time (`Reader`), so a text can arrive in pieces; in either spelling, readin
 byte that no text of the spelling within the bound goes on with (`Spelling.Begins`), and its error's
 offset is the length of the longest prefix of the bytes that begins one. Reading n bytes natively
 takes at most `Native.timeBound n` nanoseconds, about 40·n·log²n (`Native.read_time`, a world claim
-the tests measure). JSON Lines is texts each ended by a line feed, read line by line in either
+the tests measure). Reading n bytes, writing a text of n bytes and reading a stream of n bytes each
+take at most `Native.instructionBound n` user-space instructions, about 1000·n·log n
+(`Native.read_instructions`, `Native.render_instructions`, `Native.stream_instructions`, world claims
+the tests count). JSON Lines is texts each ended by a line feed, read line by line in either
 spelling. Any reader that reads a text a byte at a time also reads a stream of lines as they arrive
 (`Lines`): one result per line feed, that reader's result on the line before it, so a failed line
 does not end the stream, and at the end the result on the bytes after the last line feed, if any.
@@ -953,9 +956,15 @@ theorem view_outcome (w : Value) :
         [(Value.hasKey "error", Value.keepWith [("error", id)]), (Value.hasKey "result", Value.keepWith [("result", id)])] w := by
   sorry
 
-@[consistent] theorem read_time_consistent :
-    ∃ (readNanos : Spelling → Nat → ByteArray → Nat), ∀ (sp : Spelling) (maxDepth : Nat) (b : ByteArray),
-      readNanos sp maxDepth b ≤ Native.timeBound b.size := by
+@[consistent] theorem world_consistent :
+    ∃ (readNanos : Spelling → Nat → ByteArray → Nat) (readInstructions : Spelling → Nat → ByteArray → Nat)
+      (renderInstructions : Value → Nat) (streamInstructions : Spelling → Nat → ByteArray → Nat),
+      (∀ (sp : Spelling) (maxDepth : Nat) (b : ByteArray), readNanos sp maxDepth b ≤ Native.timeBound b.size) ∧
+      (∀ (sp : Spelling) (maxDepth : Nat) (b : ByteArray),
+        readInstructions sp maxDepth b ≤ Native.instructionBound b.size) ∧
+      (∀ (v : Value), renderInstructions v ≤ Native.instructionBound (write v).utf8ByteSize) ∧
+      (∀ (sp : Spelling) (maxDepth : Nat) (b : ByteArray),
+        streamInstructions sp maxDepth b ≤ Native.instructionBound b.size) := by
   sorry
 
 @[witness read_refuses] theorem read_refuses_applies :
