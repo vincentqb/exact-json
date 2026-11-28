@@ -4,6 +4,7 @@ public import ExactJSON.Canonical
 public import ExactJSON.Render
 public import ExactJSON.Rfc8259Reader
 public import Std.Data.TreeSet
+import ExactJSON.Utf8Laws
 
 @[expose] public section
 
@@ -357,6 +358,89 @@ def arrange : Spelling → List (String × Value) → List (String × Value)
 @[inline] def keyOrder : Spelling → List Frame → Order
   | .canonical, .table ((k, _) :: _) _ _ :: _ => .pre k.toList
   | _, _ => .free
+
+end Scan
+
+end ExactJSON
+
+end
+
+public section
+
+namespace ExactJSON
+
+namespace Scan
+
+private def asciiFrom (b : ByteArray) : Nat → List Char → Option (List Char)
+  | 0, acc => some acc
+  | i + 1, acc =>
+    if h : i < b.size then (if b[i].toNat < 0x80 then asciiFrom b i (Char.ofNat b[i].toNat :: acc) else none) else none
+
+private theorem asciiFrom_some (b : ByteArray) : ∀ (n : Nat) (acc l : List Char), n ≤ b.size →
+    asciiFrom b n acc = some l →
+      (∀ x ∈ b.data.toList.take n, x.toNat < 0x80) ∧
+        l = (b.data.toList.take n).map (fun x => Char.ofNat x.toNat) ++ acc
+  | 0, acc, l, _, h => by
+    simp only [asciiFrom, Option.some.injEq] at h
+    subst h
+    simp
+  | n + 1, acc, l, hn, h => by
+    have hlt : n < b.size := by omega
+    have hlen : n < b.data.toList.length := by simpa using hlt
+    simp only [asciiFrom, dite_eq_left hlt] at h
+    split at h
+    · next hx =>
+      obtain ⟨h1, h2⟩ := asciiFrom_some b n _ l (by omega) h
+      have ht : b.data.toList.take (n + 1) = b.data.toList.take n ++ [b[n]] := by
+        rw [List.take_add_one, List.getElem?_eq_getElem hlen]
+        rfl
+      rw [ht]
+      refine ⟨fun x hx' => ?_, ?_⟩
+      · rcases List.mem_append.mp hx' with hx' | hx'
+        · exact h1 x hx'
+        · rw [List.mem_singleton.mp hx']
+          exact hx
+      · rw [h2, List.map_append, List.append_assoc]
+        rfl
+    · cases h
+
+@[inline] def keyOrderFast : Spelling → List Frame → Order
+  | .canonical, .table ((k, _) :: _) _ _ :: _ => .pre ((asciiFrom k.toUTF8 k.toUTF8.size []).getD k.toList)
+  | _, _ => .free
+
+@[csimp] theorem keyOrder_eq_keyOrderFast : @keyOrder = @keyOrderFast := by
+  funext sp fs
+  match sp, fs with
+  | .canonical, .table ((k, v) :: ms) keys key :: fs =>
+    simp only [keyOrder, keyOrderFast]
+    congr 1
+    cases h : asciiFrom k.toUTF8 k.toUTF8.size [] with
+    | none => rfl
+    | some l =>
+      simp only [Option.getD_some]
+      obtain ⟨hall, rfl⟩ := asciiFrom_some k.toUTF8 _ [] l (Nat.le_refl _) h
+      have htk : k.toUTF8.data.toList.take k.toUTF8.size = k.toUTF8.data.toList :=
+        List.take_of_length_le (by simp)
+      rw [htk] at hall
+      rw [htk, List.append_nil]
+      rw [Utf8.toList_toUTF8] at hall ⊢
+      exact (Utf8.encode_map_ascii k.toList hall).symm
+  | .canonical, [] => rfl
+  | .canonical, .table [] _ _ :: _ => rfl
+  | .canonical, .array _ :: _ => rfl
+  | .any, _ => rfl
+
+end Scan
+
+end ExactJSON
+
+end
+
+@[expose] public section
+
+namespace ExactJSON
+
+namespace Scan
 
 def deliver (st : State) (v : Value) : State :=
   match st.frames with

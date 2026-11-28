@@ -567,6 +567,39 @@ theorem pending_low {p : List UInt8} {cs : List Char} {bytes : List UInt8} {lo h
     (h : decode p = some (cs, .pending bytes lo hi r)) : 0x80 ≤ lo :=
   (decode_some h).2.low
 
+theorem encode_map_ascii : ∀ (cs : List Char), (∀ x ∈ encode cs, x.toNat < 0x80) →
+    (encode cs).map (fun x => Char.ofNat x.toNat) = cs
+  | [], _ => rfl
+  | c :: cs, h => by
+    have hmem : ∀ x ∈ String.utf8EncodeChar c, x.toNat < 0x80 := fun x hx =>
+      h x (by simp only [encode, List.flatMap_cons]; exact List.mem_append_left _ hx)
+    have hrest : ∀ x ∈ encode cs, x.toNat < 0x80 := fun x hx =>
+      h x (by simp only [encode, List.flatMap_cons]; exact List.mem_append_right _ hx)
+    have hv : c.toNat ≤ 0x10FFFF := by have := toNat_le c; omega
+    have hc : c.toNat ≤ 0x7F := by
+      rw [encodeChar_eq] at hmem
+      split at hmem
+      · assumption
+      · split at hmem
+        · have := hmem _ (List.mem_cons_self ..)
+          simp at this
+          omega
+        · split at hmem
+          · have := hmem _ (List.mem_cons_self ..)
+            simp at this
+            omega
+          · have := hmem _ (List.mem_cons_self ..)
+            simp at this
+            omega
+    have he : String.utf8EncodeChar c = [UInt8.ofNat c.toNat] := by
+      rw [encodeChar_eq, ite_eq_left hc]
+    have ih := encode_map_ascii cs hrest
+    simp only [encode, List.flatMap_cons, he, List.singleton_append, List.map_cons] at ih ⊢
+    rw [ih]
+    congr 1
+    have hn : (UInt8.ofNat c.toNat).toNat = c.toNat := by simp; omega
+    rw [hn, Char.ofNat_toNat]
+
 end Utf8
 
 end ExactJSON
