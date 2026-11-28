@@ -372,7 +372,7 @@ theorem read_refuses (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (e : ReadE
     e.offset ≤ b.size ∧ sp.Begins maxDepth (b.extract 0 e.offset) ∧
       (e.offset < b.size → ¬ sp.Begins maxDepth (b.extract 0 (e.offset + 1))) := by
   have hsize : b.size = b.data.toList.length := (Array.length_toList (xs := b.data)).symm
-  unfold Value.read at h
+  unfold Value.read Reader.feed at h
   rw [byteArray_foldlM] at h
   cases hf : b.data.toList.foldlM Reader.step (Reader.start sp maxDepth) with
   | error e' =>
@@ -413,7 +413,7 @@ private theorem read_ok (sp : Spelling) (d : Nat) (b : ByteArray) (v : Value) :
     Value.read sp d b = .ok v ↔
       ∃ cs, Utf8.decode b.data.toList = some (cs, .idle) ∧
         ((Scan.run (Scan.start sp d) cs).bind Scan.finish) = some v := by
-  unfold Value.read
+  unfold Value.read Reader.feed
   rw [byteArray_foldlM]
   cases hf : b.data.toList.foldlM Reader.step (Reader.start sp d) with
   | error e =>

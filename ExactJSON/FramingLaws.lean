@@ -256,7 +256,7 @@ private theorem mapM_ok {α γ ε : Type} (f : α → Except ε γ) :
 
 private theorem read_list (sp : Spelling) (maxDepth : Nat) (l : List UInt8) :
     (l.foldlM Reader.step (Reader.start sp maxDepth)).bind Reader.finish = Value.read sp maxDepth ⟨l.toArray⟩ := by
-  rw [Value.read, byteArray_foldlM]
+  rw [Value.read, Reader.feed, byteArray_foldlM]
   rfl
 
 theorem readLines_stream (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (vs : Array Value)
