@@ -252,6 +252,25 @@ def Figure.value? (n : Figure) : Option Value :=
   | .ok v => if v.render.toList = n.token.reverse then some v else none
   | .error _ => none
 
+def Figure.valueFast? (n : Figure) : Option Value :=
+  match Rfc8259.numberValue n.token.reverse with
+  | .ok v => if v.render == String.ofList n.token.reverse then some v else none
+  | .error _ => none
+
+@[csimp] theorem Figure.value?_eq_valueFast? : @Figure.value? = @Figure.valueFast? := by
+  funext n
+  unfold Figure.value? Figure.valueFast?
+  split
+  · next v hv =>
+    have he : (v.render == String.ofList n.token.reverse) = decide (v.render.toList = n.token.reverse) := by
+      rw [Bool.eq_iff_iff, beq_iff_eq, decide_eq_true_iff]
+      constructor
+      · intro h; rw [h, String.toList_ofList]
+      · intro h; rw [← h, String.ofList_toList]
+    rw [he]
+    by_cases hc : v.render.toList = n.token.reverse <;> simp [hc]
+  · rfl
+
 inductive Numeral where
   | any (n : Num)
   | canonical (n : Figure)
