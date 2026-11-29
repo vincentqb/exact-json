@@ -189,7 +189,7 @@ private theorem feed_list (step : σ → UInt8 → Except ε σ) (finish : σ �
     rw [feed_list step finish xs]
     cases h : (Lines.step step finish l x).2 <;> simp [Lines.outputs, h]
 
-theorem Lines.feed_eq (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (l : Lines σ)
+theorem Lines.feed_eq (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) [Lines.Bulk step] (l : Lines σ)
     (b : ByteArray) :
     Lines.feed step finish l b =
       ((Lines.outputs (Lines.step step finish) l b.data.toList).1,
