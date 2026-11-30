@@ -13,6 +13,54 @@ def work (n : Nat) : Nat := (n + 1) * (Nat.log2 (n + 1) + 1) ^ 2
 
 def keyed (i : Nat) : String := "\"k" ++ String.ofList ((toString (i + 10000000)).toList.drop 1) ++ "\":1"
 
+def canonText (t : String) : String :=
+  match Value.read .any 100000000 t.toUTF8 with
+  | .ok v => v.render
+  | .error _ => t
+
+def prefixKey (pre : String) (i : Nat) : String :=
+  "\"" ++ pre ++ String.ofList ((toString (i + 10000000)).toList.drop 1) ++ "\":1"
+
+def adversarialAt (n : Nat) : List (String × Spelling × Nat × String) :=
+  let plen := n / 5000 + 1
+  let pre := String.ofList (List.replicate plen 'p')
+  let kcount := n / (plen + 12)
+  let prefixSorted := "{" ++ ",".intercalate ((List.range kcount).map (prefixKey pre)) ++ "}"
+  let prefixReversed := "{" ++ ",".intercalate ((List.range kcount).reverse.map (prefixKey pre)) ++ "}"
+  let tiny := "[" ++ ",".intercalate (List.replicate (n / 8) "{\"a\":1}") ++ "]"
+  let escapes := "\"" ++ String.join (List.replicate (n / 14) "\\n\\t\\u0001\\\"\\\\") ++ "\""
+  let surrogates := "\"" ++ String.join (List.replicate (n / 12) "\\ud83d\\ude00") ++ "\""
+  let raw4 := "\"" ++ String.join (List.replicate (n / 4) (String.singleton (Char.ofNat 0x1F600))) ++ "\""
+  let limit := n / 5
+  let atLimit := String.ofList (List.replicate limit '[') ++ "1" ++ String.ofList (List.replicate limit ']')
+  let spaced := "[1" ++ String.join (List.replicate (n / 20) "                ,  1") ++ "]"
+  let numbers := "[" ++ ",".intercalate (List.replicate (n / 18) "1,-2.5,3e7,0.001") ++ "]"
+  [("shared prefix sorted any", .any, 10, prefixSorted),
+    ("shared prefix sorted canonical", .canonical, 10, prefixSorted),
+    ("shared prefix reversed any", .any, 10, prefixReversed),
+    ("shared prefix reversed canonical", .canonical, 10, prefixReversed),
+    ("tiny tables any", .any, 10, tiny), ("tiny tables canonical", .canonical, 10, tiny),
+    ("escapes any", .any, 10, escapes), ("escapes canonical", .canonical, 10, escapes),
+    ("surrogate escapes any", .any, 10, surrogates),
+    ("raw 4-byte any", .any, 10, raw4), ("raw 4-byte canonical", .canonical, 10, raw4),
+    ("depth at limit any", .any, limit, atLimit), ("depth at limit canonical", .canonical, limit, atLimit),
+    ("whitespace any", .any, 10, spaced),
+    ("short numbers any", .any, 10, numbers), ("short numbers canonical", .canonical, 10, canonText numbers)]
+
+def acceptedFamilies : List String :=
+  ["shared prefix sorted any", "shared prefix sorted canonical", "shared prefix reversed any", "tiny tables any",
+    "tiny tables canonical", "escapes any", "escapes canonical", "surrogate escapes any", "raw 4-byte any",
+    "raw 4-byte canonical", "depth at limit any", "depth at limit canonical", "whitespace any", "short numbers any",
+    "short numbers canonical"]
+
+def checkFamily (name : String) (sp : Spelling) (maxDepth : Nat) (b : ByteArray) : IO Unit := do
+  if acceptedFamilies.any (name.startsWith ·) then
+    unless (Value.read sp maxDepth b).isOk do
+      throw (IO.userError s!"read {name}: refused, but its family is meant to be read")
+  if name.startsWith "depth at limit" && maxDepth > 0 then
+    if (Value.read sp (maxDepth - 1) b).isOk then
+      throw (IO.userError s!"read {name}: read one level under its depth")
+
 def inputsAt (n : Nat) : List (String × Spelling × Nat × String) :=
   let ints := "[" ++ String.join (List.replicate n "1,") ++ "1]"
   let strs := "\"" ++ String.join (List.replicate (n / 4) "ab\\né\\u0001") ++ "\""
@@ -32,7 +80,7 @@ def inputsAt (n : Nat) : List (String × Spelling × Nat × String) :=
     ("big integer canonical", .canonical, 10, bigInt), ("big decimal any", .any, 10, bigDecimal),
     ("big decimal canonical", .canonical, 10, bigDecimal), ("decimals any", .any, 10, decimals),
     ("decimals canonical", .canonical, 10, decimals), ("strings canonical", .canonical, 10, canonicalStrs),
-    ("early failure any", .any, 1000, early), ("late failure any", .any, 10, late)]
+    ("early failure any", .any, 1000, early), ("late failure any", .any, 10, late)] ++ adversarialAt n
 
 def timingInputs : List (String × Spelling × Nat × String) := inputsAt 1000000
 
@@ -60,6 +108,7 @@ def withinBound (what name : String) (size count : Nat) : IO Unit := do
 @[tests ExactJSON.Native.read_instructions] def readInstructionsWithinBound : IO Unit := do
   for (name, sp, maxDepth, text) in countInputs do
     let b := text.toUTF8
+    checkFamily name sp maxDepth b
     withinBound "read" name b.size (Native.readInstructions sp maxDepth b)
 
 @[tests ExactJSON.Native.render_instructions] def renderInstructionsWithinBound : IO Unit := do
@@ -123,7 +172,55 @@ def readBaseline : List (String × Nat) := [
   ("decimals canonical at 0", 1626),
   ("strings canonical at 0", 1997),
   ("early failure any at 0", 706),
-  ("late failure any at 0", 2973)]
+  ("late failure any at 0", 2973),
+  ("shared prefix sorted any at 1000000", 135457090),
+  ("shared prefix sorted canonical at 1000000", 308241895),
+  ("shared prefix reversed any at 1000000", 145784300),
+  ("shared prefix reversed canonical at 1000000", 94163),
+  ("tiny tables any at 1000000", 631358419),
+  ("tiny tables canonical at 1000000", 818568575),
+  ("escapes any at 1000000", 135217512),
+  ("escapes canonical at 1000000", 165992566),
+  ("surrogate escapes any at 1000000", 192421388),
+  ("raw 4-byte any at 1000000", 574410244),
+  ("raw 4-byte canonical at 1000000", 592168848),
+  ("depth at limit any at 1000000", 206959489),
+  ("depth at limit canonical at 1000000", 205720997),
+  ("whitespace any at 1000000", 164499816),
+  ("short numbers any at 1000000", 1327089603),
+  ("short numbers canonical at 1000000", 2788919607),
+  ("shared prefix sorted any at 10", 1641),
+  ("shared prefix sorted canonical at 10", 1628),
+  ("shared prefix reversed any at 10", 1641),
+  ("shared prefix reversed canonical at 10", 1628),
+  ("tiny tables any at 10", 6324),
+  ("tiny tables canonical at 10", 7795),
+  ("escapes any at 10", 2000),
+  ("escapes canonical at 10", 1997),
+  ("surrogate escapes any at 10", 2000),
+  ("raw 4-byte any at 10", 6684),
+  ("raw 4-byte canonical at 10", 6823),
+  ("depth at limit any at 10", 3968),
+  ("depth at limit canonical at 10", 5562),
+  ("whitespace any at 10", 2960),
+  ("short numbers any at 10", 1632),
+  ("short numbers canonical at 10", 1626),
+  ("shared prefix sorted any at 0", 1641),
+  ("shared prefix sorted canonical at 0", 1628),
+  ("shared prefix reversed any at 0", 1641),
+  ("shared prefix reversed canonical at 0", 1628),
+  ("tiny tables any at 0", 1632),
+  ("tiny tables canonical at 0", 1626),
+  ("escapes any at 0", 2000),
+  ("escapes canonical at 0", 1997),
+  ("surrogate escapes any at 0", 2000),
+  ("raw 4-byte any at 0", 2000),
+  ("raw 4-byte canonical at 0", 1997),
+  ("depth at limit any at 0", 1940),
+  ("depth at limit canonical at 0", 3546),
+  ("whitespace any at 0", 2960),
+  ("short numbers any at 0", 1632),
+  ("short numbers canonical at 0", 1626)]
 
 def renderBaseline : List (String × Nat) := [
   ("ints any at 1000000", 707149938),
@@ -170,7 +267,54 @@ def renderBaseline : List (String × Nat) := [
   ("big decimal canonical at 0", 1880),
   ("decimals any at 0", 245),
   ("decimals canonical at 0", 245),
-  ("strings canonical at 0", 241)]
+  ("strings canonical at 0", 241),
+  ("shared prefix sorted any at 1000000", 68320633),
+  ("shared prefix sorted canonical at 1000000", 68327975),
+  ("shared prefix reversed any at 1000000", 68320314),
+  ("tiny tables any at 1000000", 132019950),
+  ("tiny tables canonical at 1000000", 132027260),
+  ("escapes any at 1000000", 51833527),
+  ("escapes canonical at 1000000", 51830922),
+  ("surrogate escapes any at 1000000", 12464763),
+  ("raw 4-byte any at 1000000", 37342317),
+  ("raw 4-byte canonical at 1000000", 37339126),
+  ("depth at limit any at 1000000", 38866846),
+  ("depth at limit canonical at 1000000", 38866292),
+  ("whitespace any at 1000000", 35361727),
+  ("short numbers any at 1000000", 387458465),
+  ("short numbers canonical at 1000000", 387460958),
+  ("shared prefix sorted any at 10", 239),
+  ("shared prefix sorted canonical at 10", 239),
+  ("shared prefix reversed any at 10", 239),
+  ("shared prefix reversed canonical at 10", 239),
+  ("tiny tables any at 10", 1391),
+  ("tiny tables canonical at 10", 1391),
+  ("escapes any at 10", 316),
+  ("escapes canonical at 10", 241),
+  ("surrogate escapes any at 10", 241),
+  ("raw 4-byte any at 10", 660),
+  ("raw 4-byte canonical at 10", 660),
+  ("depth at limit any at 10", 1107),
+  ("depth at limit canonical at 10", 1107),
+  ("whitespace any at 10", 913),
+  ("short numbers any at 10", 245),
+  ("short numbers canonical at 10", 245),
+  ("shared prefix sorted any at 0", 239),
+  ("shared prefix sorted canonical at 0", 239),
+  ("shared prefix reversed any at 0", 239),
+  ("shared prefix reversed canonical at 0", 239),
+  ("tiny tables any at 0", 245),
+  ("tiny tables canonical at 0", 245),
+  ("escapes any at 0", 241),
+  ("escapes canonical at 0", 241),
+  ("surrogate escapes any at 0", 241),
+  ("raw 4-byte any at 0", 241),
+  ("raw 4-byte canonical at 0", 241),
+  ("depth at limit any at 0", 678),
+  ("depth at limit canonical at 0", 678),
+  ("whitespace any at 0", 913),
+  ("short numbers any at 0", 245),
+  ("short numbers canonical at 0", 245)]
 
 def streamBaseline : List (String × Nat) := [
   ("ints any at 1000, 1000 lines", 2209396874),
@@ -223,7 +367,55 @@ def streamBaseline : List (String × Nat) := [
   ("decimals canonical at 0, 1 lines", 2720),
   ("strings canonical at 0, 1 lines", 3056),
   ("early failure any at 0, 1 lines", 805),
-  ("late failure any at 0, 1 lines", 4742)]
+  ("late failure any at 0, 1 lines", 4742),
+  ("shared prefix sorted any at 1000, 1000 lines", 620928322),
+  ("shared prefix sorted canonical at 1000, 1000 lines", 685767332),
+  ("shared prefix reversed any at 1000, 1000 lines", 702162410),
+  ("shared prefix reversed canonical at 1000, 1000 lines", 27720278),
+  ("tiny tables any at 1000, 1000 lines", 815746599),
+  ("tiny tables canonical at 1000, 1000 lines", 1000828118),
+  ("escapes any at 1000, 1000 lines", 152813431),
+  ("escapes canonical at 1000, 1000 lines", 183392667),
+  ("surrogate escapes any at 1000, 1000 lines", 210037906),
+  ("raw 4-byte any at 1000, 1000 lines", 593457617),
+  ("raw 4-byte canonical at 1000, 1000 lines", 611205454),
+  ("depth at limit any at 1000, 1000 lines", 329420769),
+  ("depth at limit canonical at 1000, 1000 lines", 329799660),
+  ("whitespace any at 1000, 1000 lines", 201201186),
+  ("short numbers any at 1000, 1000 lines", 1599247833),
+  ("short numbers canonical at 1000, 1000 lines", 3271327027),
+  ("shared prefix sorted any at 10, 10 lines", 24334),
+  ("shared prefix sorted canonical at 10, 10 lines", 24204),
+  ("shared prefix reversed any at 10, 10 lines", 24334),
+  ("shared prefix reversed canonical at 10, 10 lines", 24204),
+  ("tiny tables any at 10, 10 lines", 84249),
+  ("tiny tables canonical at 10, 10 lines", 98790),
+  ("escapes any at 10, 10 lines", 27516),
+  ("escapes canonical at 10, 10 lines", 27615),
+  ("surrogate escapes any at 10, 10 lines", 27516),
+  ("raw 4-byte any at 10, 10 lines", 75669),
+  ("raw 4-byte canonical at 10, 10 lines", 77140),
+  ("depth at limit any at 10, 10 lines", 56240),
+  ("depth at limit canonical at 10, 10 lines", 72200),
+  ("whitespace any at 10, 10 lines", 40221),
+  ("short numbers any at 10, 10 lines", 24194),
+  ("short numbers canonical at 10, 10 lines", 24134),
+  ("shared prefix sorted any at 0, 1 lines", 2740),
+  ("shared prefix sorted canonical at 0, 1 lines", 2727),
+  ("shared prefix reversed any at 0, 1 lines", 2740),
+  ("shared prefix reversed canonical at 0, 1 lines", 2727),
+  ("tiny tables any at 0, 1 lines", 2726),
+  ("tiny tables canonical at 0, 1 lines", 2720),
+  ("escapes any at 0, 1 lines", 3059),
+  ("escapes canonical at 0, 1 lines", 3056),
+  ("surrogate escapes any at 0, 1 lines", 3059),
+  ("raw 4-byte any at 0, 1 lines", 3059),
+  ("raw 4-byte canonical at 0, 1 lines", 3056),
+  ("depth at limit any at 0, 1 lines", 2870),
+  ("depth at limit canonical at 0, 1 lines", 4476),
+  ("whitespace any at 0, 1 lines", 4321),
+  ("short numbers any at 0, 1 lines", 2726),
+  ("short numbers canonical at 0, 1 lines", 2720)]
 
 def againstBaseline (what name : String) (baseline : List (String × Nat)) (count : Nat) : IO Unit := do
   match baseline.lookup name with
