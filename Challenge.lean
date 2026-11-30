@@ -38,7 +38,9 @@ take at most `Native.instructionBound n` user-space instructions, about 1000·n�
 the tests count). JSON Lines is texts each ended by a line feed, read line by line in either
 spelling. Any reader that reads a text a byte at a time also reads a stream of lines as they arrive
 (`Lines`): one result per line feed, that reader's result on the line before it, so a failed line
-does not end the stream, and at the end the result on the bytes after the last line feed, if any.
+does not end the stream, and at the end the result on the bytes after the last line feed, if any;
+after each line feed it is back where it started (`lines_reset`), so its memory does not grow with
+the lines it has read.
 A type's reader sees a part of a value (`Value.Part`: the value with some of its tables'
 members left out), its view (`FromValue.view`), and reads that part exactly: for a type whose
 instances are lawful (`LawfulValue`), a value reads as `a` exactly when its view is what `a` writes,
@@ -383,6 +385,11 @@ theorem lines_finish {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UI
       if rest = [] then none else some ((rest.foldlM step s₀).bind finish) := by
   sorry
 
+theorem lines_reset {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ)
+    (finish : σ → Except ε β) (s₀ : σ) (p : List UInt8) :
+    (Lines.outputs (Lines.step step finish) (Lines.start s₀) (p ++ [10])).1 = Lines.start s₀ := by
+  sorry
+
 theorem dateTime_parse (s : String) (d : DateTime) : DateTime.parse? s = some d ↔ d.text = s := by
   sorry
 
@@ -606,6 +613,40 @@ theorem view_outcome (w : Value) :
           (none : Option (Except ε β))) step finish
           (Lines.outputs (Lines.step step finish) (Lines.start s₀) ((lines.map (· ++ [10])).flatten ++ rest)).1 =
         if rest = [] then none else some ((rest.foldlM step s₀).bind finish) := by
+  sorry
+
+@[kills lines_reset] theorem lines_reset_rejects_counting :
+    ¬ ∀ {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ)
+      (p : List UInt8),
+      (@Lines.outputs ((fun (_ : Type u) => ULift.{u} Nat) σ) (Except ε β)
+          ((fun {σ : Type u} {ε : Type v} {β : Type w} (_ : σ → UInt8 → Except ε σ) (_ : σ → Except ε β)
+              (n : ULift.{u} Nat) (x : UInt8) =>
+            ((if x = 10 then (⟨n.down + 1⟩, none) else (n, none)) : ULift.{u} Nat × Option (Except ε β))) step finish)
+          ((fun {σ : Type u} (_ : σ) => (⟨0⟩ : ULift.{u} Nat)) s₀) (p ++ [10])).1 =
+        (fun {σ : Type u} (_ : σ) => (⟨0⟩ : ULift.{u} Nat)) s₀ := by
+  sorry
+
+@[kills lines_reset] theorem lines_reset_rejects_keeping_bytes :
+    ¬ ∀ {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ)
+      (p : List UInt8),
+      (@Lines.outputs ((fun (_ : Type u) => ULift.{u} (List UInt8)) σ) (Except ε β)
+          ((fun {σ : Type u} {ε : Type v} {β : Type w} (_ : σ → UInt8 → Except ε σ) (_ : σ → Except ε β)
+              (bs : ULift.{u} (List UInt8)) (x : UInt8) =>
+            ((⟨bs.down ++ [x]⟩, none) : ULift.{u} (List UInt8) × Option (Except ε β))) step finish)
+          ((fun {σ : Type u} (_ : σ) => (⟨[]⟩ : ULift.{u} (List UInt8))) s₀) (p ++ [10])).1 =
+        (fun {σ : Type u} (_ : σ) => (⟨[]⟩ : ULift.{u} (List UInt8))) s₀ := by
+  sorry
+
+@[kills lines_reset] theorem lines_reset_rejects_unrestarted :
+    ¬ ∀ {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ)
+      (p : List UInt8),
+      (@Lines.outputs ((fun (τ : Type u) => τ) σ) (Except ε β)
+          ((fun {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β)
+              (s : σ) (x : UInt8) =>
+            ((if x = 10 then (s, some (finish s)) else ((step s x).toOption.getD s, none)) :
+              σ × Option (Except ε β))) step finish)
+          ((fun {σ : Type u} (s : σ) => s) s₀) (p ++ [10])).1 =
+        (fun {σ : Type u} (s : σ) => s) s₀ := by
   sorry
 
 @[kills read_render_sorted] theorem read_render_sorted_rejects_null :

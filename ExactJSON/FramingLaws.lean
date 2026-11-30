@@ -175,6 +175,76 @@ theorem lines_finish_rejects_none :
     (by decide)
   simp at this
 
+private theorem startOf_step (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (l : Lines σ) (x : UInt8) :
+    startOf (Lines.step step finish l x).1 = startOf l := by
+  by_cases hx : x = 10
+  · subst hx
+    rw [step_ten]
+    rfl
+  · cases l with
+    | reading s₀ s p => cases h : step s x <;> simp [Lines.step, hx, h, startOf]
+    | failed s₀ b y => simp [Lines.step, hx, startOf]
+
+private theorem startOf_outputs (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) :
+    ∀ (xs : List UInt8) (l : Lines σ), startOf (Lines.outputs (Lines.step step finish) l xs).1 = startOf l
+  | [], _ => rfl
+  | x :: xs, l => by
+    simp only [Lines.outputs]
+    rw [startOf_outputs step finish xs, startOf_step]
+
+theorem lines_reset {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ)
+    (finish : σ → Except ε β) (s₀ : σ) (p : List UInt8) :
+    (Lines.outputs (Lines.step step finish) (Lines.start s₀) (p ++ [10])).1 = Lines.start s₀ := by
+  rw [Lines.outputs_append]
+  simp only [Lines.outputs, step_ten, startOf_outputs]
+  rfl
+
+theorem lines_reset_rejects_counting :
+    ¬ ∀ {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ)
+      (p : List UInt8),
+      (@Lines.outputs ((fun (_ : Type u) => ULift.{u} Nat) σ) (Except ε β)
+          ((fun {σ : Type u} {ε : Type v} {β : Type w} (_ : σ → UInt8 → Except ε σ) (_ : σ → Except ε β)
+              (n : ULift.{u} Nat) (x : UInt8) =>
+            ((if x = 10 then (⟨n.down + 1⟩, none) else (n, none)) : ULift.{u} Nat × Option (Except ε β))) step finish)
+          ((fun {σ : Type u} (_ : σ) => (⟨0⟩ : ULift.{u} Nat)) s₀) (p ++ [10])).1 =
+        (fun {σ : Type u} (_ : σ) => (⟨0⟩ : ULift.{u} Nat)) s₀ := by
+  intro h
+  have := congrArg ULift.down
+    (h (σ := PUnit) (ε := PUnit) (β := PUnit) (fun _ _ => .ok ⟨⟩) (fun _ => .ok ⟨⟩) ⟨⟩ [])
+  revert this
+  decide
+
+theorem lines_reset_rejects_keeping_bytes :
+    ¬ ∀ {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ)
+      (p : List UInt8),
+      (@Lines.outputs ((fun (_ : Type u) => ULift.{u} (List UInt8)) σ) (Except ε β)
+          ((fun {σ : Type u} {ε : Type v} {β : Type w} (_ : σ → UInt8 → Except ε σ) (_ : σ → Except ε β)
+              (bs : ULift.{u} (List UInt8)) (x : UInt8) =>
+            ((⟨bs.down ++ [x]⟩, none) : ULift.{u} (List UInt8) × Option (Except ε β))) step finish)
+          ((fun {σ : Type u} (_ : σ) => (⟨[]⟩ : ULift.{u} (List UInt8))) s₀) (p ++ [10])).1 =
+        (fun {σ : Type u} (_ : σ) => (⟨[]⟩ : ULift.{u} (List UInt8))) s₀ := by
+  intro h
+  have := congrArg ULift.down
+    (h (σ := PUnit) (ε := PUnit) (β := PUnit) (fun _ _ => .ok ⟨⟩) (fun _ => .ok ⟨⟩) ⟨⟩ [])
+  revert this
+  decide
+
+theorem lines_reset_rejects_unrestarted :
+    ¬ ∀ {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ)
+      (p : List UInt8),
+      (@Lines.outputs ((fun (τ : Type u) => τ) σ) (Except ε β)
+          ((fun {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β)
+              (s : σ) (x : UInt8) =>
+            ((if x = 10 then (s, some (finish s)) else ((step s x).toOption.getD s, none)) :
+              σ × Option (Except ε β))) step finish)
+          ((fun {σ : Type u} (s : σ) => s) s₀) (p ++ [10])).1 =
+        (fun {σ : Type u} (s : σ) => s) s₀ := by
+  intro h
+  have := congrArg ULift.down
+    (h (σ := ULift Nat) (ε := PUnit) (β := ULift Nat) (fun n _ => .ok ⟨n.down + 1⟩) (fun n => .ok ⟨n.down⟩) ⟨0⟩ [0])
+  revert this
+  decide
+
 private theorem feed_list (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) :
     ∀ (xs : List UInt8) (l : Lines σ) (acc : Array (Except ε β)),
       xs.foldl (fun acc x =>
