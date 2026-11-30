@@ -32,10 +32,12 @@ at a time (`Reader`), so a text can arrive in pieces; in either spelling, readin
 byte that no text of the spelling within the bound goes on with (`Spelling.Begins`), and its error's
 offset is the length of the longest prefix of the bytes that begins one. Reading n bytes natively
 takes at most `Native.timeBound n` nanoseconds, about 40·n·log²n (`Native.read_time`, a world claim
-the tests measure). Reading n bytes, writing a text of n bytes and reading a stream of n bytes each
-take at most `Native.instructionBound n` user-space instructions, about 1000·n·log n
-(`Native.read_instructions`, `Native.render_instructions`, `Native.stream_instructions`, world claims
-the tests count). JSON Lines is texts each ended by a line feed, read line by line in either
+the tests measure). Reading bytes, writing a text and reading a stream each take at most
+`Native.workBound w` user-space instructions, where w is the work of their bytes (`Native.work`, and
+`Native.lineWork` for a stream, which starts over at each line feed): one per byte, the logarithm of
+its table's size per byte of a key, and the square of the logarithm of its number's length per digit,
+at most 2·(n+1)·(log₂(n+1)+1)² for n bytes (`Native.work_le`) (`Native.read_instructions`,
+`Native.render_instructions`, `Native.stream_instructions`, world claims the tests count). JSON Lines is texts each ended by a line feed, read line by line in either
 spelling. Any reader that reads a text a byte at a time also reads a stream of lines as they arrive
 (`Lines`): one result per line feed, that reader's result on the line before it, so a failed line
 does not end the stream, and at the end the result on the bytes after the last line feed, if any;
@@ -1002,10 +1004,10 @@ theorem view_outcome (w : Value) :
       (renderInstructions : Value → Nat) (streamInstructions : Spelling → Nat → ByteArray → Nat),
       (∀ (sp : Spelling) (maxDepth : Nat) (b : ByteArray), readNanos sp maxDepth b ≤ Native.timeBound b.size) ∧
       (∀ (sp : Spelling) (maxDepth : Nat) (b : ByteArray),
-        readInstructions sp maxDepth b ≤ Native.instructionBound b.size) ∧
-      (∀ (v : Value), renderInstructions v ≤ Native.instructionBound (write v).utf8ByteSize) ∧
+        readInstructions sp maxDepth b ≤ Native.workBound (Native.work b)) ∧
+      (∀ (v : Value), renderInstructions v ≤ Native.workBound (Native.work (write v).toUTF8)) ∧
       (∀ (sp : Spelling) (maxDepth : Nat) (b : ByteArray),
-        streamInstructions sp maxDepth b ≤ Native.instructionBound b.size) := by
+        streamInstructions sp maxDepth b ≤ Native.workBound (Native.lineWork b)) := by
   sorry
 
 @[witness read_refuses] theorem read_refuses_applies :

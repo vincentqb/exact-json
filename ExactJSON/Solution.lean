@@ -57,10 +57,10 @@ theorem world_consistent :
       (renderInstructions : Value → Nat) (streamInstructions : Spelling → Nat → ByteArray → Nat),
       (∀ (sp : Spelling) (maxDepth : Nat) (b : ByteArray), readNanos sp maxDepth b ≤ Native.timeBound b.size) ∧
       (∀ (sp : Spelling) (maxDepth : Nat) (b : ByteArray),
-        readInstructions sp maxDepth b ≤ Native.instructionBound b.size) ∧
-      (∀ (v : Value), renderInstructions v ≤ Native.instructionBound (write v).utf8ByteSize) ∧
+        readInstructions sp maxDepth b ≤ Native.workBound (Native.work b)) ∧
+      (∀ (v : Value), renderInstructions v ≤ Native.workBound (Native.work (write v).toUTF8)) ∧
       (∀ (sp : Spelling) (maxDepth : Nat) (b : ByteArray),
-        streamInstructions sp maxDepth b ≤ Native.instructionBound b.size) :=
+        streamInstructions sp maxDepth b ≤ Native.workBound (Native.lineWork b)) :=
   ⟨fun _ _ _ => 0, fun _ _ _ => 0, fun _ => 0, fun _ _ _ => 0, fun _ _ _ => Nat.zero_le _,
     fun _ _ _ => Nat.zero_le _, fun _ => Nat.zero_le _, fun _ _ _ => Nat.zero_le _⟩
 

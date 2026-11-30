@@ -9,7 +9,7 @@ public section
 
 open ExactJSON
 
-def work (n : Nat) : Nat := (n + 1) * (Nat.log2 (n + 1) + 1) ^ 2
+def timeUnit (n : Nat) : Nat := (n + 1) * (Nat.log2 (n + 1) + 1) ^ 2
 
 def keyed (i : Nat) : String := "\"k" ++ String.ofList ((toString (i + 10000000)).toList.drop 1) ++ "\":1"
 
@@ -85,23 +85,23 @@ def inputsAt (n : Nat) : List (String × Spelling × Nat × String) :=
 def timingInputs : List (String × Spelling × Nat × String) := inputsAt 1000000
 
 def countInputs : List (String × Spelling × Nat × String) :=
-  [(1000000, timingInputs), (10, inputsAt 10), (0, inputsAt 0)].flatMap fun (n, inputs) =>
+  [(1000000, timingInputs), (250000, inputsAt 250000), (10, inputsAt 10), (0, inputsAt 0)].flatMap fun (n, inputs) =>
     inputs.map fun (name, sp, maxDepth, text) => (s!"{name} at {n}", sp, maxDepth, text)
 
 def streamInputs : List (String × Spelling × Nat × String) :=
   [(1000, 1000), (10, 10), (0, 1)].flatMap fun (n, lines) => (inputsAt n).map fun (name, sp, maxDepth, text) =>
     (s!"{name} at {n}, {lines} lines", sp, maxDepth, String.join (List.replicate lines (text ++ "\n")))
 
-def withinBound (what name : String) (size count : Nat) : IO Unit := do
-  IO.println s!"{what} {name}: {size} bytes, {count} instructions, {count / work size} per unit"
-  unless count ≤ Native.instructionBound size do
-    throw (IO.userError s!"{what} {name}: {count} instructions, over the bound of {Native.instructionBound size}")
+def withinBound (what name : String) (size w count : Nat) : IO Unit := do
+  IO.println s!"{what} {name}: {size} bytes, work {w}, {count} instructions, {count * 1000 / max w 1}‰ of work"
+  unless count ≤ Native.workBound w do
+    throw (IO.userError s!"{what} {name}: {count} instructions, over the bound of {Native.workBound w} for work {w}")
 
 @[tests ExactJSON.Native.read_time] def readTimeWithinBound : IO Unit := do
   for (name, sp, maxDepth, text) in timingInputs do
     let b := text.toUTF8
     let t := Native.readNanos sp maxDepth b
-    IO.println s!"{name}: {b.size} bytes, {t / 1000000} ms, {t * 1000 / work b.size} ps per unit"
+    IO.println s!"{name}: {b.size} bytes, {t / 1000000} ms, {t * 1000 / timeUnit b.size} ps per unit"
     unless t ≤ Native.timeBound b.size do
       throw (IO.userError s!"{name}: {t} ns, over the bound of {Native.timeBound b.size} ns")
 
@@ -109,17 +109,18 @@ def withinBound (what name : String) (size count : Nat) : IO Unit := do
   for (name, sp, maxDepth, text) in countInputs do
     let b := text.toUTF8
     checkFamily name sp maxDepth b
-    withinBound "read" name b.size (Native.readInstructions sp maxDepth b)
+    withinBound "read" name b.size (Native.work b) (Native.readInstructions sp maxDepth b)
 
 @[tests ExactJSON.Native.render_instructions] def renderInstructionsWithinBound : IO Unit := do
   for (name, sp, maxDepth, text) in countInputs do
     if let .ok v := Value.read sp maxDepth text.toUTF8 then
-      withinBound "render" name v.render.utf8ByteSize (Native.renderInstructions v)
+      let out := v.render.toUTF8
+      withinBound "render" name out.size (Native.work out) (Native.renderInstructions v)
 
 @[tests ExactJSON.Native.stream_instructions] def streamInstructionsWithinBound : IO Unit := do
   for (name, sp, maxDepth, text) in streamInputs do
     let b := text.toUTF8
-    withinBound "stream" name b.size (Native.streamInstructions sp maxDepth b)
+    withinBound "stream" name b.size (Native.lineWork b) (Native.streamInstructions sp maxDepth b)
 
 def readBaseline : List (String × Nat) := [
   ("ints any at 1000000", 1580711685),
@@ -220,7 +221,40 @@ def readBaseline : List (String × Nat) := [
   ("depth at limit canonical at 0", 3546),
   ("whitespace any at 0", 2960),
   ("short numbers any at 0", 1632),
-  ("short numbers canonical at 0", 1626)]
+  ("short numbers canonical at 0", 1626),
+  ("ints any at 250000", 395156877),
+  ("ints canonical at 250000", 801213017),
+  ("strings any at 250000", 147030986),
+  ("deep any at 250000", 51704891),
+  ("deep canonical at 250000", 51393262),
+  ("sorted table any at 250000", 720098038),
+  ("sorted table canonical at 250000", 588696146),
+  ("unsorted table any at 250000", 897344970),
+  ("big integer any at 250000", 1146043700),
+  ("big integer canonical at 250000", 2106414236),
+  ("big decimal any at 250000", 1300743298),
+  ("big decimal canonical at 250000", 2259886787),
+  ("decimals any at 250000", 312534096),
+  ("decimals canonical at 250000", 452777654),
+  ("strings canonical at 250000", 177852126),
+  ("early failure any at 250000", 336742),
+  ("late failure any at 250000", 410239249),
+  ("shared prefix sorted any at 250000", 53319053),
+  ("shared prefix sorted canonical at 250000", 89177929),
+  ("shared prefix reversed any at 250000", 60988959),
+  ("shared prefix reversed canonical at 250000", 32571),
+  ("tiny tables any at 250000", 157692864),
+  ("tiny tables canonical at 250000", 204471189),
+  ("escapes any at 250000", 33822546),
+  ("escapes canonical at 250000", 41495366),
+  ("surrogate escapes any at 250000", 48105344),
+  ("raw 4-byte any at 250000", 143602004),
+  ("raw 4-byte canonical at 250000", 148050920),
+  ("depth at limit any at 250000", 51705724),
+  ("depth at limit canonical at 250000", 51393353),
+  ("whitespace any at 250000", 41031402),
+  ("short numbers any at 250000", 331620067),
+  ("short numbers canonical at 250000", 696958086)]
 
 def renderBaseline : List (String × Nat) := [
   ("ints any at 1000000", 707149938),
@@ -314,7 +348,37 @@ def renderBaseline : List (String × Nat) := [
   ("depth at limit canonical at 0", 678),
   ("whitespace any at 0", 913),
   ("short numbers any at 0", 245),
-  ("short numbers canonical at 0", 245)]
+  ("short numbers canonical at 0", 245),
+  ("ints any at 250000", 176775867),
+  ("ints canonical at 250000", 176768809),
+  ("strings any at 250000", 42884884),
+  ("deep any at 250000", 9737647),
+  ("deep canonical at 250000", 9737643),
+  ("sorted table any at 250000", 99804840),
+  ("sorted table canonical at 250000", 99807880),
+  ("unsorted table any at 250000", 99806840),
+  ("big integer any at 250000", 939883990),
+  ("big integer canonical at 250000", 939878366),
+  ("big decimal any at 250000", 942545060),
+  ("big decimal canonical at 250000", 942584787),
+  ("decimals any at 250000", 96880878),
+  ("decimals canonical at 250000", 96882296),
+  ("strings canonical at 250000", 42885667),
+  ("shared prefix sorted any at 250000", 18417536),
+  ("shared prefix sorted canonical at 250000", 18417343),
+  ("shared prefix reversed any at 250000", 18417334),
+  ("tiny tables any at 250000", 33022165),
+  ("tiny tables canonical at 250000", 33020715),
+  ("escapes any at 250000", 12961860),
+  ("escapes canonical at 250000", 12955593),
+  ("surrogate escapes any at 250000", 3115538),
+  ("raw 4-byte any at 250000", 9328341),
+  ("raw 4-byte canonical at 250000", 9328304),
+  ("depth at limit any at 250000", 9737565),
+  ("depth at limit canonical at 250000", 9737547),
+  ("whitespace any at 250000", 8845656),
+  ("short numbers any at 250000", 96900523),
+  ("short numbers canonical at 250000", 96901515)]
 
 def streamBaseline : List (String × Nat) := [
   ("ints any at 1000, 1000 lines", 2209396874),
