@@ -13,25 +13,30 @@ def ff (x : Float) : FiniteFloat := (FiniteFloat.ofFloat? x).get!
 universe u
 
 structure Empty0 where
-  deriving ToValue, FromValue, LawfulValue
+
+derive_json Empty0
 
 structure Pair (α β : Type) where
   fst : α
   snd? : Option β
-  deriving ToValue, FromValue, LawfulValue
+
+derive_json Pair
 
 inductive Chain (α : Type) where
   | done
   | link (head : α) (rest : Chain α)
-  deriving ToValue, FromValue, LawfulValue
+
+derive_json Chain
 
 structure Triple extends Pair Nat String where
   z : Int
-  deriving ToValue, FromValue, LawfulValue
+
+derive_json Triple
 
 structure UBox (α : Type u) where
   x : α
-  deriving ToValue, FromValue, LawfulValue
+
+derive_json UBox
 
 inductive Op where
   | lit : Nat → Op
@@ -39,12 +44,14 @@ inductive Op where
   | add (lhs rhs : Op)
   | call : String → Array Nat → Option Bool → Op
   | nop
-  deriving ToValue, FromValue, LawfulValue
+
+derive_json Op
 
 inductive Implicit where
   | mk {n : Nat} (tag : String)
   | pick (b : Bool) {k : Int}
-  deriving ToValue, FromValue, LawfulValue
+
+derive_json Implicit
 
 #guard encode (@Implicit.mk 3 "t") == "{\"mk\":{\"n\":3,\"tag\":\"t\"}}"
 #guard encode (@Implicit.pick true 2) == "{\"pick\":{\"b\":true,\"k\":2}}"
@@ -62,7 +69,8 @@ structure Wide where
   a10 : FiniteFloat
   a11 : Nat × String
   a12 : Op
-  deriving ToValue, FromValue, LawfulValue
+
+derive_json Wide
 
 def wide : Wide :=
   { a01 := 1, a02 := "two", a03? := none, a04 := true, a05 := #[some 5, none], a06? := some ["x"],
@@ -80,7 +88,8 @@ example (e : Empty0) (h : (toValue e).depth ≤ 64) : decode 64 (encode e).toUTF
 structure Tagged where
   labels : Std.ExtTreeMap String String
   counts? : Option (Std.ExtTreeMap String Nat)
-  deriving ToValue, FromValue, LawfulValue
+
+derive_json Tagged
 
 def labels (keys : List String) : Std.ExtTreeMap String String :=
   keys.foldl (fun m k => m.insert k (k ++ "!")) {}
@@ -155,42 +164,50 @@ namespace Domain
 
 structure Req1 where
   a : Nat
-  deriving ToValue, FromValue, LawfulValue
+
+derive_json Req1
 
 structure Req2 where
   a : Nat
   b : String
-  deriving ToValue, FromValue, LawfulValue
+
+derive_json Req2
 
 structure ReqDefault where
   a : Nat
   b : Nat := 0
-  deriving ToValue, FromValue, LawfulValue
+
+derive_json ReqDefault
 
 structure ReqNested where
   inner : Req2
   items : List Req1
   pair : Req1 × FiniteFloat
   map : Std.ExtTreeMap String Req1
-  deriving ToValue, FromValue, LawfulValue
+
+derive_json ReqNested
 
 structure Opt1 where
   a? : Option Nat
-  deriving ToValue, FromValue, LawfulValue
+
+derive_json Opt1
 
 structure OptOpt where
   a? : Option (Option Nat)
   b : Bool
-  deriving ToValue, FromValue, LawfulValue
+
+derive_json OptOpt
 
 structure ReqExt extends Req2 where
   c : FiniteFloat
-  deriving ToValue, FromValue, LawfulValue
+
+derive_json ReqExt
 
 structure ReqParam (α : Type) where
   a : α
   b : Nat
-  deriving ToValue, FromValue, LawfulValue
+
+derive_json ReqParam
 
 inductive Shapes where
   | none0
@@ -200,7 +217,8 @@ inductive Shapes where
   | named2 (a : Nat) (b : String)
   | namedOpt (a? : Option Nat)
   | namedMixed (a : Nat) (b? : Option String)
-  deriving ToValue, FromValue, LawfulValue
+
+derive_json Shapes
 
 inductive Tree where
   | leaf
@@ -209,7 +227,8 @@ inductive Tree where
   | node (left : Tree) (value : Nat) (right : Tree)
   | only (child : Tree)
   | maybe (label? : Option String) (rest : Tree)
-  deriving ToValue, FromValue, LawfulValue
+
+derive_json Tree
 
 example (x : Req1) (h : (toValue x).depth ≤ 64) : decode 64 (encode x).toUTF8 = .ok x := decode_encode 64 x h
 example (x : Req2) (h : (toValue x).depth ≤ 64) : decode 64 (encode x).toUTF8 = .ok x := decode_encode 64 x h
@@ -267,7 +286,8 @@ example (x : OptOpt) (w : Value) : fromValue? w = .ok x ↔ FromValue.view (α :
 structure Price where
   amount : Decimal
   cost? : Option Decimal
-  deriving ToValue, FromValue, LawfulValue
+
+derive_json Price
 
 example (x : Price) (h : (toValue x).depth ≤ 64) : decode 64 (encode x).toUTF8 = .ok x := decode_encode 64 x h
 
@@ -280,22 +300,26 @@ namespace Nested
 inductive Outline where
   | item (title : String)
   | part (title : String) (children : Array Outline)
-  deriving ToValue, FromValue, LawfulValue
+
+derive_json Outline
 
 inductive Forest where
   | leaf (n : Nat)
   | grove (trees : List Forest) (best? : Option Forest) (pairs : Array (Option (Forest × Nat)))
-  deriving ToValue, FromValue, LawfulValue
+
+derive_json Forest
 
 structure Thread where
   text : String
   reply? : Option Thread
-  deriving ToValue, FromValue, LawfulValue
+
+derive_json Thread
 
 structure Dir where
   name : String
   subdirs : Array Dir
-  deriving ToValue, FromValue, LawfulValue
+
+derive_json Dir
 
 def deep : Outline := .part "a" #[.item "b", .part "c" #[.part "d" #[.item "e"], .part "f" #[]]]
 

@@ -2,7 +2,6 @@ module
 
 public import ExactJSON.Codec
 public import ExactJSON.Nest
-public meta import Lean.Elab.Deriving.Basic
 public meta import Lean.Elab.Deriving.Util
 
 @[expose] public section
@@ -2732,9 +2731,25 @@ end
 
 public section
 
-syntax (name := exactjsonInternal) "exactjson_internal " str : attr
-syntax (name := exactjsonAdjacent) "exactjson_adjacent " str ppSpace str : attr
-syntax (name := exactjsonUntagged) "exactjson_untagged" : attr
+namespace ExactJSON.Derive
+
+/--
+`derive_json T₁, …, Tₙ` derives `ExactJSON.ToValue`, `ExactJSON.FromValue` and `ExactJSON.LawfulValue` for each
+structure or inductive type `Tᵢ`, and `derive_json C₁, …, Cₖ for T₁, …, Tₙ` derives only the classes `Cⱼ`.
+
+A structure is written as a table of its fields. An inductive type writes a constructor as its name, or as a table of
+one key, its name, holding its arguments, unless a style before the classes and types says otherwise:
+* `derive_json (internal "kind") T` writes a constructor as a table of its named arguments and its name under `"kind"`;
+* `derive_json (adjacent "method" "params") T` writes it as a table of its name under `"method"` and its arguments,
+  if it has any, under `"params"`;
+* `derive_json (untagged) T` writes it as its arguments alone.
+
+A `derive_json` that fails adds none of its declarations.
+-/
+syntax (name := deriveJson) "derive_json " ("(" ident (ppSpace str)* ") ")? (atomic(ident,+ " for "))? ident,+ :
+  command
+
+end ExactJSON.Derive
 
 end
 
@@ -2797,48 +2812,6 @@ inductive SumStyle where
   | adjacent (tag content : String)
   | untagged
   deriving Inhabited
-
-initialize styleExt : SimplePersistentEnvExtension (Name × SumStyle) (NameMap SumStyle) ←
-  registerSimplePersistentEnvExtension {
-    addEntryFn := fun m (n, st) => m.insert n st
-    addImportedFn := fun arrs => arrs.foldl (fun m a => a.foldl (fun m (n, st) => m.insert n st) m) {}
-  }
-
-def styleOf (declName : Name) : CoreM SumStyle :=
-  return ((styleExt.getState (← getEnv)).find? declName).getD .external
-
-def setStyle (declName : Name) (st : SumStyle) : AttrM Unit := do
-  unless (← isInductive declName) do
-    throwError "an ExactJSON style is set on an inductive type, not on `{declName}`"
-  modifyEnv fun env => styleExt.addEntry env (declName, st)
-
-initialize
-  registerBuiltinAttribute {
-    name := `exactjsonInternal
-    descr := "write the constructors of this type as tables holding their name under the given key"
-    add := fun declName stx _ => do
-      let tag ← match stx with
-        | `(attr| exactjson_internal $t:str) => pure t.getString
-        | _ => throwUnsupportedSyntax
-      setStyle declName (.internal tag)
-  }
-  registerBuiltinAttribute {
-    name := `exactjsonAdjacent
-    descr := "write the constructors of this type as tables holding their name and their arguments under the given keys"
-    add := fun declName stx _ => do
-      let (tag, content) ← match stx with
-        | `(attr| exactjson_adjacent $t:str $c:str) => pure (t.getString, c.getString)
-        | _ => throwUnsupportedSyntax
-      setStyle declName (.adjacent tag content)
-  }
-  registerBuiltinAttribute {
-    name := `exactjsonUntagged
-    descr := "write the constructors of this type as their arguments alone"
-    add := fun declName stx _ => do
-      match stx with
-      | `(attr| exactjson_untagged) => setStyle declName .untagged
-      | _ => throwUnsupportedSyntax
-  }
 
 def fieldKey (n : Name) : CoreM String := do
   let .str .anonymous s := n.eraseMacroScopes | throwError "invalid field name {n}"
@@ -3137,17 +3110,13 @@ def neNullProof (style : SumStyle) (auxTo : Ident) (ctor : Ctor) (vars : Array I
   | .internal _ => `((ExactJSON.Derive.record_ne_null : $value ≠ ExactJSON.Value.null))
   | .untagged => `(ExactJSON.Derive.ne_null_of_kind (v := $value) $(← kindProof ctor vars) (by decide))
 
-def styledCtors (indVal : InductiveVal) : TermElabM (SumStyle × Array Ctor) := do
-  let style ← styleOf indVal.name
-  if isStructure (← getEnv) indVal.name && !(style matches .external) then
-    throwError "a structure is written as a table of its fields; a style applies to an inductive type with constructors"
-  let ctors ← ctorsOf indVal (style matches .untagged)
-  return (style, ← prepareCtors indVal style ctors)
+def styledCtors (indVal : InductiveVal) (style : SumStyle) : TermElabM (Array Ctor) := do
+  prepareCtors indVal style (← ctorsOf indVal (style matches .untagged))
 
 def isWF (env : Environment) (indVal : InductiveVal) (fields : Array Fld) : Bool :=
   fields.any (·.nested) || (isStructure env indVal.name && fields.any (·.recursive))
 
-def mkToValueCmds (declName : Name) : TermElabM (Array Command) := do
+def mkToValueCmds (style : SumStyle) (declName : Name) : TermElabM (Array Command) := do
   let indVal ← getConstInfoInduct declName
   checkType indVal
   let ctx ← mkContext ``ToValue "toValue" declName
@@ -3190,7 +3159,7 @@ def mkToValueCmds (declName : Name) : TermElabM (Array Command) := do
               show $auxTo $pat ≠ ExactJSON.Value.null
               rw [$unfold:ident]
               exact ExactJSON.Derive.record_ne_null⟩)]
-  let (style, ctors) ← styledCtors indVal
+  let ctors ← styledCtors indVal style
   let wrap ← wrapTerm style
   let wf := isWF env indVal (ctors.flatMap (·.fields))
   let mut alts := #[]
@@ -3421,7 +3390,7 @@ def recordRespects (fields : Array Fld) : TermElabM Term := do
   let h ← fresh `h
   `(fun $self $self' $v $h => ExactJSON.Derive.keepWith_agree (v := $v) $(← agreeChain h fields (keyOrder fields) true))
 
-def mkFromValueCmds (declName : Name) : TermElabM (Array Command) := do
+def mkFromValueCmds (style : SumStyle) (declName : Name) : TermElabM (Array Command) := do
   let indVal ← getConstInfoInduct declName
   checkType indVal
   let ctx ← mkContext ``FromValue "fromValue" declName
@@ -3462,7 +3431,7 @@ def mkFromValueCmds (declName : Name) : TermElabM (Array Command) := do
         ExactJSON.FromValue.view (α := $(ps.indType)) $v =
           ExactJSON.Value.keepWith $(← viewChain fields lam ps.indType true (fields[·]!.key) (keyOrder fields) viewSelf) $v :=
         ExactJSON.Derive.fixView_eq (step := $vstep) $(← recordRespects fields) $v)]
-  let (style, ctors0) ← styledCtors indVal
+  let ctors0 ← styledCtors indVal style
   let ctors := sortByKey ctors0 (·.tag)
   if !indVal.isRec then
     let alts ← ctors.mapM fun c => decodeAlt c plain
@@ -3687,7 +3656,7 @@ private def recordBackward (fields : Array Fld) (order : Array Nat) (useOpt : Bo
   tacs := tacs.push (← `(tactic| exact $(← wrap (← `(ExactJSON.Derive.decodeFields_of_fields (r := $r) $hf $reads)))))
   return tacs
 
-def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
+def mkLawfulValueCmds (style : SumStyle) (declName : Name) : TermElabM (Array Command) := do
   let indVal ← getConstInfoInduct declName
   checkType indVal
   let auxTo := auxName declName "toValue"
@@ -3889,7 +3858,7 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
               (ExactJSON.nodup_of_increase $sorted) $(← chainCover fields order true (acc[·]!) depth depthSome) $cu $chu)
       $x)
     return ← mkCmds iff rt viewPart viewMax validT
-  let (style, ctors) ← styledCtors indVal
+  let ctors ← styledCtors indVal style
   let wf := isWF env indVal (ctors.flatMap (·.fields))
   let sorted := sortByKey ctors (·.tag)
   let tags := sorted.map (strLit ·.tag)
@@ -4376,17 +4345,82 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
   return ← mkCmds iff rt viewPart maxT
     (← `(ExactJSON.Derive.valid_of_depth $auxTo (fun $a $ih => match $a:ident with $vAlts:matchAlt*)))
 
-def runHandler (mk : Name → TermElabM (Array Command)) (declNames : Array Name) : CommandElabM Bool := do
-  if declNames.isEmpty || !(← declNames.allM isInductive) then return false
-  for declName in declNames do
-    let cmds ← liftTermElabM (mk declName)
-    cmds.forM elabCommand
-  return true
+/-- The classes that `derive_json` derives, in the order in which their instances use one another. -/
+def jsonClasses : Array Name := #[``ToValue, ``FromValue, ``LawfulValue]
 
-initialize
-  registerDerivingHandler ``ToValue (runHandler mkToValueCmds)
-  registerDerivingHandler ``FromValue (runHandler mkFromValueCmds)
-  registerDerivingHandler ``LawfulValue (runHandler mkLawfulValueCmds)
+def mkJsonCmds (style : SumStyle) (declName cls : Name) : TermElabM (Array Command) :=
+  if cls == ``ToValue then mkToValueCmds style declName
+  else if cls == ``FromValue then mkFromValueCmds style declName
+  else mkLawfulValueCmds style declName
+
+def styleOf (kind : Ident) (keys : Array String) : CoreM SumStyle :=
+  match kind.getId.eraseMacroScopes, keys with
+  | `internal, #[tag] => return .internal tag
+  | `adjacent, #[tag, content] => return .adjacent tag content
+  | `untagged, #[] => return .untagged
+  | _, _ => throwErrorAt kind
+    "an ExactJSON style is `(internal \"tag\")`, `(adjacent \"tag\" \"content\")` or `(untagged)`"
+
+def checkTarget (declName : Name) (styled : Bool) : CoreM Unit := do
+  unless ← isInductive declName do
+    if styled then throwError "an ExactJSON style is set on an inductive type, not on `{.ofConstName declName}`"
+    throwError "ExactJSON instances are derived for an inductive type, not for `{.ofConstName declName}`"
+  if styled && isStructure (← getEnv) declName then
+    throwError "a structure is written as a table of its fields; a style applies to an inductive type with constructors"
+
+/-- Whether the messages of the current command hold an error, also one of a proof that another thread elaborates. -/
+def loggedError : CommandElabM Bool := do
+  let s ← get
+  return s.messages.hasErrors || s.snapshotTasks.any fun task => task.get.getAll.any (·.diagnostics.msgLog.hasErrors)
+
+/-- Runs `act`, and drops every declaration that it adds when it throws or logs an error, so that a derivation that
+fails leaves no declaration behind, and in particular none that depends on `sorry`. -/
+def keepNoneOnError (act : CommandElabM Unit) : CommandElabM Unit := do
+  let env ← getEnv
+  let (messages, tasks) ← modifyGet fun s =>
+    ((s.messages, s.snapshotTasks), { s with messages := {}, snapshotTasks := #[] })
+  let finish (failed : Bool) : CommandElabM Unit := do
+    if failed then setEnv env
+    modify fun s => { s with messages := messages ++ s.messages, snapshotTasks := tasks ++ s.snapshotTasks }
+  try act
+  catch e =>
+    finish true
+    throw e
+  finish (← loggedError)
+
+/-- Elaborates the commands that derive the instance of `cls` for `declName`, in the scope in which a deriving clause
+would. -/
+def deriveFor (style? : Option SumStyle) (declName cls : Name) : CommandElabM Unit := do
+  let env ← getEnv
+  withScope (fun sc => { sc with
+      opts := sc.opts.set `warn.exposeOnPrivate false
+      isPublic := !isPrivateName declName
+      isMeta := sc.isMeta || isMarkedMeta env declName }) do
+    (← liftTermElabM (mkJsonCmds (style?.getD .external) declName cls)).forM elabCommand
+
+@[command_elab deriveJson] def elabDeriveJson : CommandElab
+  | `(derive_json $[($kind:ident $keys:str*)]? $[$classes:ident,* for]? $types:ident,*) => do
+    let style? ← kind.mapM fun kind => liftCoreM (styleOf kind ((keys.getD #[]).map (·.getString)))
+    let classes ← match classes with
+      | none => pure jsonClasses
+      | some named => do
+        let named ← named.getElems.mapM fun c => do
+          let cls ← liftCoreM (realizeGlobalConstNoOverloadWithInfo c)
+          unless jsonClasses.contains cls do
+            throwErrorAt c "derive_json derives `ExactJSON.ToValue`, `ExactJSON.FromValue` and \
+              `ExactJSON.LawfulValue`, not `{.ofConstName cls}`"
+          return cls
+        pure (jsonClasses.filter named.contains)
+    let types ← types.getElems.mapM fun t => return (t, ← liftCoreM (realizeGlobalConstNoOverloadWithInfo t))
+    keepNoneOnError do
+      for (ref, declName) in types do
+        if ← loggedError then break
+        withRef ref do
+          liftCoreM (checkTarget declName style?.isSome)
+          for cls in classes do
+            if ← loggedError then break
+            deriveFor style? declName cls
+  | _ => throwUnsupportedSyntax
 
 end ExactJSON.Derive
 

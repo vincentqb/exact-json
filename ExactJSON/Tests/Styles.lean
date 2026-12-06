@@ -22,9 +22,7 @@ inductive Event where
   | closed (path : String) (code : Nat)
   | ping
 
-attribute [exactjson_internal "kind"] Event
-
-deriving instance ToValue, FromValue, LawfulValue for Event
+derive_json (internal "kind") Event
 
 #guard text (toValue (Event.closed "/a" 3)) == "{\"code\":3,\"kind\":\"closed\",\"path\":\"/a\"}"
 #guard text (toValue Event.ping) == "{\"kind\":\"ping\"}"
@@ -39,11 +37,12 @@ deriving instance ToValue, FromValue, LawfulValue for Event
 #guard !reads Event (.table #[("path", .string "/a"), ("kind", .string "opened")])
 example (e : Event) : fromValue? (toValue e) = .ok e := LawfulValue.fromValue_toValue e
 
-@[exactjson_internal "op"] inductive Expr where
+inductive Expr where
   | lit (value : Int)
   | add (lhs rhs : Expr)
   | many (items : Array Expr)
-  deriving ToValue, FromValue, LawfulValue
+
+derive_json (internal "op") Expr
 
 #guard text (toValue (Expr.add (.lit 1) (.many #[.lit 2]))) ==
   "{\"lhs\":{\"op\":\"lit\",\"value\":1},\"op\":\"add\",\"rhs\":{\"items\":[{\"op\":\"lit\",\"value\":2}],\"op\":\"many\"}}"
@@ -58,9 +57,7 @@ inductive Call where
   | echo : String → Call
   | exit
 
-attribute [exactjson_adjacent "method" "params"] Call
-
-deriving instance ToValue, FromValue, LawfulValue for Call
+derive_json (adjacent "method" "params") Call
 
 #guard text (toValue (Call.move "a" "b")) == "{\"method\":\"move\",\"params\":{\"source\":\"a\",\"target\":\"b\"}}"
 #guard text (toValue (Call.echo "hi")) == "{\"method\":\"echo\",\"params\":\"hi\"}"
@@ -73,11 +70,12 @@ deriving instance ToValue, FromValue, LawfulValue for Call
 #guard !reads Call (.table #[("method", .string "exit"), ("params", .null)])
 #guard !reads Call (.table #[("params", .string "hi"), ("method", .string "echo")])
 
-@[exactjson_adjacent "type" "args"] inductive Cmd where
+inductive Cmd where
   | seq : Array Cmd → Cmd
   | say (text : String) (next? : Option Cmd)
   | stop
-  deriving ToValue, FromValue, LawfulValue
+
+derive_json (adjacent "type" "args") Cmd
 
 #guard text (toValue (Cmd.seq #[.say "hi" (some .stop), .stop])) ==
   "{\"args\":[{\"args\":{\"next\":{\"type\":\"stop\"},\"text\":\"hi\"},\"type\":\"say\"},{\"type\":\"stop\"}],\"type\":\"seq\"}"
@@ -87,9 +85,7 @@ inductive Ref where
   | name : String → Ref
   | number : Int → Ref
 
-attribute [exactjson_untagged] Ref
-
-deriving instance ToValue, FromValue, LawfulValue for Ref
+derive_json (untagged) Ref
 
 #guard text (toValue (Ref.name "x")) == "\"x\""
 #guard text (toValue (Ref.number 7)) == "7"
@@ -101,9 +97,7 @@ inductive Outcome where
   | ok (result : Nat)
   | fail (error : String)
 
-attribute [exactjson_untagged] Outcome
-
-deriving instance ToValue, FromValue, LawfulValue for Outcome
+derive_json (untagged) Outcome
 
 #guard text (toValue (Outcome.ok 1)) == "{\"result\":1}"
 #guard text (toValue (Outcome.fail "bad")) == "{\"error\":\"bad\"}"
@@ -116,36 +110,42 @@ deriving instance ToValue, FromValue, LawfulValue for Outcome
 structure Fault where
   code : Int
   message : String
-  deriving ToValue, FromValue, LawfulValue
 
-@[exactjson_untagged] inductive Id where
+derive_json Fault
+
+inductive Id where
   | text : String → Id
   | num : Int → Id
-  deriving ToValue, FromValue, LawfulValue
 
-@[exactjson_untagged] inductive Quantity where
+derive_json (untagged) Id
+
+inductive Quantity where
   | whole : Int → Quantity
   | fraction : FiniteFloat → Quantity
-  deriving ToValue, FromValue, LawfulValue
+
+derive_json (untagged) Quantity
 
 #guard reads Quantity (.integer 21)
 #guard reads Quantity (.decimal ⟨false, 215, -1, by decide⟩)
 #guard !reads Quantity (.string "21")
 
-@[exactjson_adjacent "method" "params"] inductive Request where
+inductive Request where
   | rename (path target : String)
   | ping
-  deriving ToValue, FromValue, LawfulValue
 
-@[exactjson_untagged] inductive Response where
+derive_json (adjacent "method" "params") Request
+
+inductive Response where
   | success (result : String)
   | failure (error : Fault)
-  deriving ToValue, FromValue, LawfulValue
+
+derive_json (untagged) Response
 
 structure Envelope where
   jsonrpc : String
   id : Id
-  deriving ToValue, FromValue, LawfulValue
+
+derive_json Envelope
 
 def rpc (α : Type) [FromValue α] (s : String) : Except String α := decode 64 s.toUTF8
 
@@ -169,64 +169,74 @@ def request : String := "{\"id\":1,\"jsonrpc\":\"2.0\",\"method\":\"rename\",\"p
 #guard !(rpc Response "{\"id\":1,\"jsonrpc\":\"2.0\"}").isOk
 #guard text (toValue (Response.failure ⟨-32700, "parse error"⟩)) == "{\"error\":{\"code\":-32700,\"message\":\"parse error\"}}"
 
+inductive Clash where
+  | opened (path : String)
+
 /--
-error: constructor `StyleTests.Clash.opened` has an argument written under the key "path", which holds the constructor's name
+error: constructor `StyleTests.Clash.opened` has an argument written under the key "path", which holds the
+constructor's name
 -/
 #guard_msgs in
-@[exactjson_internal "path"] inductive Clash where
-  | opened (path : String)
-  deriving ToValue
+derive_json (internal "path") ToValue for Clash
+
+inductive Positional where
+  | pair : Nat → Nat → Positional
 
 /--
 error: constructor `StyleTests.Positional.pair` of an internally tagged type needs named arguments, or none
 -/
 #guard_msgs in
-@[exactjson_internal "kind"] inductive Positional where
-  | pair : Nat → Nat → Positional
-  deriving ToValue
+derive_json (internal "kind") ToValue for Positional
+
+inductive Same where
+  | a
 
 /--
 error: an adjacently tagged type needs two different keys, not "k" twice
 -/
 #guard_msgs in
-@[exactjson_adjacent "k" "k"] inductive Same where
-  | a
-  deriving ToValue
+derive_json (adjacent "k" "k") ToValue for Same
 
-/--
-error: constructors `StyleTests.Twin.a` and `StyleTests.Twin.b` both write strings, so an untagged value cannot tell them apart
--/
-#guard_msgs in
-@[exactjson_untagged] inductive Twin where
+inductive Twin where
   | a : String → Twin
   | b : String → Twin
-  deriving ToValue
 
 /--
-error: every key that constructor `StyleTests.Overlap.a` always writes is one another table constructor writes too, so an untagged value cannot be told to be one
+error: constructors `StyleTests.Twin.a` and `StyleTests.Twin.b` both write strings, so an untagged value cannot
+tell them apart
 -/
 #guard_msgs in
-@[exactjson_untagged] inductive Overlap where
+derive_json (untagged) ToValue for Twin
+
+inductive Overlap where
   | a (x : Nat)
   | b (x : Nat) (y : Nat)
-  deriving ToValue
+
+/--
+error: every key that constructor `StyleTests.Overlap.a` always writes is one another table constructor writes too,
+so an untagged value cannot be told to be one
+-/
+#guard_msgs in
+derive_json (untagged) ToValue for Overlap
+
+inductive Bare where
+  | some : Nat → Bare
+  | none
 
 /--
 error: constructor `StyleTests.Bare.none` of an untagged type needs arguments
 -/
 #guard_msgs in
-@[exactjson_untagged] inductive Bare where
-  | some : Nat → Bare
-  | none
-  deriving ToValue
+derive_json (untagged) ToValue for Bare
+
+inductive Tree where
+  | leaf : Nat → Tree
+  | node : Array Tree → Tree
 
 /--
 error: deriving ExactJSON instances for recursive untagged types is not supported
 -/
 #guard_msgs in
-@[exactjson_untagged] inductive Tree where
-  | leaf : Nat → Tree
-  | node : Array Tree → Tree
-  deriving ToValue
+derive_json (untagged) ToValue for Tree
 
 end StyleTests

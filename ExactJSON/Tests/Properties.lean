@@ -92,25 +92,25 @@ def genDecimal : Gen Decimal := do
     let m := (← word).toNat * 2 ^ 64 + (← word).toNat
     return Decimal.normalize ((← below 2) == 0) m (((← below 4001 : Nat) : Int) - 2000)
 
-partial def genValue (depth : Nat) : Gen Value := do
+def genValue (depth : Nat) : Gen Value := do
   let choice ← below (if depth == 0 then 5 else 9)
-  match choice with
-  | 0 => return .string (← genString)
-  | 1 => return .integer (← genInt)
-  | 2 => return .decimal (← genDecimal)
-  | 3 => return .boolean ((← below 2) == 0)
-  | 4 => return .null
-  | 5 | 6 =>
+  match choice, depth with
+  | 0, _ => return .string (← genString)
+  | 1, _ => return .integer (← genInt)
+  | 2, _ => return .decimal (← genDecimal)
+  | 3, _ => return .boolean ((← below 2) == 0)
+  | 4, _ | _, 0 => return .null
+  | 5, d + 1 | 6, d + 1 =>
     let n ← below 5
     let mut items := #[]
-    for _ in [0:n] do items := items.push (← genValue (depth - 1))
+    for _ in [0:n] do items := items.push (← genValue d)
     return .array items
-  | _ =>
+  | _, d + 1 =>
     let n ← below 5
     let mut members : Array (String × Value) := #[]
     for _ in [0:n] do
       let key ← if (← below 2) == 0 then pick #["a", "b", "A", "é", ""] else genString
-      if members.all (·.1 != key) then members := members.push (key, ← genValue (depth - 1))
+      if members.all (·.1 != key) then members := members.push (key, ← genValue d)
     return .table (members.qsort (·.1 < ·.1))
 
 def genInvalid (depth : Nat) : Gen Value := do
@@ -164,14 +164,14 @@ def looseDecimal (d : Decimal) : Gen String := do
     else pure ""
   return sign ++ intText ++ fracText ++ expText
 
-def shuffle {α : Type} [Inhabited α] (xs : Array α) : Gen (Array α) := do
+def shuffle {α : Type} (xs : Array α) : Gen (Array α) := do
   let mut xs := xs
   for i in [0:xs.size] do
     let j := i + (← below (xs.size - i))
     xs := xs.swapIfInBounds i j
   return xs
 
-partial def loose (v : Value) : Gen String := do
+def loose (v : Value) : Gen String := do
   let body ← match v with
     | .string s => looseString s
     | .integer n => do pure (if n == 0 && (← below 3) == 0 then "-0" else toString n)
@@ -180,17 +180,19 @@ partial def loose (v : Value) : Gen String := do
     | .null => do pure "null"
     | .array items => do
       let mut out := "["
-      for item in items, i in [0:items.size] do
+      for ⟨item, _mem⟩ in items.attach, i in [0:items.size] do
         if i > 0 then out := out ++ (← genWs) ++ ","
         out := out ++ (← genWs) ++ (← loose item)
       pure (out ++ (← genWs) ++ "]")
     | .table members => do
       let mut out := "{"
-      for (k, v) in (← shuffle members), i in [0:members.size] do
+      for ⟨(k, v), _mem⟩ in (← shuffle members.attach), i in [0:members.size] do
         if i > 0 then out := out ++ (← genWs) ++ ","
         out := out ++ (← genWs) ++ (← looseString k) ++ (← genWs) ++ ":" ++ (← genWs) ++ (← loose v)
       pure (out ++ (← genWs) ++ "}")
   return (← genWs) ++ body ++ (← genWs)
+termination_by v
+decreasing_by all_goals (have := Array.sizeOf_lt_of_mem _mem; simp at this ⊢; omega)
 
 def check (ok : Bool) (msg : String) : IO Unit :=
   unless ok do throw (IO.userError msg)
@@ -226,7 +228,9 @@ structure Sample where
   readings : Array (Option FiniteFloat)
   day : LocalDate
   stamp : OffsetDateTime
-  deriving ToValue, FromValue, LawfulValue, Inhabited
+  deriving Inhabited
+
+derive_json Sample
 
 def genDate : Gen LocalDate := do
   let year ← below 10000
@@ -263,7 +267,8 @@ def genSample : Gen Sample := do
 
 structure SampleV2 extends Sample where
   added? : Option String
-  deriving ToValue, FromValue
+
+derive_json ToValue, FromValue for SampleV2
 
 def setKey (v : Value) (key : String) (x : Value) : Value :=
   match v with

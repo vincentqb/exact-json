@@ -172,7 +172,8 @@ structure Run where
   iters : Nat
   time? : Option FiniteFloat
   day : LocalDate
-  deriving ToValue, FromValue
+
+derive_json ToValue, FromValue for Run
 
 def run : Run := { name := "a", iters := 3, time? := some (ff 2.0), day := { year := 2024, month := 2, day := 29 } }
 
@@ -196,7 +197,8 @@ def run : Run := { name := "a", iters := 3, time? := some (ff 2.0), day := { yea
 
 structure Twice where
   x : Option (Option Nat)
-  deriving ToValue, FromValue
+
+derive_json ToValue, FromValue for Twice
 
 #guard [({ x := none } : Twice), { x := some none }, { x := some (some 2) }].map encode ==
   ["{}", "{\"x\":null}", "{\"x\":2}"]
@@ -205,11 +207,13 @@ structure Twice where
 
 structure Box (α : Type) where
   x : α
-  deriving ToValue, FromValue
+
+derive_json ToValue, FromValue for Box
 
 inductive Leaf (α : Type) where
   | leaf (x : α)
-  deriving ToValue, FromValue
+
+derive_json ToValue, FromValue for Leaf
 
 #guard encode ({ x := none } : Box (Option Nat)) == "{\"x\":null}"
 #guard encode ({ x := some 1 } : Box (Option Nat)) == "{\"x\":1}"
@@ -223,7 +227,8 @@ inductive Shape where
   | rect (w h : FiniteFloat)
   | pair : Nat → String → Shape
   | dot
-  deriving ToValue, FromValue
+
+derive_json ToValue, FromValue for Shape
 
 #guard [Shape.circle (ff 1), .rect (ff 2) (ff 0.5), .pair 7 "s", .dot].map encode ==
   ["{\"circle\":{\"radius\":1.0}}", "{\"rect\":{\"h\":0.5,\"w\":2.0}}", "{\"pair\":[7,\"s\"]}", "\"dot\""]
@@ -235,7 +240,8 @@ inductive Shape where
 inductive Cmd where
   | run (verbose? : Option Bool) (level? : Option Nat)
   | stop
-  deriving ToValue, FromValue
+
+derive_json ToValue, FromValue for Cmd
 
 #guard ["{\"run\":5}", "{\"run\":\"x\"}", "{\"run\":[true]}"].all fun s => !(decodeText s : Except String Cmd).isOk
 #guard (decodeText "{\"run\":{}}" : Except String Cmd).isOk
@@ -269,7 +275,9 @@ structure Bench where
   iters : Nat
   time? : Option FiniteFloat
   day : LocalDate
-  deriving ToValue, FromValue, Repr
+  deriving Repr
+
+derive_json ToValue, FromValue for Bench
 
 /-- info: {"day":"2024-02-29","iters":100,"name":"fast","time":2.0} -/
 #guard_msgs in

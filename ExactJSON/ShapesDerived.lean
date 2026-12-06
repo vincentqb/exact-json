@@ -9,20 +9,9 @@ meta import ExactJSON.Derive
 
 namespace ExactJSON.Example
 
-deriving instance ExactJSON.ToValue, ExactJSON.FromValue, ExactJSON.LawfulValue for Point
-deriving instance ExactJSON.ToValue, ExactJSON.FromValue, ExactJSON.LawfulValue for Shape
-deriving instance ExactJSON.ToValue, ExactJSON.FromValue, ExactJSON.LawfulValue for Envelope
-deriving instance ExactJSON.ToValue, ExactJSON.FromValue, ExactJSON.LawfulValue for Outline
-deriving instance ExactJSON.ToValue, ExactJSON.FromValue, ExactJSON.LawfulValue for Thread
-
-attribute [exactjson_internal "kind"] Event
-attribute [exactjson_adjacent "method" "params"] Call
-attribute [exactjson_untagged] Ref
-attribute [exactjson_untagged] Outcome
-
-deriving instance ExactJSON.ToValue, ExactJSON.FromValue, ExactJSON.LawfulValue for Event
-deriving instance ExactJSON.ToValue, ExactJSON.FromValue, ExactJSON.LawfulValue for Call
-deriving instance ExactJSON.ToValue, ExactJSON.FromValue, ExactJSON.LawfulValue for Ref
-deriving instance ExactJSON.ToValue, ExactJSON.FromValue, ExactJSON.LawfulValue for Outcome
+derive_json Point, Shape, Envelope, Outline, Thread
+derive_json (internal "kind") Event
+derive_json (adjacent "method" "params") Call
+derive_json (untagged) Ref, Outcome
 
 end ExactJSON.Example

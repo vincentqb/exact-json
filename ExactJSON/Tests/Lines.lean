@@ -85,7 +85,8 @@ instance : FromValue (ULift.{1} Nat) where
 
 structure Box1 (α : Type 1) where
   x : α
-  deriving FromValue
+
+derive_json FromValue for Box1
 
 def decodedBoxes (b : ByteArray) : List (Option Nat) :=
   (Lines.feed Reader.stepText (Reader.decode (α := Box1 (ULift.{1} Nat))) (Lines.start (Reader.start .canonical 10))
