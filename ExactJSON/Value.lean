@@ -236,4 +236,18 @@ universe v
     let t := Lines.outputs step r.1 xs
     (t.1, r.2.toList ++ t.2)
 
+universe w
+
+structure ByteReader (ε : Type v) (β : Type w) : Type (max (u + 1) v w) where
+  State : Type u
+  start : State
+  step : State → UInt8 → Except ε State
+  finish : State → Except ε β
+
+structure LineReader (ε : Type v) (β : Type w) : Type (max (u + 1) v w) where
+  State : Type u
+  start : State
+  step : State → UInt8 → State × Option (Except ε β)
+  finish : State → Option (Except ε β)
+
 end ExactJSON

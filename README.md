@@ -2,8 +2,8 @@
 
 Canonical, strictly typed JSON for Lean, organized as a
 [Lean Software Challenge](https://github.com/vincentqb/lean-software-challenge): what the library
-promises is stated in Lean, as the headlines of [`Challenge.lean`](Challenge.lean), and proved
-in `ExactJSON/`.
+promises is stated in Lean, as the headlines of [`Challenge.lean`](Challenge.lean), described in
+[`formalization.toml`](formalization.toml), and proved in `ExactJSON/`.
 
 ```sh
 lake build                       # the library and the CLI

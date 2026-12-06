@@ -1,0 +1,1771 @@
+version = "v0.4"
+
+[project]
+name = "ExactJSON"
+description = """
+Canonical, strictly typed JSON for Lean. A JSON text (Rfc8259.Text) is a text of RFC 8259's grammar \
+(Rfc8259.Plain, its strings as UTF-16 code units and its objects as lists of members) whose tree has a faithful \
+value (Rfc8259.Faithful: no string holds an unpaired surrogate, and no object repeats a key), the value it \
+holds: each table with its members in key order, and a number with a point or an exponent as the exact decimal \
+it spells, a Decimal, in normal form by construction (Decimal.Normal). A canonical text is a JSON text that \
+writing what it holds gives back. A value's text is write of its parts: in strings, escapes for the quotation \
+mark, the backslash and the characters mustEscape names, those JSON requires escaped (below U+0020) and the rest \
+of Unicode's categories Cc, Zl and Zp (U+007F to U+009F, U+2028, U+2029), and no others, so that a text is one \
+line of printable text; an integer in decimal, a decimal laid out by Decimal.text, keys as they come. That text \
+is JSON exactly when no table in the value repeats a key (Value.Distinct), and holds the value with every \
+table's members sorted by key (Value.sorted); no text holds a character that mustEscape names. Reading takes \
+bytes in a spelling (Spelling.Spells): .canonical takes exactly the UTF-8 encodings of canonical texts, and .any \
+those of JSON texts, each as the value it holds; either takes only values no deeper than a given bound, and \
+reads a byte at a time (Value.reader, a ByteReader: a state, its start, a step on each byte and a finish), so a \
+text can arrive in pieces; in either spelling, reading fails at the first byte that no text of the spelling \
+within the bound goes on with (Spelling.Begins), and its error's offset is the length of the longest prefix of \
+the bytes that begins one. JSON Lines is texts each ended by a line feed, read line by line in either spelling. \
+Any reader that reads a text a byte at a time also reads a stream of lines as they arrive (ByteReader.lines, a \
+LineReader): one result per line feed, that reader's result on the line before it, so a failed line does not end \
+the stream, and at the end the result on the bytes after the last line feed, if any; after each line feed it is \
+back where it started (lines_reset), so its memory does not grow with the lines it has read. A type's reader \
+sees a part of a value (Value.Part: the value with some of its tables' members left out), its view \
+(FromValue.view), and reads that part exactly: for a type whose instances are lawful (LawfulValue), a value \
+reads as a exactly when its view is what a writes, a valid value that the view keeps whole; a view leaves out \
+only what none of the type's values could be read from, so what a type reads from a value is the most the value \
+says about it. Typed decoding reads a canonical text and then the value it holds as the type, so it takes texts \
+with keys that the type does not see, as a newer writer adds them, and texts without its optional keys. Each of \
+the library's instances writes the value its codec law states and reads exactly what that law states: a scalar \
+the value it writes (ExactCodec), and a container (an array, a list, a pair, an option, a dictionary \
+Std.ExtTreeMap String with its keys increasing) the values whose parts its parts read; a float is finite \
+(FiniteFloat) and written as the shortest decimal that reads back as it, the nearest of those, ties to an even \
+last digit, while NaN and the infinities are not JSON numbers, so no codec writes them; derived instances, also \
+of types that hold themselves directly, in a structure's field, or inside arrays, lists, options and pairs, \
+write the shapes their examples state, see the keys their examples state and no others, and are lawful; a \
+derived sum is written in one of four styles, externally tagged (a constructor's name, or a table of one key, \
+its name, holding its arguments), internally tagged (a table holding its name under a key, beside its named \
+arguments, Value.keepTagged), adjacently tagged (a table holding its name under one key and its arguments under \
+another, Value.keepAdjacent), or untagged (its arguments alone, told apart by their kind or by a key no other \
+constructor writes, a value that two of them could be read as neither, Value.keepUnique), and the examples state \
+one of each; and dates and times are written in one RFC 3339 form each and read in that form only."""
+authors = ["Vincent Quenneville-Bélair"]
+license = "none yet: the repository has no LICENSE file"
+responsible_maintainers = ["Vincent Quenneville-Bélair"]
+
+[classification]
+arxiv = ["cs.PL", "cs.LO"]
+msc2020 = ["68N30", "68P05"]
+
+[[sources]]
+title = "RFC 8259, The JavaScript Object Notation (JSON) Data Interchange Format"
+type = "standard"
+location = "https://www.rfc-editor.org/rfc/rfc8259"
+relationship = "formalizes"
+note = """
+Rfc8259.Plain states its grammar; Rfc8259.Faithful adds what this library requires of a text beyond it: no \
+unpaired surrogate in a string and no repeated key in an object."""
+
+[[sources]]
+title = "RFC 3339, Date and Time on the Internet: Timestamps"
+type = "standard"
+location = "https://www.rfc-editor.org/rfc/rfc3339"
+relationship = "formalizes"
+note = "Dates and times are written and read in one RFC 3339 form each."
+
+[[sources]]
+title = "JSON Lines"
+type = "standard"
+location = "https://jsonlines.org"
+relationship = "formalizes"
+note = "Texts each ended by a line feed, read line by line."
+
+[status]
+scope = """
+Proved of the library's definitions: the headlines of Challenge.lean, each with the kills that show it rejects a \
+wrong implementation. Assumed: four world claims about the compiled library, measured by the C shim c/native.c \
+and tested at the inputs of ExactJSON/Tests/Native.lean. Native.read_time: reading n bytes takes at most \
+Native.timeBound n nanoseconds, about 40·n·log²n. Native.read_instructions, Native.render_instructions and \
+Native.stream_instructions: reading bytes, writing a text and reading a stream each take at most \
+Native.workBound w user-space instructions, where w is the work of their bytes (Native.work, and Native.lineWork \
+for a stream, which starts over at each line feed): one per byte, the logarithm of its table's size per byte of \
+a key, and the square of the logarithm of its number's length per digit, at most 2·(n+1)·(log₂(n+1)+1)² for n \
+bytes (Native.work_le). Not claimed: that the world claims hold beyond the inputs their tests sample; anything \
+about the time or instructions of the library's other functions; or that a program uses the library's functions \
+as intended, beyond the exactjson program computing through every hole."""
+sorry_count = 0
+sorry_in_definitions = 0
+axioms = ["ExactJSON.Native.read_time", "ExactJSON.Native.read_instructions", "ExactJSON.Native.render_instructions",
+  "ExactJSON.Native.stream_instructions"]
+
+[automation]
+spend_usd = "not tracked"
+notes = """
+A person directs; agents write the library, its proofs and its tests; each change passes lake build, lake lint, \
+lake test and lake comparator."""
+
+[[automation.methods]]
+method = "agent"
+models = ["Claude"]
+framework = "Claude Code"
+tool_setup = "Lean 4 and Lake, with Lean Software Challenge"
+prompting_notes = "n/a"
+
+[automation.methods.cost]
+wall_time = "not tracked"
+spend_usd = "not tracked"
+hardware = "local machine"
+
+[fidelity]
+divergences = """
+RFC 8259 lets an object repeat a name and a string hold an unpaired surrogate; this library reads neither, since \
+no value it holds says what they mean. A number with a point or an exponent is the exact decimal it spells, not \
+a binary float. Reading takes a bound on depth. The canonical text is this library's own, not RFC 8785's: \
+members sorted by key in code points, the shortest decimal of a float, and escapes for exactly the characters \
+mustEscape names."""
+
+[review]
+status = "self-assessed"
+reviewers = ["Vincent Quenneville-Bélair"]
+notes = """
+Each statement of alignment is reviewed against Challenge.lean when it changes."""
+
+[alignment]
+namespace = "ExactJSON"
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.Value.render"
+module = "Challenge"
+status = "defined"
+note = "Writes a value as its text."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.Value.reader"
+module = "Challenge"
+status = "defined"
+note = """
+The reader of a spelling within a depth bound, which reads a text a byte at a time: its state, its start, its \
+step on each byte and its finish."""
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.Value.read"
+module = "Challenge"
+status = "defined"
+note = "Reads bytes in a spelling, within a depth bound, as the value they hold."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.Value.renderLines"
+module = "Challenge"
+status = "defined"
+note = "Writes values as JSON Lines."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.Value.readLines"
+module = "Challenge"
+status = "defined"
+note = "Reads JSON Lines in a spelling, within a depth bound, as their values."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.encode"
+module = "Challenge"
+status = "defined"
+note = "Writes the text of the value that a ToValue instance writes."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.decode"
+module = "Challenge"
+status = "defined"
+note = "Reads a canonical text, within a depth bound, as a value of a type with a FromValue instance."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.encodeLines"
+module = "Challenge"
+status = "defined"
+note = "Writes values of a type with a ToValue instance as JSON Lines."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.decodeLines"
+module = "Challenge"
+status = "defined"
+note = "Reads canonical JSON Lines, within a depth bound, as values of a type with a FromValue instance."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.ByteReader.lines"
+module = "Challenge"
+status = "defined"
+note = """
+Turns any reader that reads a text a byte at a time into one that reads a stream of lines as they arrive."""
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.DateTime.parse?"
+module = "Challenge"
+status = "defined"
+note = "Parses a date or time from its RFC 3339 form."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instToValueLocalDate"
+module = "Challenge"
+status = "defined"
+note = "How a local date is written as a value, which codec_localDate states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instFromValueLocalDate"
+module = "Challenge"
+status = "defined"
+note = """
+How a local date is read from a value, and which part of a value it sees, which codec_localDate states."""
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instToValueLocalTime"
+module = "Challenge"
+status = "defined"
+note = "How a local time is written as a value, which codec_localTime states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instFromValueLocalTime"
+module = "Challenge"
+status = "defined"
+note = """
+How a local time is read from a value, and which part of a value it sees, which codec_localTime states."""
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instToValueLocalDateTime"
+module = "Challenge"
+status = "defined"
+note = "How a local date and time is written as a value, which codec_localDateTime states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instFromValueLocalDateTime"
+module = "Challenge"
+status = "defined"
+note = """
+How a local date and time is read from a value, and which part of a value it sees, which codec_localDateTime \
+states."""
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instToValueOffsetDateTime"
+module = "Challenge"
+status = "defined"
+note = "How a date and time with an offset is written as a value, which codec_offsetDateTime states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instFromValueOffsetDateTime"
+module = "Challenge"
+status = "defined"
+note = """
+How a date and time with an offset is read from a value, and which part of a value it sees, which \
+codec_offsetDateTime states."""
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instToValueDateTime"
+module = "Challenge"
+status = "defined"
+note = "How any of the four date and time forms is written as a value, which codec_dateTime states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instFromValueDateTime"
+module = "Challenge"
+status = "defined"
+note = """
+How any of the four date and time forms is read from a value, and which part of a value it sees, which \
+codec_dateTime states."""
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.Example.instToValuePoint"
+module = "Challenge"
+status = "defined"
+note = "How Example.Point is written as a value, which codec_point states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.Example.instFromValuePoint"
+module = "Challenge"
+status = "defined"
+note = """
+How Example.Point is read from a value, and which part of a value it sees, which view_point and lawful_examples \
+states."""
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.Example.instToValueShape"
+module = "Challenge"
+status = "defined"
+note = "How Example.Shape is written as a value, which codec_shape states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.Example.instFromValueShape"
+module = "Challenge"
+status = "defined"
+note = """
+How Example.Shape is read from a value, and which part of a value it sees, which view_shape and lawful_examples \
+states."""
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.Example.instToValueEnvelope"
+module = "Challenge"
+status = "defined"
+note = "How Example.Envelope is written as a value, which codec_envelope states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.Example.instFromValueEnvelope"
+module = "Challenge"
+status = "defined"
+note = """
+How Example.Envelope is read from a value, and which part of a value it sees, which view_envelope and \
+lawful_examples states."""
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.Example.instToValueOutline"
+module = "Challenge"
+status = "defined"
+note = "How Example.Outline is written as a value, which codec_outline states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.Example.instFromValueOutline"
+module = "Challenge"
+status = "defined"
+note = """
+How Example.Outline is read from a value, and which part of a value it sees, which view_outline and \
+lawful_examples states."""
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.Example.instToValueThread"
+module = "Challenge"
+status = "defined"
+note = "How Example.Thread is written as a value, which codec_thread states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.Example.instFromValueThread"
+module = "Challenge"
+status = "defined"
+note = """
+How Example.Thread is read from a value, and which part of a value it sees, which view_thread and \
+lawful_examples states."""
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.Example.instToValueEvent"
+module = "Challenge"
+status = "defined"
+note = "How Example.Event is written as a value, which codec_event states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.Example.instFromValueEvent"
+module = "Challenge"
+status = "defined"
+note = """
+How Example.Event is read from a value, and which part of a value it sees, which view_event and lawful_styles \
+states."""
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.Example.instToValueCall"
+module = "Challenge"
+status = "defined"
+note = "How Example.Call is written as a value, which codec_call states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.Example.instFromValueCall"
+module = "Challenge"
+status = "defined"
+note = """
+How Example.Call is read from a value, and which part of a value it sees, which view_call and lawful_styles \
+states."""
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.Example.instToValueRef"
+module = "Challenge"
+status = "defined"
+note = "How Example.Ref is written as a value, which codec_ref states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.Example.instFromValueRef"
+module = "Challenge"
+status = "defined"
+note = """
+How Example.Ref is read from a value, and which part of a value it sees, which view_ref and lawful_styles \
+states."""
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.Example.instToValueOutcome"
+module = "Challenge"
+status = "defined"
+note = "How Example.Outcome is written as a value, which codec_outcome states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.Example.instFromValueOutcome"
+module = "Challenge"
+status = "defined"
+note = """
+How Example.Outcome is read from a value, and which part of a value it sees, which view_outcome and \
+lawful_styles states."""
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instToValueString"
+module = "Challenge"
+status = "defined"
+note = "How a string is written as a value, which codec_string states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instFromValueString"
+module = "Challenge"
+status = "defined"
+note = "How a string is read from a value, and which part of a value it sees, which codec_string states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instToValueBool"
+module = "Challenge"
+status = "defined"
+note = "How a boolean is written as a value, which codec_bool states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instFromValueBool"
+module = "Challenge"
+status = "defined"
+note = "How a boolean is read from a value, and which part of a value it sees, which codec_bool states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instToValueInt"
+module = "Challenge"
+status = "defined"
+note = "How an integer is written as a value, which codec_int states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instFromValueInt"
+module = "Challenge"
+status = "defined"
+note = "How an integer is read from a value, and which part of a value it sees, which codec_int states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instToValueNat"
+module = "Challenge"
+status = "defined"
+note = "How a natural number is written as a value, which codec_nat states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instFromValueNat"
+module = "Challenge"
+status = "defined"
+note = """
+How a natural number is read from a value, and which part of a value it sees, which codec_nat states."""
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instToValueUInt8"
+module = "Challenge"
+status = "defined"
+note = "How a UInt8 is written as a value, which codec_uInt8 states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instFromValueUInt8"
+module = "Challenge"
+status = "defined"
+note = "How a UInt8 is read from a value, and which part of a value it sees, which codec_uInt8 states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instToValueUInt16"
+module = "Challenge"
+status = "defined"
+note = "How a UInt16 is written as a value, which codec_uInt16 states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instFromValueUInt16"
+module = "Challenge"
+status = "defined"
+note = "How a UInt16 is read from a value, and which part of a value it sees, which codec_uInt16 states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instToValueUInt32"
+module = "Challenge"
+status = "defined"
+note = "How a UInt32 is written as a value, which codec_uInt32 states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instFromValueUInt32"
+module = "Challenge"
+status = "defined"
+note = "How a UInt32 is read from a value, and which part of a value it sees, which codec_uInt32 states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instToValueUInt64"
+module = "Challenge"
+status = "defined"
+note = "How a UInt64 is written as a value, which codec_uInt64 states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instFromValueUInt64"
+module = "Challenge"
+status = "defined"
+note = "How a UInt64 is read from a value, and which part of a value it sees, which codec_uInt64 states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instToValueInt8"
+module = "Challenge"
+status = "defined"
+note = "How an Int8 is written as a value, which codec_int8 states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instFromValueInt8"
+module = "Challenge"
+status = "defined"
+note = "How an Int8 is read from a value, and which part of a value it sees, which codec_int8 states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instToValueInt16"
+module = "Challenge"
+status = "defined"
+note = "How an Int16 is written as a value, which codec_int16 states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instFromValueInt16"
+module = "Challenge"
+status = "defined"
+note = "How an Int16 is read from a value, and which part of a value it sees, which codec_int16 states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instToValueInt32"
+module = "Challenge"
+status = "defined"
+note = "How an Int32 is written as a value, which codec_int32 states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instFromValueInt32"
+module = "Challenge"
+status = "defined"
+note = "How an Int32 is read from a value, and which part of a value it sees, which codec_int32 states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instToValueInt64"
+module = "Challenge"
+status = "defined"
+note = "How an Int64 is written as a value, which codec_int64 states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instFromValueInt64"
+module = "Challenge"
+status = "defined"
+note = "How an Int64 is read from a value, and which part of a value it sees, which codec_int64 states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instToValueDecimal"
+module = "Challenge"
+status = "defined"
+note = "How a decimal is written as a value, which codec_decimal states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instFromValueDecimal"
+module = "Challenge"
+status = "defined"
+note = "How a decimal is read from a value, and which part of a value it sees, which codec_decimal states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instToValueChar"
+module = "Challenge"
+status = "defined"
+note = "How a character is written as a value, which codec_char states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instFromValueChar"
+module = "Challenge"
+status = "defined"
+note = "How a character is read from a value, and which part of a value it sees, which codec_char states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instToValueFiniteFloat"
+module = "Challenge"
+status = "defined"
+note = "How a finite float is written as a value, which codec_finiteFloat states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instFromValueFiniteFloat"
+module = "Challenge"
+status = "defined"
+note = """
+How a finite float is read from a value, and which part of a value it sees, which codec_finiteFloat states."""
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instToValueArray"
+module = "Challenge"
+status = "defined"
+note = "How an array is written as a value, which codec_array states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instFromValueArray"
+module = "Challenge"
+status = "defined"
+note = "How an array is read from a value, and which part of a value it sees, which codec_array states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instToValueList"
+module = "Challenge"
+status = "defined"
+note = "How a list is written as a value, which codec_list states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instFromValueList"
+module = "Challenge"
+status = "defined"
+note = "How a list is read from a value, and which part of a value it sees, which codec_list states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instToValueProd"
+module = "Challenge"
+status = "defined"
+note = "How a pair is written as a value, which codec_prod states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instFromValueProd"
+module = "Challenge"
+status = "defined"
+note = "How a pair is read from a value, and which part of a value it sees, which codec_prod states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instToValueOptionOfNotNull"
+module = "Challenge"
+status = "defined"
+note = """
+How an option of a type none of whose values is written as null is written as a value, which codec_option \
+states."""
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instFromValueOptionOfNotNull"
+module = "Challenge"
+status = "defined"
+note = """
+How an option of a type none of whose values is written as null is read from a value, and which part of a value \
+it sees, which codec_option states."""
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instToValueExtTreeMapString"
+module = "Challenge"
+status = "defined"
+note = "How a dictionary with string keys is written as a value, which codec_extTreeMap states."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.instFromValueExtTreeMapString"
+module = "Challenge"
+status = "defined"
+note = """
+How a dictionary with string keys is read from a value, and which part of a value it sees, which \
+codec_extTreeMap states."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.read_spelling"
+module = "Challenge"
+status = "proved"
+note = """
+Reading gives a value exactly when the bytes spell it in the spelling and it is no deeper than the bound."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.read_streams"
+module = "Challenge"
+status = "proved"
+note = """
+Reading is the reader's step folded over the bytes from its start, then its finish, so a text can arrive in \
+pieces."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.read_begins"
+module = "Challenge"
+status = "proved"
+note = """
+The reader's step succeeds on every byte of a prefix exactly when the prefix begins a text of the spelling \
+within the bound."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.read_refuses"
+module = "Challenge"
+status = "proved"
+note = """
+When reading fails, its error's offset is the length of the longest prefix of the bytes that begins a text of \
+the spelling within the bound."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.read_render_sorted"
+module = "Challenge"
+status = "proved"
+note = """
+A value's text is a JSON text exactly when no table in the value repeats a key, and then it holds the value with \
+every table's members sorted by key."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.render_no_control"
+module = "Challenge"
+status = "proved"
+note = "No text holds a character that mustEscape names, so every text is one line of printable text."
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.encode_eq"
+module = "Challenge"
+status = "proved"
+note = "Typed encoding writes the text of the value that the instance writes."
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.decode_eq"
+module = "Challenge"
+status = "proved"
+note = """
+Typed decoding gives a value exactly when the bytes read as a canonical text whose value the instance reads as \
+it."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.render_composes"
+module = "Challenge"
+status = "proved"
+note = "Writing a value is write of its parts."
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.codec_string"
+module = "Challenge"
+status = "proved"
+note = "A string is written as a JSON string and is read from exactly the value it writes."
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.codec_bool"
+module = "Challenge"
+status = "proved"
+note = "A boolean is written as a JSON boolean and is read from exactly the value it writes."
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.codec_int"
+module = "Challenge"
+status = "proved"
+note = "An integer is written as a JSON integer and is read from exactly the value it writes."
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.codec_nat"
+module = "Challenge"
+status = "proved"
+note = "A natural number is written as a JSON integer and is read from exactly the value it writes."
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.codec_uInt8"
+module = "Challenge"
+status = "proved"
+note = "A UInt8 is written as a JSON integer and is read from exactly the value it writes."
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.codec_uInt16"
+module = "Challenge"
+status = "proved"
+note = "A UInt16 is written as a JSON integer and is read from exactly the value it writes."
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.codec_uInt32"
+module = "Challenge"
+status = "proved"
+note = "A UInt32 is written as a JSON integer and is read from exactly the value it writes."
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.codec_uInt64"
+module = "Challenge"
+status = "proved"
+note = "A UInt64 is written as a JSON integer and is read from exactly the value it writes."
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.codec_int8"
+module = "Challenge"
+status = "proved"
+note = "An Int8 is written as a JSON integer and is read from exactly the value it writes."
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.codec_int16"
+module = "Challenge"
+status = "proved"
+note = "An Int16 is written as a JSON integer and is read from exactly the value it writes."
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.codec_int32"
+module = "Challenge"
+status = "proved"
+note = "An Int32 is written as a JSON integer and is read from exactly the value it writes."
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.codec_int64"
+module = "Challenge"
+status = "proved"
+note = "An Int64 is written as a JSON integer and is read from exactly the value it writes."
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.codec_decimal"
+module = "Challenge"
+status = "proved"
+note = """
+A decimal is written as a JSON number with a point or an exponent and is read from exactly the value it writes."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.codec_char"
+module = "Challenge"
+status = "proved"
+note = """
+A character is written as a JSON string of that one character and is read from exactly the value it writes."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.codec_finiteFloat"
+module = "Challenge"
+status = "proved"
+note = """
+A finite float is written as the shortest decimal that reads back as it, the nearest of those, ties to an even \
+last digit, and is read from exactly that value."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.codec_array"
+module = "Challenge"
+status = "proved"
+note = """
+An array is written as the JSON array of its elements' values and is read from a JSON array whose elements read \
+as its elements."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.codec_list"
+module = "Challenge"
+status = "proved"
+note = """
+A list is written as the JSON array of its elements' values and is read from a JSON array whose elements read as \
+its elements."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.codec_prod"
+module = "Challenge"
+status = "proved"
+note = """
+A pair is written as the JSON array of its two values and is read from a two-element array whose elements read \
+as its components."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.codec_option"
+module = "Challenge"
+status = "proved"
+note = """
+An option is written as null or as its value, and is read as none from null and as some from any other value \
+that its element reads from."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.codec_extTreeMap"
+module = "Challenge"
+status = "proved"
+note = """
+A dictionary with string keys is written as the table of its entries in increasing key order and is read from a \
+table whose values read as its values."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.renderLines_eq"
+module = "Challenge"
+status = "proved"
+note = "Writing JSON Lines is each value's text followed by a line feed."
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.readLines_framing"
+module = "Challenge"
+status = "proved"
+note = """
+Reading JSON Lines succeeds exactly when the bytes are lines each ended by a line feed, with no line feed \
+inside, that read as the values in order."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.encodeLines_eq"
+module = "Challenge"
+status = "proved"
+note = "Typed JSON Lines encoding writes the JSON Lines of the values that the instance writes."
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.decodeLines_eq"
+module = "Challenge"
+status = "proved"
+note = """
+Typed JSON Lines decoding gives values exactly when the bytes read as canonical JSON Lines whose values the \
+instance reads as them."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.lines_stream"
+module = "Challenge"
+status = "proved"
+note = """
+A reader of lines yields one result per line feed, the inner reader's result on the line before it, so a failed \
+line does not end the stream."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.lines_finish"
+module = "Challenge"
+status = "proved"
+note = """
+At the end, a reader of lines yields the inner reader's result on the bytes after the last line feed, if there \
+are any."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.lines_reset"
+module = "Challenge"
+status = "proved"
+note = """
+After each line feed, a reader of lines is back at its start, so its memory does not grow with the lines it has \
+read."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.dateTime_parse"
+module = "Challenge"
+status = "proved"
+note = "A date or time parses from exactly its one RFC 3339 form."
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.codec_localDate"
+module = "Challenge"
+status = "proved"
+note = """
+A local date is written as the JSON string of its RFC 3339 form and is read from exactly the value it writes."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.codec_localTime"
+module = "Challenge"
+status = "proved"
+note = """
+A local time is written as the JSON string of its RFC 3339 form and is read from exactly the value it writes."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.codec_localDateTime"
+module = "Challenge"
+status = "proved"
+note = """
+A local date and time is written as the JSON string of its RFC 3339 form and is read from exactly the value it \
+writes."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.codec_offsetDateTime"
+module = "Challenge"
+status = "proved"
+note = """
+A date and time with an offset is written as the JSON string of its RFC 3339 form and is read from exactly the \
+value it writes."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.codec_dateTime"
+module = "Challenge"
+status = "proved"
+note = """
+Any of the four date and time forms is written as the JSON string of its RFC 3339 form and is read from exactly \
+the value it writes."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.codec_point"
+module = "Challenge"
+status = "proved"
+note = "Derived Example.Point writes the table of its fields, with label left out when it is none."
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.codec_shape"
+module = "Challenge"
+status = "proved"
+note = """
+Derived Example.Shape, externally tagged, writes a constructor without arguments as its name and any other as a \
+table of one key, its name, holding its arguments."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.codec_envelope"
+module = "Challenge"
+status = "proved"
+note = """
+Derived Example.Envelope writes id and shape, and note as null when it is some none and not at all when it is \
+none."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.codec_outline"
+module = "Challenge"
+status = "proved"
+note = """
+Derived Example.Outline, which holds itself inside an array, writes each constructor as a table of one key, its \
+name, holding its fields."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.codec_thread"
+module = "Challenge"
+status = "proved"
+note = """
+Derived Example.Thread, which holds itself in an optional field, writes reply when there is one, and text."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.lawful_examples"
+module = "Challenge"
+status = "proved"
+note = """
+The derived instances of Point, Shape, Envelope, Outline and Thread are lawful: a value reads as a exactly when \
+its view is what a writes."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.view_point"
+module = "Challenge"
+status = "proved"
+note = "The view of Example.Point keeps exactly the keys label, x and y."
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.view_shape"
+module = "Challenge"
+status = "proved"
+note = """
+The view of Example.Shape keeps each constructor's key and, inside it, the keys of its arguments, with the view \
+of Shape inside scaled."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.view_envelope"
+module = "Challenge"
+status = "proved"
+note = "The view of Example.Envelope keeps id, note and shape, with the view of Shape inside shape."
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.view_outline"
+module = "Challenge"
+status = "proved"
+note = """
+The view of Example.Outline keeps item and part, with the view of an array of outlines inside children."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.view_thread"
+module = "Challenge"
+status = "proved"
+note = "The view of Example.Thread keeps reply, with the view of Thread inside it, and text."
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.codec_event"
+module = "Challenge"
+status = "proved"
+note = "Derived Example.Event, internally tagged, writes its name under kind beside its named arguments."
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.codec_call"
+module = "Challenge"
+status = "proved"
+note = """
+Derived Example.Call, adjacently tagged, writes its name under method and its arguments under params."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.codec_ref"
+module = "Challenge"
+status = "proved"
+note = "Derived Example.Ref, untagged, writes its argument alone, a string or an integer."
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.codec_outcome"
+module = "Challenge"
+status = "proved"
+note = """
+Derived Example.Outcome, untagged, writes a table of one key, result or error, that no other constructor writes."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.lawful_styles"
+module = "Challenge"
+status = "proved"
+note = """
+The derived instances of Event, Call, Ref and Outcome are lawful: a value reads as a exactly when its view is \
+what a writes."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.view_event"
+module = "Challenge"
+status = "proved"
+note = "The view of Example.Event keeps, for the constructor named under kind, exactly the keys it writes."
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.view_call"
+module = "Challenge"
+status = "proved"
+note = """
+The view of Example.Call keeps method and params, and inside params the keys of the named constructor's \
+arguments."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.view_ref"
+module = "Challenge"
+status = "proved"
+note = """
+The view of Example.Ref keeps a string or an integer whole, the kinds that tell its constructors apart."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.view_outcome"
+module = "Challenge"
+status = "proved"
+note = """
+The view of Example.Outcome keeps the key of the one constructor that a table could be read as, and keeps whole \
+a value that two could be read as."""
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.read_spelling_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "read_spelling rejects reading every input as null."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.read_streams_rejects_constant"
+module = "Challenge"
+status = "proved"
+note = """
+read_streams rejects a Value.read that always fails beside a reader with no state that reads every input as \
+null."""
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.read_begins_rejects_constant"
+module = "Challenge"
+status = "proved"
+note = "read_begins rejects a reader with no state whose step never fails."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.read_refuses_rejects_start"
+module = "Challenge"
+status = "proved"
+note = "read_refuses rejects reading that fails at offset 0 on every input."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.encode_eq_rejects_empty"
+module = "Challenge"
+status = "proved"
+note = "encode_eq rejects an encode that writes the empty string."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.decode_eq_rejects_failure"
+module = "Challenge"
+status = "proved"
+note = "decode_eq rejects a decode that always fails."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.readLines_framing_rejects_empty"
+module = "Challenge"
+status = "proved"
+note = "readLines_framing rejects reading every input as no lines."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.decodeLines_eq_rejects_failure"
+module = "Challenge"
+status = "proved"
+note = "decodeLines_eq rejects a decodeLines that always fails."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.lines_stream_rejects_silent"
+module = "Challenge"
+status = "proved"
+note = "lines_stream rejects a reader of lines that never yields a result."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.lines_stream_rejects_at_end"
+module = "Challenge"
+status = "proved"
+note = "lines_stream rejects a reader of lines that yields nothing at a line feed."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.lines_stream_rejects_unrestarted"
+module = "Challenge"
+status = "proved"
+note = """
+lines_stream rejects a reader of lines that goes on from the inner reader's state after a line feed instead of \
+starting over."""
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.lines_finish_rejects_none"
+module = "Challenge"
+status = "proved"
+note = "lines_finish rejects a reader of lines that yields nothing at the end."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.lines_reset_rejects_counting"
+module = "Challenge"
+status = "proved"
+note = "lines_reset rejects a reader of lines whose state counts the lines it has read."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.lines_reset_rejects_keeping_bytes"
+module = "Challenge"
+status = "proved"
+note = "lines_reset rejects a reader of lines whose state keeps every byte it has read."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.lines_reset_rejects_unrestarted"
+module = "Challenge"
+status = "proved"
+note = """
+lines_reset rejects a reader of lines that goes on from the inner reader's state after a line feed instead of \
+starting over."""
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.read_render_sorted_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "read_render_sorted rejects writing every value as null."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.render_no_control_rejects_newline"
+module = "Challenge"
+status = "proved"
+note = "render_no_control rejects writing every value as a line feed."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.render_composes_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "render_composes rejects writing every value as null."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.codec_string_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "codec_string rejects instances that write null and read nothing."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.codec_bool_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "codec_bool rejects instances that write null and read nothing."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.codec_int_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "codec_int rejects instances that write null and read nothing."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.codec_nat_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "codec_nat rejects instances that write null and read nothing."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.codec_uInt8_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "codec_uInt8 rejects instances that write null and read nothing."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.codec_uInt16_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "codec_uInt16 rejects instances that write null and read nothing."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.codec_uInt32_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "codec_uInt32 rejects instances that write null and read nothing."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.codec_uInt64_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "codec_uInt64 rejects instances that write null and read nothing."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.codec_int8_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "codec_int8 rejects instances that write null and read nothing."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.codec_int16_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "codec_int16 rejects instances that write null and read nothing."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.codec_int32_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "codec_int32 rejects instances that write null and read nothing."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.codec_int64_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "codec_int64 rejects instances that write null and read nothing."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.codec_decimal_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "codec_decimal rejects instances that write null and read nothing."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.codec_char_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "codec_char rejects instances that write null and read nothing."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.codec_finiteFloat_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "codec_finiteFloat rejects instances that write null and read nothing."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.codec_array_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "codec_array rejects instances that write null and read nothing."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.codec_list_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "codec_list rejects instances that write null and read nothing."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.codec_prod_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "codec_prod rejects instances that write null and read nothing."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.codec_option_rejects_constant"
+module = "Challenge"
+status = "proved"
+note = "codec_option rejects instances that write every option as null and read every value as none."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.codec_extTreeMap_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "codec_extTreeMap rejects instances that write null and read nothing."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.renderLines_eq_rejects_empty"
+module = "Challenge"
+status = "proved"
+note = "renderLines_eq rejects a renderLines that writes the empty string."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.encodeLines_eq_rejects_constant"
+module = "Challenge"
+status = "proved"
+note = """
+encodeLines_eq rejects an encodeLines that writes x beside a renderLines that writes the empty string."""
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.dateTime_parse_rejects_none"
+module = "Challenge"
+status = "proved"
+note = "dateTime_parse rejects a parser that parses nothing."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.codec_localDate_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "codec_localDate rejects instances that write null and read nothing."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.codec_localTime_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "codec_localTime rejects instances that write null and read nothing."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.codec_localDateTime_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "codec_localDateTime rejects instances that write null and read nothing."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.codec_offsetDateTime_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "codec_offsetDateTime rejects instances that write null and read nothing."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.codec_dateTime_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "codec_dateTime rejects instances that write null and read nothing."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.codec_point_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "codec_point rejects a ToValue instance of Example.Point that writes null."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.codec_shape_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "codec_shape rejects a ToValue instance of Example.Shape that writes null."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.codec_envelope_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "codec_envelope rejects a ToValue instance of Example.Envelope that writes null."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.codec_outline_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "codec_outline rejects a ToValue instance of Example.Outline that writes null."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.codec_thread_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "codec_thread rejects a ToValue instance of Example.Thread that writes null."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.lawful_examples_rejects_failure"
+module = "Challenge"
+status = "proved"
+note = "lawful_examples rejects a FromValue instance of Example.Point that reads nothing."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.view_point_rejects_strict"
+module = "Challenge"
+status = "proved"
+note = "view_point rejects a view of Example.Point that keeps the whole value."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.view_point_rejects_dropped"
+module = "Challenge"
+status = "proved"
+note = "view_point rejects a view of Example.Point that leaves out label."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.view_shape_rejects_strict"
+module = "Challenge"
+status = "proved"
+note = "view_shape rejects a view of Example.Shape that keeps the whole value."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.view_shape_rejects_dropped"
+module = "Challenge"
+status = "proved"
+note = "view_shape rejects a view of Example.Shape that keeps only circle."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.view_envelope_rejects_strict"
+module = "Challenge"
+status = "proved"
+note = "view_envelope rejects a view of Example.Envelope that keeps the whole value."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.view_envelope_rejects_dropped"
+module = "Challenge"
+status = "proved"
+note = "view_envelope rejects a view of Example.Envelope that leaves out note."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.view_outline_rejects_strict"
+module = "Challenge"
+status = "proved"
+note = "view_outline rejects a view of Example.Outline that keeps the whole value."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.view_outline_rejects_dropped"
+module = "Challenge"
+status = "proved"
+note = "view_outline rejects a view of Example.Outline that keeps only item."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.view_thread_rejects_strict"
+module = "Challenge"
+status = "proved"
+note = "view_thread rejects a view of Example.Thread that keeps the whole value."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.view_thread_rejects_dropped"
+module = "Challenge"
+status = "proved"
+note = "view_thread rejects a view of Example.Thread that keeps only text."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.codec_event_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "codec_event rejects a ToValue instance of Example.Event that writes null."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.codec_call_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "codec_call rejects a ToValue instance of Example.Call that writes null."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.codec_ref_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "codec_ref rejects a ToValue instance of Example.Ref that writes null."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.codec_outcome_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "codec_outcome rejects a ToValue instance of Example.Outcome that writes null."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.lawful_styles_rejects_failure"
+module = "Challenge"
+status = "proved"
+note = "lawful_styles rejects a FromValue instance of Example.Event that reads nothing."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.view_event_rejects_strict"
+module = "Challenge"
+status = "proved"
+note = "view_event rejects a view of Example.Event that keeps the whole value."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.view_event_rejects_dropped"
+module = "Challenge"
+status = "proved"
+note = "view_event rejects a view of Example.Event that leaves out the path of closed."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.view_call_rejects_strict"
+module = "Challenge"
+status = "proved"
+note = "view_call rejects a view of Example.Call that keeps the whole value."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.view_call_rejects_dropped"
+module = "Challenge"
+status = "proved"
+note = "view_call rejects a view of Example.Call that leaves out the target of move."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.view_ref_rejects_emptied"
+module = "Challenge"
+status = "proved"
+note = "view_ref rejects a view of Example.Ref that keeps no key of a table."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.view_outcome_rejects_strict"
+module = "Challenge"
+status = "proved"
+note = "view_outcome rejects a view of Example.Outcome that keeps the whole value."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.view_outcome_rejects_dropped"
+module = "Challenge"
+status = "proved"
+note = "view_outcome rejects a view of Example.Outcome that leaves out result."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.view_outcome_rejects_first"
+module = "Challenge"
+status = "proved"
+note = """
+view_outcome rejects a view of Example.Outcome that takes the first constructor a value could be read as, not \
+the only one."""
+
+[[alignment.statements]]
+source = "consistency theorem"
+lean = "ExactJSON.world_consistent"
+module = "Challenge"
+status = "proved"
+note = "Some functions satisfy the four world claims together, so assuming them cannot prove False."
+
+[[alignment.statements]]
+source = "witness"
+lean = "ExactJSON.read_refuses_applies"
+module = "Challenge"
+status = "proved"
+note = "Some bytes fail to read, so read_refuses is not vacuous."
+
+[[alignment.statements]]
+source = "witness"
+lean = "ExactJSON.render_no_control_applies"
+module = "Challenge"
+status = "proved"
+note = "Some value's text holds a character, so render_no_control is not vacuous."
