@@ -3,6 +3,8 @@ module
 public import ExactJSON.Native
 public import ExactJSON.Read
 public import ExactJSON.NativeExports
+public import ExactJSON.Write
+public import SoftwareChallenge.Tests
 meta import SoftwareChallenge
 
 public section
@@ -92,35 +94,42 @@ def streamInputs : List (String × Spelling × Nat × String) :=
   [(1000, 1000), (10, 10), (0, 1)].flatMap fun (n, lines) => (inputsAt n).map fun (name, sp, maxDepth, text) =>
     (s!"{name} at {n}, {lines} lines", sp, maxDepth, String.join (List.replicate lines (text ++ "\n")))
 
-def withinBound (what name : String) (size w count : Nat) : IO Unit := do
+def report (what name : String) (size w count : Nat) : IO Unit :=
   IO.println s!"{what} {name}: {size} bytes, work {w}, {count} instructions, {count * 1000 / max w 1}‰ of work"
-  unless count ≤ Native.workBound w do
-    throw (IO.userError s!"{what} {name}: {count} instructions, over the bound of {Native.workBound w} for work {w}")
 
-@[tests ExactJSON.Native.read_time] def readTimeWithinBound : IO Unit := do
+@[tests] def readTimeWithinBound : IO Unit := do
   for (name, sp, maxDepth, text) in timingInputs do
     let b := text.toUTF8
     let t := Native.readNanos sp maxDepth b
     IO.println s!"{name}: {b.size} bytes, {t / 1000000} ms, {t * 1000 / timeUnit b.size} ps per unit"
-    unless t ≤ Native.timeBound b.size do
-      throw (IO.userError s!"{name}: {t} ns, over the bound of {Native.timeBound b.size} ns")
+    SoftwareChallenge.holds (Native.read_time sp maxDepth b)
+      s!"{name}: reading in {t} ns, within the bound of {Native.timeBound b.size} ns,"
 
-@[tests ExactJSON.Native.read_instructions] def readInstructionsWithinBound : IO Unit := do
+@[tests] def readInstructionsWithinBound : IO Unit := do
   for (name, sp, maxDepth, text) in countInputs do
     let b := text.toUTF8
     checkFamily name sp maxDepth b
-    withinBound "read" name b.size (Native.work b) (Native.readInstructions sp maxDepth b)
+    let count := Native.readInstructions sp maxDepth b
+    report "read" name b.size (Native.work b) count
+    SoftwareChallenge.holds (Native.read_instructions sp maxDepth b)
+      s!"read {name}: {count} instructions, within the bound of {Native.workBound (Native.work b)},"
 
-@[tests ExactJSON.Native.render_instructions] def renderInstructionsWithinBound : IO Unit := do
+@[tests] def renderInstructionsWithinBound : IO Unit := do
   for (name, sp, maxDepth, text) in countInputs do
     if let .ok v := Value.read sp maxDepth text.toUTF8 then
-      let out := v.render.toUTF8
-      withinBound "render" name out.size (Native.work out) (Native.renderInstructions v)
+      let out := (write v).toUTF8
+      let count := Native.renderInstructions v
+      report "render" name out.size (Native.work out) count
+      SoftwareChallenge.holds (Native.render_instructions v)
+        s!"render {name}: {count} instructions, within the bound of {Native.workBound (Native.work out)},"
 
-@[tests ExactJSON.Native.stream_instructions] def streamInstructionsWithinBound : IO Unit := do
+@[tests] def streamInstructionsWithinBound : IO Unit := do
   for (name, sp, maxDepth, text) in streamInputs do
     let b := text.toUTF8
-    withinBound "stream" name b.size (Native.lineWork b) (Native.streamInstructions sp maxDepth b)
+    let count := Native.streamInstructions sp maxDepth b
+    report "stream" name b.size (Native.lineWork b) count
+    SoftwareChallenge.holds (Native.stream_instructions sp maxDepth b)
+      s!"stream {name}: {count} instructions, within the bound of {Native.workBound (Native.lineWork b)},"
 
 def readBaseline : List (String × Nat) := [
   ("ints any at 1000000", 1580711685),
@@ -489,15 +498,15 @@ def againstBaseline (what name : String) (baseline : List (String × Nat)) (coun
     unless count ≤ base * 105 / 100 + 20000 do
       throw (IO.userError s!"{what} {name}: {count} instructions, more than 5% and 20000 over its baseline {base}")
 
-@[tests ExactJSON.Native.read_instructions] def readInstructionsBaseline : IO Unit := do
+@[tests] def readInstructionsBaseline : IO Unit := do
   for (name, sp, maxDepth, text) in countInputs do
     againstBaseline "read" name readBaseline (Native.readInstructions sp maxDepth text.toUTF8)
 
-@[tests ExactJSON.Native.render_instructions] def renderInstructionsBaseline : IO Unit := do
+@[tests] def renderInstructionsBaseline : IO Unit := do
   for (name, sp, maxDepth, text) in countInputs do
     if let .ok v := Value.read sp maxDepth text.toUTF8 then
       againstBaseline "render" name renderBaseline (Native.renderInstructions v)
 
-@[tests ExactJSON.Native.stream_instructions] def streamInstructionsBaseline : IO Unit := do
+@[tests] def streamInstructionsBaseline : IO Unit := do
   for (name, sp, maxDepth, text) in streamInputs do
     againstBaseline "stream" name streamBaseline (Native.streamInstructions sp maxDepth text.toUTF8)

@@ -38,6 +38,9 @@ def Reader.finish (r : Reader) : Except ReadError Value :=
   | .idle, some v => .ok v
   | _, _ => .error ⟨r.offset, "the text ends early"⟩
 
+@[inline] def Value.reader (sp : Spelling) (maxDepth : Nat) : ByteReader.{0} ReadError Value :=
+  ⟨Reader, Reader.start sp maxDepth, Reader.step, Reader.finish⟩
+
 private theorem foldlM_loopM {β : Type v} {m : Type v → Type w} [Monad m] [LawfulMonad m]
     (f : β → UInt8 → m β) (as : ByteArray) (h : as.size ≤ as.size) :
     ∀ (i j : Nat) (acc : β), j + i = as.size →

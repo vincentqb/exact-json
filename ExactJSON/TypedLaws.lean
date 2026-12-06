@@ -3,6 +3,7 @@ module
 public import ExactJSON.StreamLaws
 public import ExactJSON.LinesLaws
 public import ExactJSON.Printable
+meta import ExactJSON.Kill
 
 public section
 
@@ -145,28 +146,19 @@ theorem decodeLines_encode {α : Type u} [ToValue α] [FromValue α] [LawfulValu
   · rw [Array.toList_map]
     exact mapM_toValue as.toList
 
-theorem encode_eq_rejects_empty :
-    ¬ ∀ {α : Type u} [ToValue α] (a : α), (fun {β : Type u} [ToValue β] (_ : β) => "") a = (toValue a).render := by
+theorem encode_eq_rejects_empty : kill% encode_eq (encode := fun _ => "") := by
   intro h
   have := @h PUnit ⟨fun _ => .null⟩ ⟨⟩
   rw [Value.render_eq_write] at this
   exact absurd this (by decide)
 
-theorem decode_eq_rejects_failure :
-    ¬ ∀ {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) (a : α),
-      (fun {β : Type u} [FromValue β] (_ : Nat) (_ : ByteArray) => (Except.error "" : Except String β))
-          maxDepth b = .ok a ↔
-        ∃ v, Value.read .canonical maxDepth b = .ok v ∧ fromValue? v = .ok a := by
+theorem decode_eq_rejects_failure : kill% decode_eq (decode := fun _ _ => .error "") := by
   intro h
   have := (@h PUnit ⟨fun _ => .ok ⟨⟩, id⟩ 0 "null".toUTF8 ⟨⟩).mpr
     ⟨.null, (read_spelling .canonical 0 _ _).mpr ⟨⟨rfl, rfl⟩, Nat.zero_le _⟩, rfl⟩
   cases this
 
-theorem decodeLines_eq_rejects_failure :
-    ¬ ∀ {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) (as : Array α),
-      (fun {β : Type u} [FromValue β] (_ : Nat) (_ : ByteArray) =>
-          (Except.error "" : Except String (Array β))) maxDepth b = .ok as ↔
-        ∃ vs, Value.readLines .canonical maxDepth b = .ok vs ∧ vs.toList.mapM fromValue? = .ok as.toList := by
+theorem decodeLines_eq_rejects_failure : kill% decodeLines_eq (decodeLines := fun _ _ => .error "") := by
   intro h
   have := (@h PUnit ⟨fun _ => .ok ⟨⟩, id⟩ 0 ByteArray.empty #[]).mpr
     ⟨#[], (readLines_framing .canonical 0 _ _).mpr ⟨[], rfl, by simp, by simp [pure, Except.pure]⟩, rfl⟩

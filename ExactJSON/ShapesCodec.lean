@@ -1,6 +1,7 @@
 module
 
 public import ExactJSON.ShapesDerived
+meta import ExactJSON.Kill
 
 public section
 
@@ -84,131 +85,76 @@ theorem view_thread (w : Value) :
   rw [Example.exactJSON.ExactJSON.Example.Thread.view_eq]
   exact Derive.keepWith_agree (.cons (fun _ _ => rfl) (.cons (fun _ _ => rfl) .nil))
 
-theorem codec_point_rejects_null :
-    ¬ ∀ (p : Example.Point),
-      @toValue Example.Point ⟨fun _ => .null⟩ p = .table ((match p.label? with | none => #[] | some l => #[("label", toValue l)]) ++
-        #[("x", toValue p.x), ("y", toValue p.y)]) := by
+theorem codec_point_rejects_null : kill% codec_point (Example.instToValuePoint := ⟨fun _ => .null⟩) := by
   intro h
   cases h ⟨0, 0, none⟩
 
-theorem codec_shape_rejects_null :
-    ¬ ∀ (s : Example.Shape),
-      @toValue Example.Shape ⟨fun _ => .null⟩ s = (match s with
-        | .dot => .string "dot"
-        | .circle r => .table #[("circle", .table #[("radius", toValue r)])]
-        | .rect w h => .table #[("rect", .table #[("height", toValue h), ("width", toValue w)])]
-        | .tagged n => .table #[("tagged", toValue n)]
-        | .pair n t => .table #[("pair", .array #[toValue n, toValue t])]
-        | .scaled f inner =>
-          .table #[("scaled", .table #[("factor", toValue f), ("inner", @toValue Example.Shape ⟨fun _ => .null⟩ inner)])]) := by
+theorem codec_shape_rejects_null : kill% codec_shape (Example.instToValueShape := ⟨fun _ => .null⟩) := by
   intro h
   cases h .dot
 
-theorem codec_envelope_rejects_null :
-    ¬ ∀ (e : Example.Envelope),
-      @toValue Example.Envelope ⟨fun _ => .null⟩ e = .table (#[("id", toValue e.id)] ++
-        (match e.note? with | none => #[] | some none => #[("note", .null)] | some (some n) => #[("note", toValue n)]) ++
-        #[("shape", toValue e.shape)]) := by
+theorem codec_envelope_rejects_null : kill% codec_envelope (Example.instToValueEnvelope := ⟨fun _ => .null⟩) := by
   intro h
   cases h ⟨0, none, .dot⟩
 
-theorem codec_outline_rejects_null :
-    ¬ ∀ (o : Example.Outline),
-      @toValue Example.Outline ⟨fun _ => .null⟩ o = (match o with
-        | .item t => .table #[("item", .table #[("title", toValue t)])]
-        | .part t cs => .table #[("part", .table #[("children",
-            @toValue (Array Example.Outline) (@instToValueArray Example.Outline ⟨fun _ => .null⟩) cs),
-            ("title", toValue t)])]) := by
+theorem codec_outline_rejects_null : kill% codec_outline (Example.instToValueOutline := ⟨fun _ => .null⟩) := by
   intro h
   cases h (.item "")
 
-theorem codec_thread_rejects_null :
-    ¬ ∀ (t : Example.Thread),
-      @toValue Example.Thread ⟨fun _ => .null⟩ t = .table ((match t.reply? with
-        | none => #[]
-        | some r => #[("reply", @toValue Example.Thread ⟨fun _ => .null⟩ r)]) ++ #[("text", toValue t.text)]) := by
+theorem codec_thread_rejects_null : kill% codec_thread (Example.instToValueThread := ⟨fun _ => .null⟩) := by
   intro h
   cases h ⟨"", none⟩
 
 theorem lawful_examples_rejects_failure :
-    ¬ (@LawfulValue Example.Point Example.instToValuePoint ⟨fun _ => .error "", id⟩ ∧ LawfulValue Example.Shape ∧
-      LawfulValue Example.Envelope ∧ LawfulValue Example.Outline ∧ LawfulValue Example.Thread) := by
+    kill% lawful_examples (Example.instFromValuePoint := ⟨fun _ => .error "", id⟩) := by
   intro ⟨h, _, _⟩
   cases (@LawfulValue.fromValue_toValue Example.Point Example.instToValuePoint ⟨fun _ => .error "", id⟩ h ⟨0, 0, none⟩)
 
-theorem view_point_rejects_strict :
-    ¬ ∀ (w : Value), @FromValue.view Example.Point ⟨fun _ => .error "", id⟩ w =
-      Value.keepWith [("label", id), ("x", id), ("y", id)] w := by
+theorem view_point_rejects_strict : kill% view_point (Example.instFromValuePoint := ⟨fun _ => .error "", id⟩) := by
   intro h
   exact absurd (h (.table #[("z", .null)])) (by decide)
 
 theorem view_point_rejects_dropped :
-    ¬ ∀ (w : Value), @FromValue.view Example.Point ⟨fun _ => .error "", Value.keepWith [("x", id), ("y", id)]⟩ w =
-      Value.keepWith [("label", id), ("x", id), ("y", id)] w := by
+    kill% view_point (Example.instFromValuePoint := ⟨fun _ => .error "", Value.keepWith [("x", id), ("y", id)]⟩) := by
   intro h
   exact absurd (h (.table #[("label", .null)])) (by decide)
 
-theorem view_shape_rejects_strict :
-    ¬ ∀ (w : Value), @FromValue.view Example.Shape ⟨fun _ => .error "", id⟩ w = Value.keepWith
-      [("circle", Value.keepWith [("radius", id)]), ("dot", id), ("pair", id),
-        ("rect", Value.keepWith [("height", id), ("width", id)]),
-        ("scaled", Value.keepWith [("factor", id), ("inner", @FromValue.view Example.Shape ⟨fun _ => .error "", id⟩)]),
-        ("tagged", id)] w := by
+theorem view_shape_rejects_strict : kill% view_shape (Example.instFromValueShape := ⟨fun _ => .error "", id⟩) := by
   intro h
   exact absurd (h (.table #[("z", .null)])) (by decide)
 
 theorem view_shape_rejects_dropped :
-    ¬ ∀ (w : Value), @FromValue.view Example.Shape ⟨fun _ => .error "", Value.keepWith [("circle", id)]⟩ w =
-      Value.keepWith [("circle", Value.keepWith [("radius", id)]), ("dot", id), ("pair", id),
-        ("rect", Value.keepWith [("height", id), ("width", id)]),
-        ("scaled", Value.keepWith [("factor", id),
-          ("inner", @FromValue.view Example.Shape ⟨fun _ => .error "", Value.keepWith [("circle", id)]⟩)]),
-        ("tagged", id)] w := by
+    kill% view_shape (Example.instFromValueShape := ⟨fun _ => .error "", Value.keepWith [("circle", id)]⟩) := by
   intro h
   exact absurd (h (.table #[("dot", .null)])) (by decide)
 
 theorem view_envelope_rejects_strict :
-    ¬ ∀ (w : Value), @FromValue.view Example.Envelope ⟨fun _ => .error "", id⟩ w =
-      Value.keepWith [("id", id), ("note", id), ("shape", FromValue.view (α := Example.Shape))] w := by
+    kill% view_envelope (Example.instFromValueEnvelope := ⟨fun _ => .error "", id⟩) := by
   intro h
   exact absurd (h (.table #[("z", .null)])) (by decide)
 
 theorem view_envelope_rejects_dropped :
-    ¬ ∀ (w : Value),
-      @FromValue.view Example.Envelope ⟨fun _ => .error "",
-          Value.keepWith [("id", id), ("shape", FromValue.view (α := Example.Shape))]⟩ w =
-        Value.keepWith [("id", id), ("note", id), ("shape", FromValue.view (α := Example.Shape))] w := by
+    kill% view_envelope (Example.instFromValueEnvelope :=
+      ⟨fun _ => .error "", Value.keepWith [("id", id), ("shape", FromValue.view (α := Example.Shape))]⟩) := by
   intro h
   exact absurd (h (.table #[("note", .null)])) (by decide)
 
 theorem view_outline_rejects_strict :
-    ¬ ∀ (w : Value), @FromValue.view Example.Outline ⟨fun _ => .error "", id⟩ w =
-      Value.keepWith [("item", Value.keepWith [("title", id)]),
-        ("part", Value.keepWith [("children",
-          @FromValue.view (Array Example.Outline) (@instFromValueArray Example.Outline ⟨fun _ => .error "", id⟩)),
-          ("title", id)])] w := by
+    kill% view_outline (Example.instFromValueOutline := ⟨fun _ => .error "", id⟩) := by
   intro h
   exact absurd (h (.table #[("z", .null)])) (by decide)
 
 theorem view_outline_rejects_dropped :
-    ¬ ∀ (w : Value), @FromValue.view Example.Outline ⟨fun _ => .error "", Value.keepWith [("item", id)]⟩ w =
-      Value.keepWith [("item", Value.keepWith [("title", id)]),
-        ("part", Value.keepWith [("children", @FromValue.view (Array Example.Outline)
-          (@instFromValueArray Example.Outline ⟨fun _ => .error "", Value.keepWith [("item", id)]⟩)),
-          ("title", id)])] w := by
+    kill% view_outline (Example.instFromValueOutline := ⟨fun _ => .error "", Value.keepWith [("item", id)]⟩) := by
   intro h
   exact absurd (h (.table #[("part", .null)])) (by decide)
 
-theorem view_thread_rejects_strict :
-    ¬ ∀ (w : Value), @FromValue.view Example.Thread ⟨fun _ => .error "", id⟩ w =
-      Value.keepWith [("reply", @FromValue.view Example.Thread ⟨fun _ => .error "", id⟩), ("text", id)] w := by
+theorem view_thread_rejects_strict : kill% view_thread (Example.instFromValueThread := ⟨fun _ => .error "", id⟩) := by
   intro h
   exact absurd (h (.table #[("z", .null)])) (by decide)
 
 theorem view_thread_rejects_dropped :
-    ¬ ∀ (w : Value), @FromValue.view Example.Thread ⟨fun _ => .error "", Value.keepWith [("text", id)]⟩ w =
-      Value.keepWith [("reply", @FromValue.view Example.Thread ⟨fun _ => .error "", Value.keepWith [("text", id)]⟩),
-        ("text", id)] w := by
+    kill% view_thread (Example.instFromValueThread := ⟨fun _ => .error "", Value.keepWith [("text", id)]⟩) := by
   intro h
   exact absurd (h (.table #[("reply", .null)])) (by decide)
 
@@ -262,104 +208,70 @@ theorem view_outcome (w : Value) :
       [(Value.hasKey "error", Value.keepWith [("error", id)]), (Value.hasKey "result", Value.keepWith [("result", id)])] w :=
   rfl
 
-theorem codec_event_rejects_null :
-    ¬ ∀ (e : Example.Event),
-      @toValue Example.Event ⟨fun _ => .null⟩ e = (match e with
-        | .opened p => .table #[("kind", .string "opened"), ("path", toValue p)]
-        | .closed p c => .table #[("code", toValue c), ("kind", .string "closed"), ("path", toValue p)]
-        | .ping => .table #[("kind", .string "ping")]) := by
+theorem codec_event_rejects_null : kill% codec_event (Example.instToValueEvent := ⟨fun _ => .null⟩) := by
   intro h
   cases h .ping
 
-theorem codec_call_rejects_null :
-    ¬ ∀ (c : Example.Call),
-      @toValue Example.Call ⟨fun _ => .null⟩ c = (match c with
-        | .move s t => .table #[("method", .string "move"), ("params", .table #[("source", toValue s), ("target", toValue t)])]
-        | .echo s => .table #[("method", .string "echo"), ("params", toValue s)]
-        | .exit => .table #[("method", .string "exit")]) := by
+theorem codec_call_rejects_null : kill% codec_call (Example.instToValueCall := ⟨fun _ => .null⟩) := by
   intro h
   cases h .exit
 
-theorem codec_ref_rejects_null :
-    ¬ ∀ (r : Example.Ref),
-      @toValue Example.Ref ⟨fun _ => .null⟩ r = (match r with
-        | .name s => toValue s
-        | .number n => toValue n) := by
+theorem codec_ref_rejects_null : kill% codec_ref (Example.instToValueRef := ⟨fun _ => .null⟩) := by
   intro h
   cases h (.name "")
 
-theorem codec_outcome_rejects_null :
-    ¬ ∀ (o : Example.Outcome),
-      @toValue Example.Outcome ⟨fun _ => .null⟩ o = (match o with
-        | .ok n => .table #[("result", toValue n)]
-        | .fail e => .table #[("error", toValue e)]) := by
+theorem codec_outcome_rejects_null : kill% codec_outcome (Example.instToValueOutcome := ⟨fun _ => .null⟩) := by
   intro h
   cases h (.ok 0)
 
 theorem lawful_styles_rejects_failure :
-    ¬ (@LawfulValue Example.Event Example.instToValueEvent ⟨fun _ => .error "", id⟩ ∧ LawfulValue Example.Call ∧
-      LawfulValue Example.Ref ∧ LawfulValue Example.Outcome) := by
+    kill% lawful_styles (Example.instFromValueEvent := ⟨fun _ => .error "", id⟩) := by
   intro ⟨h, _⟩
   cases (@LawfulValue.fromValue_toValue Example.Event Example.instToValueEvent ⟨fun _ => .error "", id⟩ h .ping)
 
-theorem view_event_rejects_strict :
-    ¬ ∀ (w : Value), @FromValue.view Example.Event ⟨fun _ => .error "", id⟩ w = Value.keepTagged "kind"
-      [("closed", [("code", id), ("kind", id), ("path", id)]), ("opened", [("kind", id), ("path", id)]),
-        ("ping", [("kind", id)])] w := by
+theorem view_event_rejects_strict : kill% view_event (Example.instFromValueEvent := ⟨fun _ => .error "", id⟩) := by
   intro h
   exact absurd (h (.table #[("z", .null)])) (by decide)
 
 theorem view_event_rejects_dropped :
-    ¬ ∀ (w : Value), @FromValue.view Example.Event ⟨fun _ => .error "", Value.keepTagged "kind"
-        [("closed", [("code", id), ("kind", id)]), ("opened", [("kind", id), ("path", id)]), ("ping", [("kind", id)])]⟩ w =
-      Value.keepTagged "kind"
-        [("closed", [("code", id), ("kind", id), ("path", id)]), ("opened", [("kind", id), ("path", id)]),
-          ("ping", [("kind", id)])] w := by
+    kill% view_event (Example.instFromValueEvent := ⟨fun _ => .error "", Value.keepTagged "kind"
+      [("closed", [("code", id), ("kind", id)]), ("opened", [("kind", id), ("path", id)]),
+        ("ping", [("kind", id)])]⟩) := by
   intro h
   exact absurd (h (.table #[("kind", .string "closed"), ("path", .null)])) (by decide)
 
-theorem view_call_rejects_strict :
-    ¬ ∀ (w : Value), @FromValue.view Example.Call ⟨fun _ => .error "", id⟩ w = Value.keepAdjacent "method" "params"
-      [("echo", id), ("exit", id), ("move", Value.keepWith [("source", id), ("target", id)])] w := by
+theorem view_call_rejects_strict : kill% view_call (Example.instFromValueCall := ⟨fun _ => .error "", id⟩) := by
   intro h
   exact absurd (h (.table #[("z", .null)])) (by decide)
 
 theorem view_call_rejects_dropped :
-    ¬ ∀ (w : Value), @FromValue.view Example.Call ⟨fun _ => .error "", Value.keepAdjacent "method" "params"
-        [("echo", id), ("exit", id), ("move", Value.keepWith [("source", id)])]⟩ w =
-      Value.keepAdjacent "method" "params"
-        [("echo", id), ("exit", id), ("move", Value.keepWith [("source", id), ("target", id)])] w := by
+    kill% view_call (Example.instFromValueCall := ⟨fun _ => .error "", Value.keepAdjacent "method" "params"
+      [("echo", id), ("exit", id), ("move", Value.keepWith [("source", id)])]⟩) := by
   intro h
   exact absurd (h (.table #[("method", .string "move"), ("params", .table #[("target", .null)])])) (by decide)
 
 theorem view_ref_rejects_emptied :
-    ¬ ∀ (w : Value), @FromValue.view Example.Ref ⟨fun _ => .error "", Value.keepWith []⟩ w =
-      Value.keepUnique [(Value.kindIs .string, id), (Value.kindIs .integer, id)] w := by
+    kill% view_ref (Example.instFromValueRef := ⟨fun _ => .error "", Value.keepWith []⟩) := by
   intro h
   exact absurd (h (.table #[("a", .null)])) (by decide)
 
 theorem view_outcome_rejects_strict :
-    ¬ ∀ (w : Value), @FromValue.view Example.Outcome ⟨fun _ => .error "", id⟩ w = Value.keepUnique
-      [(Value.hasKey "error", Value.keepWith [("error", id)]), (Value.hasKey "result", Value.keepWith [("result", id)])] w := by
+    kill% view_outcome (Example.instFromValueOutcome := ⟨fun _ => .error "", id⟩) := by
   intro h
   exact absurd (h (.table #[("error", .null), ("z", .null)])) (by decide)
 
 theorem view_outcome_rejects_dropped :
-    ¬ ∀ (w : Value), @FromValue.view Example.Outcome ⟨fun _ => .error "", Value.keepUnique
-        [(Value.hasKey "error", Value.keepWith [("error", id)]), (Value.hasKey "result", Value.keepWith [])]⟩ w =
-      Value.keepUnique
-        [(Value.hasKey "error", Value.keepWith [("error", id)]), (Value.hasKey "result", Value.keepWith [("result", id)])] w := by
+    kill% view_outcome (Example.instFromValueOutcome := ⟨fun _ => .error "", Value.keepUnique
+      [(Value.hasKey "error", Value.keepWith [("error", id)]), (Value.hasKey "result", Value.keepWith [])]⟩) := by
   intro h
   exact absurd (h (.table #[("result", .null)])) (by decide)
 
 theorem view_outcome_rejects_first :
-    ¬ ∀ (w : Value), @FromValue.view Example.Outcome ⟨fun _ => .error "", fun w =>
-        match [(Value.hasKey "error", Value.keepWith [("error", id)]),
-          (Value.hasKey "result", Value.keepWith [("result", id)])].find? (·.1 w) with
-        | some (_, f) => f w
-        | none => w⟩ w =
-      Value.keepUnique
-        [(Value.hasKey "error", Value.keepWith [("error", id)]), (Value.hasKey "result", Value.keepWith [("result", id)])] w := by
+    kill% view_outcome (Example.instFromValueOutcome := ⟨fun _ => .error "", fun w =>
+      match [(Value.hasKey "error", Value.keepWith [("error", id)]),
+        (Value.hasKey "result", Value.keepWith [("result", id)])].find? (·.1 w) with
+      | some (_, f) => f w
+      | none => w⟩) := by
   intro h
   exact absurd (h (.table #[("error", .string "x"), ("result", .integer 1)])) (by decide)
 

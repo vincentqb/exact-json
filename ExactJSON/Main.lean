@@ -4,6 +4,7 @@ public import ExactJSON.Codec
 public import ExactJSON.Framing
 public import ExactJSON.DateTime
 public import ExactJSON.ShapesDerived
+import ExactJSON.Solution
 
 open ExactJSON
 
@@ -17,14 +18,15 @@ def usage : String :=
 
 def readValue (sp : Spelling) (maxDepth : Nat) : IO (Except String Value) := do
   let stdin ← IO.getStdin
-  let mut reader := Reader.start sp maxDepth
+  let reader := Value.reader sp maxDepth
+  let mut state : Reader := reader.start
   repeat
     let chunk ← stdin.read 65536
     if chunk.isEmpty then break
-    match Reader.feed reader chunk with
-    | .ok r => reader := r
+    match Reader.feed state chunk with
+    | .ok r => state := r
     | .error e => return .error e.text
-  return (reader.finish).mapError ReadError.text
+  return (reader.finish state).mapError ReadError.text
 
 def readLinesStream (sp : Spelling) (maxDepth : Nat) (emit : Value → IO Unit) : IO (Except String Nat) := do
   let stdin ← IO.getStdin
@@ -41,7 +43,7 @@ def readLinesStream (sp : Spelling) (maxDepth : Nat) (emit : Value → IO Unit) 
         emit v
         count := count + 1
       | .error e => return .error s!"line {count + 1}: {e.text}"
-  match Lines.finish Reader.step Reader.finish lines with
+  match (Value.reader sp maxDepth).lines.finish lines with
   | none => return .ok count
   | some _ => return .error "the last line has no line feed at its end"
 

@@ -2,6 +2,7 @@ module
 
 public import ExactJSON.Codec
 public import ExactJSON.Text
+meta import ExactJSON.Kill
 
 public section
 
@@ -27,15 +28,13 @@ theorem encodeLines_eq {α : Type u} [ToValue α] (as : Array α) :
     encodeLines as = Value.renderLines (as.map toValue) := by
   rw [encodeLines, Value.renderLines, Array.foldl_map]
 
-theorem renderLines_eq_rejects_empty :
-    ¬ ∀ (vs : Array Value), (fun (_ : Array Value) => "") vs = String.join (vs.toList.map fun v => v.render ++ "\n") := by
+theorem renderLines_eq_rejects_empty : kill% renderLines_eq (Value.renderLines := fun _ => "") := by
   intro h
   have := congrArg String.toList (h #[.null])
   simp at this
 
 theorem encodeLines_eq_rejects_constant :
-    ¬ ∀ {α : Type u} [ToValue α] (as : Array α),
-      (fun {β : Type u} [ToValue β] (_ : Array β) => "x") as = (fun (_ : Array Value) => "") (as.map toValue) := by
+    kill% encodeLines_eq (encodeLines := fun _ => "x") (Value.renderLines := fun _ => "") := by
   intro h
   exact absurd (@h PUnit ⟨fun _ => .null⟩ #[]) (by decide)
 

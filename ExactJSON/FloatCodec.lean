@@ -3,6 +3,7 @@ module
 public import ExactJSON.ShortestLaws
 public import ExactJSON.FloatSpecial
 public import ExactJSON.Codec
+meta import ExactJSON.Kill
 
 public section
 
@@ -53,10 +54,8 @@ theorem codec_finiteFloat (x : FiniteFloat) :
     simp only [x.finite, dite_true, hs, ite_true, pure_eq_ok]
 
 theorem codec_finiteFloat_rejects_null :
-    ¬ ∀ (x : FiniteFloat),
-      (∃ d : Decimal, @toValue FiniteFloat ⟨fun _ => .null⟩ x = .decimal d ∧ d.IsShortest x.val) ∧
-        ∀ w : Value, @fromValue? FiniteFloat ⟨fun _ => .error "", id⟩ w = .ok x ↔
-          w = @toValue FiniteFloat ⟨fun _ => .null⟩ x := by
+    kill% codec_finiteFloat (instToValueFiniteFloat := ⟨fun _ => .null⟩)
+      (instFromValueFiniteFloat := ⟨fun _ => .error "", id⟩) := by
   intro h
   exact absurd (((h default).2 .null).mpr rfl) (fun e => by cases e)
 

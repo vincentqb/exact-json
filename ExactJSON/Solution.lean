@@ -12,6 +12,7 @@ public import ExactJSON.LinesLaws
 public import ExactJSON.TypedLaws
 public import ExactJSON.FramingLaws
 public import ExactJSON.Native
+meta import ExactJSON.Kill
 
 public section
 
@@ -29,19 +30,16 @@ theorem read_render_sorted (v w : Value) : Rfc8259.Text v.render.toList w ↔ v.
 theorem render_composes (v : Value) : v.render = write v :=
   Value.render_eq_write v
 
-theorem render_composes_rejects_null :
-    ¬ ∀ (v : Value), (fun (_ : Value) => "null") v = write v := by
+theorem render_composes_rejects_null : kill% render_composes (Value.render := fun _ => "null") := by
   intro h
   have := h (.boolean true)
   simp [write] at this
 
-theorem render_no_control_rejects_newline :
-    ¬ ∀ (v : Value), ∀ c ∈ ((fun (_ : Value) => "\n") v).toList, mustEscape c = false := by
+theorem render_no_control_rejects_newline : kill% render_no_control (Value.render := fun _ => "\n") := by
   intro h
   exact absurd (h .null '\n' (by decide)) (by decide)
 
-theorem read_render_sorted_rejects_null :
-    ¬ ∀ (v w : Value), Rfc8259.Text ((fun (_ : Value) => "null") v).toList w ↔ v.Distinct ∧ w = v.sorted := by
+theorem read_render_sorted_rejects_null : kill% read_render_sorted (Value.render := fun _ => "null") := by
   intro h
   have hn : Rfc8259.read? "null" = some .null := by rfl
   have := (Rfc8259.read?_iff_text _ _).mpr ((h (.boolean true) (.boolean true)).mpr ⟨rfl, rfl⟩)
@@ -49,7 +47,7 @@ theorem read_render_sorted_rejects_null :
   rw [hn] at this
   cases this
 
-theorem render_no_control_applies : ∃ (v : Value), ∃ (c : Char), c ∈ v.render.toList :=
+theorem render_no_control_applies : witness% render_no_control :=
   ⟨.null, 'n', by decide +kernel⟩
 
 theorem world_consistent :

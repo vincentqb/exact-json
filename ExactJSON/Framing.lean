@@ -34,6 +34,9 @@ def Lines.finish (step : σ → UInt8 → Except ε σ) (finish : σ → Except 
   | .reading _ s p => if p then some (finish s) else none
   | .failed _ b y => some ((step b y).bind finish)
 
+def ByteReader.lines (r : ByteReader.{u} ε β) : LineReader.{u} ε β :=
+  ⟨Lines r.State, Lines.start r.start, Lines.step r.step r.finish, Lines.finish r.step r.finish⟩
+
 class Lines.Bulk (step : σ → UInt8 → Except ε σ) where
   scan : σ → ByteArray → σ × Option UInt8
   scan_eq : ∀ s b, scan s b = Lines.scan step s b.data.toList
@@ -47,7 +50,7 @@ def Lines.feed (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε
     let r := Lines.step step finish acc.1 x
     (r.1, r.2.elim acc.2 acc.2.push)) (l, #[])
 
-def Value.readStream (sp : Spelling) (maxDepth : Nat) : Lines Reader := Lines.start (Reader.start sp maxDepth)
+def Value.readStream (sp : Spelling) (maxDepth : Nat) : Lines Reader := (Value.reader sp maxDepth).lines.start
 
 def Reader.stepText (r : Reader) (x : UInt8) : Except String Reader := (Reader.step r x).mapError ReadError.text
 

@@ -3,6 +3,7 @@ module
 public import ExactJSON.Framing
 public import ExactJSON.ReadLaws
 public import ExactJSON.Codec
+meta import ExactJSON.Kill
 
 public section
 
@@ -101,14 +102,14 @@ private theorem outputs_lines (step : σ → UInt8 → Except ε σ) (finish : �
     rw [outputs_lines step finish s₀ ls rest hls hrest]
     simp [bind, Except.bind]
 
-theorem lines_stream {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ)
+private theorem stream_steps {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ)
     (finish : σ → Except ε β) (s₀ : σ) (lines : List (List UInt8)) (rest : List UInt8) (hlines : ∀ l ∈ lines, 10 ∉ l)
     (hrest : 10 ∉ rest) :
     (Lines.outputs (Lines.step step finish) (Lines.start s₀) ((lines.map (· ++ [10])).flatten ++ rest)).2 =
       lines.map fun l => (l.foldlM step s₀).bind finish := by
   rw [outputs_lines step finish s₀ lines rest hlines hrest]
 
-theorem lines_finish {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ)
+private theorem finish_steps {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ)
     (finish : σ → Except ε β) (s₀ : σ) (lines : List (List UInt8)) (rest : List UInt8) (hlines : ∀ l ∈ lines, 10 ∉ l)
     (hrest : 10 ∉ rest) :
     Lines.finish step finish
@@ -119,60 +120,48 @@ theorem lines_finish {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UI
   rw [finish_eq, oc, op]
   cases rest <;> simp [pendingOf, Lines.start, current, bind, Except.bind]
 
+theorem lines_stream {ε : Type v} {β : Type w} (r : ByteReader.{u} ε β) (lines : List (List UInt8)) (rest : List UInt8)
+    (hlines : ∀ l ∈ lines, 10 ∉ l) (hrest : 10 ∉ rest) :
+    (Lines.outputs r.lines.step r.lines.start ((lines.map (· ++ [10])).flatten ++ rest)).2 =
+      lines.map fun l => (l.foldlM r.step r.start).bind r.finish :=
+  stream_steps r.step r.finish r.start lines rest hlines hrest
+
+theorem lines_finish {ε : Type v} {β : Type w} (r : ByteReader.{u} ε β) (lines : List (List UInt8)) (rest : List UInt8)
+    (hlines : ∀ l ∈ lines, 10 ∉ l) (hrest : 10 ∉ rest) :
+    r.lines.finish (Lines.outputs r.lines.step r.lines.start ((lines.map (· ++ [10])).flatten ++ rest)).1 =
+      if rest = [] then none else some ((rest.foldlM r.step r.start).bind r.finish) :=
+  finish_steps r.step r.finish r.start lines rest hlines hrest
+
+private def unit : ByteReader.{u} PUnit.{v + 1} PUnit.{w + 1} := ⟨PUnit, ⟨⟩, fun _ _ => .ok ⟨⟩, fun _ => .ok ⟨⟩⟩
+
+private def counting : ByteReader.{u} PUnit.{v + 1} (ULift.{w} Nat) :=
+  ⟨ULift Nat, ⟨0⟩, fun n _ => .ok ⟨n.down + 1⟩, fun n => .ok ⟨n.down⟩⟩
+
 theorem lines_stream_rejects_silent :
-    ¬ ∀ {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ)
-      (lines : List (List UInt8)) (rest : List UInt8), (∀ l ∈ lines, 10 ∉ l) → 10 ∉ rest →
-      (Lines.outputs
-          ((fun {σ : Type u} {ε : Type v} {β : Type w} (_ : σ → UInt8 → Except ε σ) (_ : σ → Except ε β)
-              (l : Lines σ) (_ : UInt8) => ((l, none) : Lines σ × Option (Except ε β))) step finish)
-          (Lines.start s₀) ((lines.map (· ++ [10])).flatten ++ rest)).2 =
-        lines.map fun l => (l.foldlM step s₀).bind finish := by
+    kill% lines_stream (ByteReader.lines := fun _ => ⟨PUnit, ⟨⟩, fun s _ => (s, none), fun _ => none⟩) := by
   intro h
-  have := h (σ := PUnit) (ε := PUnit) (β := PUnit) (fun _ _ => .ok ⟨⟩) (fun _ => .ok ⟨⟩) ⟨⟩ [[]] [] (by simp)
-    (by simp)
+  have := h unit [[]] [] (by simp) (by simp)
   simp [Lines.outputs] at this
 
 theorem lines_stream_rejects_at_end :
-    ¬ ∀ {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ)
-      (lines : List (List UInt8)) (rest : List UInt8), (∀ l ∈ lines, 10 ∉ l) → 10 ∉ rest →
-      (Lines.outputs
-          ((fun {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β)
-              (l : Lines σ) (x : UInt8) => (((Lines.step step finish l x).1, none) : Lines σ × Option (Except ε β)))
-            step finish)
-          (Lines.start s₀) ((lines.map (· ++ [10])).flatten ++ rest)).2 =
-        lines.map fun l => (l.foldlM step s₀).bind finish := by
+    kill% lines_stream (ByteReader.lines := fun r =>
+      ⟨r.lines.State, r.lines.start, fun s x => ((r.lines.step s x).1, none), r.lines.finish⟩) := by
   intro h
-  have := h (σ := PUnit) (ε := PUnit) (β := PUnit) (fun _ _ => .ok ⟨⟩) (fun _ => .ok ⟨⟩) ⟨⟩ [[]] [] (by simp)
-    (by simp)
+  have := h unit [[]] [] (by simp) (by simp)
   simp [Lines.outputs] at this
 
 theorem lines_stream_rejects_unrestarted :
-    ¬ ∀ {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ)
-      (lines : List (List UInt8)) (rest : List UInt8), (∀ l ∈ lines, 10 ∉ l) → 10 ∉ rest →
-      (@Lines.outputs ((fun (τ : Type u) => τ) σ) (Except ε β)
-          ((fun {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β)
-              (s : σ) (x : UInt8) =>
-            ((if x = 10 then (s, some (finish s)) else ((step s x).toOption.getD s, none)) :
-              σ × Option (Except ε β))) step finish)
-          ((fun {σ : Type u} (s : σ) => s) s₀) ((lines.map (· ++ [10])).flatten ++ rest)).2 =
-        lines.map fun l => (l.foldlM step s₀).bind finish := by
+    kill% lines_stream (ByteReader.lines := fun r => ⟨r.State, r.start,
+      fun s x => if x = 10 then (s, some (r.finish s)) else ((r.step s x).toOption.getD s, none), fun _ => none⟩) := by
   intro h
-  have := congrArg (List.map fun r => r.toOption.map ULift.down)
-    (h (σ := ULift Nat) (ε := PUnit) (β := ULift Nat) (fun n _ => .ok ⟨n.down + 1⟩) (fun n => .ok ⟨n.down⟩) ⟨0⟩
-      [[0], [0]] [] (by decide) (by decide))
+  have := congrArg (List.map fun r => r.toOption.map ULift.down) (h counting [[0], [0]] [] (by decide) (by decide))
   revert this
   decide
 
 theorem lines_finish_rejects_none :
-    ¬ ∀ {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ)
-      (lines : List (List UInt8)) (rest : List UInt8), (∀ l ∈ lines, 10 ∉ l) → 10 ∉ rest →
-      (fun {σ : Type u} {ε : Type v} {β : Type w} (_ : σ → UInt8 → Except ε σ) (_ : σ → Except ε β) (_ : Lines σ) =>
-          (none : Option (Except ε β))) step finish
-          (Lines.outputs (Lines.step step finish) (Lines.start s₀) ((lines.map (· ++ [10])).flatten ++ rest)).1 =
-        if rest = [] then none else some ((rest.foldlM step s₀).bind finish) := by
+    kill% lines_finish (ByteReader.lines := fun r => ⟨r.lines.State, r.lines.start, r.lines.step, fun _ => none⟩) := by
   intro h
-  have := h (σ := PUnit) (ε := PUnit) (β := PUnit) (fun _ _ => .ok ⟨⟩) (fun _ => .ok ⟨⟩) ⟨⟩ [] [0] (by simp)
-    (by decide)
+  have := h unit [] [0] (by simp) (by decide)
   simp at this
 
 private theorem startOf_step (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (l : Lines σ) (x : UInt8) :
@@ -192,56 +181,38 @@ private theorem startOf_outputs (step : σ → UInt8 → Except ε σ) (finish :
     simp only [Lines.outputs]
     rw [startOf_outputs step finish xs, startOf_step]
 
-theorem lines_reset {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ)
+private theorem reset_steps {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ)
     (finish : σ → Except ε β) (s₀ : σ) (p : List UInt8) :
     (Lines.outputs (Lines.step step finish) (Lines.start s₀) (p ++ [10])).1 = Lines.start s₀ := by
   rw [Lines.outputs_append]
   simp only [Lines.outputs, step_ten, startOf_outputs]
   rfl
 
+theorem lines_reset {ε : Type v} {β : Type w} (r : ByteReader.{u} ε β) (p : List UInt8) :
+    (Lines.outputs r.lines.step r.lines.start (p ++ [10])).1 = r.lines.start :=
+  reset_steps r.step r.finish r.start p
+
 theorem lines_reset_rejects_counting :
-    ¬ ∀ {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ)
-      (p : List UInt8),
-      (@Lines.outputs ((fun (_ : Type u) => ULift.{u} Nat) σ) (Except ε β)
-          ((fun {σ : Type u} {ε : Type v} {β : Type w} (_ : σ → UInt8 → Except ε σ) (_ : σ → Except ε β)
-              (n : ULift.{u} Nat) (x : UInt8) =>
-            ((if x = 10 then (⟨n.down + 1⟩, none) else (n, none)) : ULift.{u} Nat × Option (Except ε β))) step finish)
-          ((fun {σ : Type u} (_ : σ) => (⟨0⟩ : ULift.{u} Nat)) s₀) (p ++ [10])).1 =
-        (fun {σ : Type u} (_ : σ) => (⟨0⟩ : ULift.{u} Nat)) s₀ := by
+    kill% lines_reset (ByteReader.lines := fun _ => ⟨ULift Nat, ⟨0⟩,
+      fun n x => if x = 10 then (⟨n.down + 1⟩, none) else (n, none), fun _ => none⟩) := by
   intro h
-  have := congrArg ULift.down
-    (h (σ := PUnit) (ε := PUnit) (β := PUnit) (fun _ _ => .ok ⟨⟩) (fun _ => .ok ⟨⟩) ⟨⟩ [])
+  have := congrArg ULift.down (h unit [])
   revert this
   decide
 
 theorem lines_reset_rejects_keeping_bytes :
-    ¬ ∀ {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ)
-      (p : List UInt8),
-      (@Lines.outputs ((fun (_ : Type u) => ULift.{u} (List UInt8)) σ) (Except ε β)
-          ((fun {σ : Type u} {ε : Type v} {β : Type w} (_ : σ → UInt8 → Except ε σ) (_ : σ → Except ε β)
-              (bs : ULift.{u} (List UInt8)) (x : UInt8) =>
-            ((⟨bs.down ++ [x]⟩, none) : ULift.{u} (List UInt8) × Option (Except ε β))) step finish)
-          ((fun {σ : Type u} (_ : σ) => (⟨[]⟩ : ULift.{u} (List UInt8))) s₀) (p ++ [10])).1 =
-        (fun {σ : Type u} (_ : σ) => (⟨[]⟩ : ULift.{u} (List UInt8))) s₀ := by
+    kill% lines_reset (ByteReader.lines := fun _ => ⟨ULift (List UInt8), ⟨[]⟩, fun bs x => (⟨bs.down ++ [x]⟩, none),
+      fun _ => none⟩) := by
   intro h
-  have := congrArg ULift.down
-    (h (σ := PUnit) (ε := PUnit) (β := PUnit) (fun _ _ => .ok ⟨⟩) (fun _ => .ok ⟨⟩) ⟨⟩ [])
+  have := congrArg ULift.down (h unit [])
   revert this
   decide
 
 theorem lines_reset_rejects_unrestarted :
-    ¬ ∀ {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ)
-      (p : List UInt8),
-      (@Lines.outputs ((fun (τ : Type u) => τ) σ) (Except ε β)
-          ((fun {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β)
-              (s : σ) (x : UInt8) =>
-            ((if x = 10 then (s, some (finish s)) else ((step s x).toOption.getD s, none)) :
-              σ × Option (Except ε β))) step finish)
-          ((fun {σ : Type u} (s : σ) => s) s₀) (p ++ [10])).1 =
-        (fun {σ : Type u} (s : σ) => s) s₀ := by
+    kill% lines_reset (ByteReader.lines := fun r => ⟨r.State, r.start,
+      fun s x => if x = 10 then (s, some (r.finish s)) else ((r.step s x).toOption.getD s, none), fun _ => none⟩) := by
   intro h
-  have := congrArg ULift.down
-    (h (σ := ULift Nat) (ε := PUnit) (β := ULift Nat) (fun n _ => .ok ⟨n.down + 1⟩) (fun n => .ok ⟨n.down⟩) ⟨0⟩ [0])
+  have := congrArg ULift.down (h counting [0])
   revert this
   decide
 
@@ -329,6 +300,9 @@ private theorem read_list (sp : Spelling) (maxDepth : Nat) (l : List UInt8) :
   rw [Value.read, Reader.feed, byteArray_foldlM]
   rfl
 
+private theorem readStream_eq (sp : Spelling) (maxDepth : Nat) :
+    Value.readStream sp maxDepth = Lines.start (Reader.start sp maxDepth) := rfl
+
 theorem readLines_stream (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (vs : Array Value)
     (hend : ∀ x ∈ b.data.toList.getLast?, x = 10) :
     Value.readLines sp maxDepth b = .ok vs ↔
@@ -339,7 +313,7 @@ theorem readLines_stream (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (vs : 
   · rintro ⟨lines, hb, hlines, hmap⟩
     have hb' : b.data.toList = ((lines.map (·.data.toList)).map (· ++ [10])).flatten ++ [] := by
       rw [hb]; simp [Function.comp_def]
-    rw [Value.readStream, hb', lines_stream _ _ _ _ [] (by simpa using hlines) (by simp)]
+    rw [readStream_eq, hb', stream_steps _ _ _ _ [] (by simpa using hlines) (by simp)]
     rw [← (mapM_ok _ lines vs.toList).mp hmap]
     simp only [List.map_map]
     congr 1
@@ -360,7 +334,7 @@ theorem readLines_stream (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (vs : 
     subst hr
     refine ⟨lines.map fun l => ⟨l.toArray⟩, by rw [hb]; simp [Function.comp_def], by simpa using hlines, ?_⟩
     rw [mapM_ok]
-    rw [Value.readStream, hb, lines_stream _ _ _ _ [] hlines hrest] at hout
+    rw [readStream_eq, hb, stream_steps _ _ _ _ [] hlines hrest] at hout
     rw [← hout]
     simp only [List.map_map]
     congr 1

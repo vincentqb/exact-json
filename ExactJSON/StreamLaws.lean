@@ -5,6 +5,7 @@ public import ExactJSON.Utf8Laws
 public import ExactJSON.ScannerLaws
 public import ExactJSON.SpelledLaws
 public import ExactJSON.ReadLaws
+meta import ExactJSON.Kill
 
 public section
 
@@ -316,7 +317,7 @@ theorem Spelling.Begins.of_append {sp : Spelling} {d : Nat} {p q : ByteArray} (h
   obtain ⟨rest, v, hs, hd⟩ := h
   exact ⟨q ++ rest, v, by rwa [← ByteArray.append_assoc], hd⟩
 
-theorem read_begins (sp : Spelling) (maxDepth : Nat) (p : ByteArray) :
+private theorem read_begins_reader (sp : Spelling) (maxDepth : Nat) (p : ByteArray) :
     (∃ r, p.foldlM Reader.step (Reader.start sp maxDepth) = .ok r) ↔ sp.Begins maxDepth p := by
   rw [begins_iff]
   simp only [byteArray_foldlM, fold_covers, Covers]
@@ -325,6 +326,11 @@ theorem read_begins (sp : Spelling) (maxDepth : Nat) (p : ByteArray) :
     exact ⟨cs, u, s, h₁, h₂, h₃⟩
   · rintro ⟨cs, u, s, h₁, h₂, h₃⟩
     exact ⟨_, cs, u, s, h₁, h₂, h₃, rfl⟩
+
+theorem read_begins (sp : Spelling) (maxDepth : Nat) (p : ByteArray) :
+    (∃ r, p.foldlM (Value.reader sp maxDepth).step (Value.reader sp maxDepth).start = .ok r) ↔
+      sp.Begins maxDepth p :=
+  read_begins_reader sp maxDepth p
 
 private theorem fold_error (sp : Spelling) (d : Nat) (p : List UInt8) (e : ReadError)
     (h : p.foldlM Reader.step (Reader.start sp d) = .error e) :
@@ -380,9 +386,9 @@ theorem read_refuses (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (e : ReadE
     cases h
     obtain ⟨hlt, hok, hno⟩ := fold_error _ _ _ _ hf
     refine ⟨by omega, ?_, fun _ => ?_⟩
-    · rw [← read_begins, byteArray_foldlM, take_extract]
+    · rw [← read_begins_reader, byteArray_foldlM, take_extract]
       exact hok
-    · rw [← read_begins, byteArray_foldlM, take_extract]
+    · rw [← read_begins_reader, byteArray_foldlM, take_extract]
       exact hno
   | ok r =>
     rw [hf] at h
@@ -460,7 +466,9 @@ theorem read_spelling (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (v : Valu
     exact ⟨cs, hd, hs, hdepth⟩
 
 theorem read_streams (sp : Spelling) (maxDepth : Nat) (b : ByteArray) :
-    Value.read sp maxDepth b = b.foldlM Reader.step (Reader.start sp maxDepth) >>= Reader.finish := rfl
+    Value.read sp maxDepth b =
+      b.foldlM (Value.reader sp maxDepth).step (Value.reader sp maxDepth).start >>= (Value.reader sp maxDepth).finish :=
+  rfl
 
 private theorem not_begins_close (d : Nat) : ¬ Spelling.any.Begins d ⟨#[93]⟩ := by
   rw [begins_iff]
@@ -481,46 +489,32 @@ private theorem begins_one (d : Nat) : Spelling.any.Begins d ⟨#[49]⟩ := by
   refine ⟨false, ['1'], [], [], none, none, rfl, ⟨⟨by simp, by decide⟩, by simp⟩, .none, .none, ?_⟩
   simp [Rfc8259.numberOf, Rfc8259.digitsValue, Nat.ofDigitChars_cons, Nat.ofDigitChars_nil]
 
-theorem read_spelling_rejects_null :
-    ¬ ∀ (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (v : Value),
-      (fun (_ : Spelling) (_ : Nat) (_ : ByteArray) => (Except.ok Value.null : Except ReadError Value)) sp maxDepth b =
-          .ok v ↔ sp.Spells b v ∧ v.depth ≤ maxDepth := by
+theorem read_spelling_rejects_null : kill% read_spelling (Value.read := fun _ _ _ => .ok .null) := by
   intro h
   have h1 := ((h .canonical 0 "x".toUTF8 .null).mp rfl).1.2
   have h2 : ("x" : String) = "null" := String.toByteArray_inj.mp h1
   exact absurd h2 (by decide)
 
 theorem read_streams_rejects_constant :
-    ¬ ∀ (sp : Spelling) (maxDepth : Nat) (b : ByteArray),
-      (fun (_ : Spelling) (_ : Nat) (_ : ByteArray) => (Except.error ⟨0, ""⟩ : Except ReadError Value)) sp maxDepth b =
-        b.foldlM (fun (r : Unit) (_ : UInt8) => (Except.ok r : Except ReadError Unit))
-            ((fun (_ : Spelling) (_ : Nat) => ()) sp maxDepth) >>=
-          (fun (_ : Unit) => (Except.ok Value.null : Except ReadError Value)) := by
+    kill% read_streams (Value.read := fun _ _ _ => .error ⟨0, ""⟩)
+      (Value.reader := fun _ _ => ⟨Unit, (), fun r _ => .ok r, fun _ => .ok .null⟩) := by
   intro h
   have := h .canonical 0 .empty
   rw [byteArray_foldlM] at this
   cases this
 
 theorem read_begins_rejects_constant :
-    ¬ ∀ (sp : Spelling) (maxDepth : Nat) (p : ByteArray),
-      (∃ r : Unit, p.foldlM (fun (r : Unit) (_ : UInt8) => (Except.ok r : Except ReadError Unit))
-          ((fun (_ : Spelling) (_ : Nat) => ()) sp maxDepth) = .ok r) ↔ sp.Begins maxDepth p := by
+    kill% read_begins (Value.reader := fun _ _ => ⟨Unit, (), fun r _ => .ok r, fun _ => .ok .null⟩) := by
   intro h
   exact not_begins_close 0 ((h .any 0 ⟨#[93]⟩).mp ⟨(), by rw [byteArray_foldlM]; rfl⟩)
 
-theorem read_refuses_rejects_start :
-    ¬ ∀ (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (e : ReadError),
-      (fun (_ : Spelling) (_ : Nat) (_ : ByteArray) => (Except.error ⟨0, ""⟩ : Except ReadError Value)) sp maxDepth b =
-          .error e →
-        e.offset ≤ b.size ∧ sp.Begins maxDepth (b.extract 0 e.offset) ∧
-          (e.offset < b.size → ¬ sp.Begins maxDepth (b.extract 0 (e.offset + 1))) := by
+theorem read_refuses_rejects_start : kill% read_refuses (Value.read := fun _ _ _ => .error ⟨0, ""⟩) := by
   intro h
   have := (h .any 0 ⟨#[49]⟩ ⟨0, ""⟩ rfl).2.2 (by decide)
   have hb : (⟨#[49]⟩ : ByteArray).extract 0 (0 + 1) = ⟨#[49]⟩ := ByteArray.extract_zero_size
   exact this (by rw [hb]; exact begins_one 0)
 
-theorem read_refuses_applies :
-    ∃ (sp : Spelling), ∃ (maxDepth : Nat), ∃ (b : ByteArray), ∃ (e : ReadError), Value.read sp maxDepth b = .error e := by
+theorem read_refuses_applies : witness% read_refuses := by
   refine ⟨.any, 0, ⟨#[93]⟩, ?_⟩
   cases h : Value.read .any 0 ⟨#[93]⟩ with
   | error e => exact ⟨e, rfl⟩

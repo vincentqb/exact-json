@@ -6,6 +6,7 @@ public import ExactJSON.Write
 public import ExactJSON.TextSound
 public import ExactJSON.TextComplete
 public import ExactJSON.GrammarLaws
+meta import ExactJSON.Kill
 
 public section
 
@@ -176,12 +177,7 @@ theorem readLines_framing (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (vs :
     rw [(readNumbered_ok _ 1 lines vs.toList).mpr hmap]
     simp [Functor.map, Except.map]
 
-theorem readLines_framing_rejects_empty :
-    ¬ ∀ (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (vs : Array Value),
-      (fun (_ : Spelling) (_ : Nat) (_ : ByteArray) => (Except.ok #[] : Except String (Array Value))) sp maxDepth b =
-          .ok vs ↔
-        ∃ lines : List ByteArray, b.data.toList = (lines.map fun l => l.data.toList ++ [10]).flatten ∧
-          (∀ l ∈ lines, 10 ∉ l.data.toList) ∧ lines.mapM (Value.read sp maxDepth) = .ok vs.toList := by
+theorem readLines_framing_rejects_empty : kill% readLines_framing (Value.readLines := fun _ _ _ => .ok #[]) := by
   intro h
   obtain ⟨lines, hb, -, -⟩ := (h .canonical 0 ⟨#[1]⟩ #[]).mp rfl
   cases lines with

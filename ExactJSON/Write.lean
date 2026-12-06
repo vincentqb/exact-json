@@ -83,6 +83,8 @@ end
 theorem render_eq_write (v : Value) : render v = write v :=
   String.toList_inj.mp (render_write v)
 
+@[csimp] theorem write_eq_render : @write = @render := funext fun v => (render_eq_write v).symm
+
 mutual
 
 private theorem depth_le_write : ∀ v : Value, v.depth ≤ (write v).length

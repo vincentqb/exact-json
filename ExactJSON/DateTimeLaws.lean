@@ -1,6 +1,7 @@
 module
 
 public import ExactJSON.DateTime
+meta import ExactJSON.Kill
 
 public section
 
@@ -444,33 +445,37 @@ private theorem fromValue_offsetDateTime (w : Value) (dt : OffsetDateTime) :
 theorem codec_offsetDateTime : ExactCodec (fun dt : OffsetDateTime => Value.string dt.text) := fun dt =>
   ⟨congrArg Value.string (offsetDateTime_text dt), fun w => (fromValue_offsetDateTime w dt).trans (fromValue_dateTime w (.offsetDateTime dt))⟩
 
-theorem dateTime_parse_rejects_none :
-    ¬ ∀ (s : String) (d : DateTime), (fun (_ : String) => (none : Option DateTime)) s = some d ↔ d.text = s := by
+theorem dateTime_parse_rejects_none : kill% dateTime_parse (DateTime.parse? := fun _ => none) := by
   intro h
   cases (h (DateTime.localDate default).text (.localDate default)).mpr rfl
 
 theorem codec_localDate_rejects_null :
-    ¬ @ExactCodec LocalDate ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ (fun d : LocalDate => Value.string d.text) := by
+    kill% codec_localDate (instToValueLocalDate := ⟨fun _ => .null⟩)
+      (instFromValueLocalDate := ⟨fun _ => .error "", id⟩) := by
   intro h
   nomatch (h default).1
 
 theorem codec_localTime_rejects_null :
-    ¬ @ExactCodec LocalTime ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ (fun t : LocalTime => Value.string t.text) := by
+    kill% codec_localTime (instToValueLocalTime := ⟨fun _ => .null⟩)
+      (instFromValueLocalTime := ⟨fun _ => .error "", id⟩) := by
   intro h
   nomatch (h default).1
 
 theorem codec_localDateTime_rejects_null :
-    ¬ @ExactCodec LocalDateTime ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ (fun dt : LocalDateTime => Value.string dt.text) := by
+    kill% codec_localDateTime (instToValueLocalDateTime := ⟨fun _ => .null⟩)
+      (instFromValueLocalDateTime := ⟨fun _ => .error "", id⟩) := by
   intro h
   nomatch (h default).1
 
 theorem codec_offsetDateTime_rejects_null :
-    ¬ @ExactCodec OffsetDateTime ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ (fun dt : OffsetDateTime => Value.string dt.text) := by
+    kill% codec_offsetDateTime (instToValueOffsetDateTime := ⟨fun _ => .null⟩)
+      (instFromValueOffsetDateTime := ⟨fun _ => .error "", id⟩) := by
   intro h
   nomatch (h default).1
 
 theorem codec_dateTime_rejects_null :
-    ¬ @ExactCodec DateTime ⟨fun _ => .null⟩ ⟨fun _ => .error "", id⟩ (fun d : DateTime => Value.string d.text) := by
+    kill% codec_dateTime (instToValueDateTime := ⟨fun _ => .null⟩)
+      (instFromValueDateTime := ⟨fun _ => .error "", id⟩) := by
   intro h
   nomatch (h default).1
 
