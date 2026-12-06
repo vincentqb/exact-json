@@ -34,7 +34,7 @@ def Lines.finish (step : σ → UInt8 → Except ε σ) (finish : σ → Except 
   | .reading _ s p => if p then some (finish s) else none
   | .failed _ b y => some ((step b y).bind finish)
 
-def ByteReader.lines (r : ByteReader.{u} ε β) : LineReader.{u} ε β :=
+@[inline] def ByteReader.lines (r : ByteReader.{u} ε β) : LineReader.{u} ε β :=
   ⟨Lines r.State, Lines.start r.start, Lines.step r.step r.finish, Lines.finish r.step r.finish⟩
 
 class Lines.Bulk (step : σ → UInt8 → Except ε σ) where
