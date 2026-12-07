@@ -224,16 +224,16 @@ inductive Value.Kind where
   | _ => w
 
 @[expose] def ExactCodec {α : Type u} [ToValue α] [FromValue α] (f : α → Value) : Prop :=
-  ∀ a, toValue a = f a ∧ ∀ w : Value, fromValue? w = .ok a ↔ w = f a
+  ∀ a, toValue a = f a ∧ (∀ w : Value, fromValue? w = .ok a ↔ w = f a) ∧ ∀ w : Value, FromValue.view (α := α) w = w
 
 universe v
 
-@[expose] def Lines.outputs {σ : Type u} {ο : Type v} (step : σ → UInt8 → σ × Option ο) (s : σ) :
+@[expose] def FramedReader.outputs {σ : Type u} {ο : Type v} (step : σ → UInt8 → σ × Option ο) (s : σ) :
     List UInt8 → σ × List ο
   | [] => (s, [])
   | x :: xs =>
     let r := step s x
-    let t := Lines.outputs step r.1 xs
+    let t := FramedReader.outputs step r.1 xs
     (t.1, r.2.toList ++ t.2)
 
 universe w
@@ -242,12 +242,18 @@ structure ByteReader (ε : Type v) (β : Type w) : Type (max (u + 1) v w) where
   State : Type u
   start : State
   step : State → UInt8 → Except ε State
+  feed : State → ByteArray → Except ε State := fun s b => b.foldlM step s
   finish : State → Except ε β
+  feed_eq : ∀ s b, feed s b = b.foldlM step s := by intros; rfl
 
-structure LineReader (ε : Type v) (β : Type w) : Type (max (u + 1) v w) where
+structure FramedReader (ε : Type v) (β : Type w) : Type (max (u + 1) v w) where
   State : Type u
   start : State
   step : State → UInt8 → State × Option (Except ε β)
+  feed : State → ByteArray → State × Array (Except ε β) := fun s b =>
+    let r := FramedReader.outputs step s b.data.toList
+    (r.1, r.2.toArray)
   finish : State → Option (Except ε β)
+  feed_eq : ∀ s b, feed s b = let r := FramedReader.outputs step s b.data.toList; (r.1, r.2.toArray) := by intros; rfl
 
 end ExactJSON

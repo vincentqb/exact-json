@@ -6,13 +6,11 @@ namespace ExactJSON
 
 namespace Rfc8259
 
-def digitsValue (ds : List Char) : Nat := Nat.ofDigitChars 10 ds 0
-
-def digitsValueFast (ds : List Char) : Nat :=
+def digitsValue (ds : List Char) : Nat :=
   if ds.length ≤ 64 then Nat.ofDigitChars 10 ds 0
   else
     let k := ds.length / 2
-    digitsValueFast (ds.take (ds.length - k)) * 10 ^ k + digitsValueFast (ds.drop (ds.length - k))
+    digitsValue (ds.take (ds.length - k)) * 10 ^ k + digitsValue (ds.drop (ds.length - k))
 termination_by ds.length
 decreasing_by all_goals (simp only [List.length_take, List.length_drop]; omega)
 
@@ -27,32 +25,31 @@ private theorem ofDigitChars_init (m : List Char) (init : Nat) :
     rw [Nat.add_mul]
     ac_rfl
 
-private theorem digitsValueFast_eq' : ∀ (n : Nat) (ds : List Char), ds.length = n → digitsValueFast ds = digitsValue ds := by
+private theorem digitsValue_eq' :
+    ∀ (n : Nat) (ds : List Char), ds.length = n → digitsValue ds = Nat.ofDigitChars 10 ds 0 := by
   intro n
   induction n using Nat.strongRecOn with
   | _ n ih =>
     intro ds hn
-    rw [digitsValueFast]
+    rw [digitsValue]
     split
     · rfl
     · rename_i h
       dsimp only
       rw [ih _ (by simp only [List.length_take]; omega) _ rfl, ih _ (by simp only [List.length_drop]; omega) _ rfl]
-      unfold digitsValue
       conv => rhs; rw [← List.take_append_drop (ds.length - ds.length / 2) ds]
       rw [Nat.ofDigitChars_append, ofDigitChars_init _ (Nat.ofDigitChars 10 (List.take _ ds) 0), List.length_drop,
         show ds.length - (ds.length - ds.length / 2) = ds.length / 2 by omega]
 
-@[csimp] theorem digitsValue_eq_fast : @digitsValue = @digitsValueFast := by
-  funext ds
-  exact (digitsValueFast_eq' _ ds rfl).symm
+theorem digitsValue_eq (ds : List Char) : digitsValue ds = Nat.ofDigitChars 10 ds 0 :=
+  digitsValue_eq' _ ds rfl
 
 end Rfc8259
 
 namespace Decimal
 
-def strip (m : Nat) (q : Int) : Nat × Int :=
-  if h : 0 < m ∧ m % 10 = 0 then strip (m / 10) (q + 1) else (m, q)
+private def stripSpec (m : Nat) (q : Int) : Nat × Int :=
+  if h : 0 < m ∧ m % 10 = 0 then stripSpec (m / 10) (q + 1) else (m, q)
 termination_by m
 decreasing_by omega
 
@@ -64,21 +61,22 @@ def divideOut (m : Nat) (q : Int) : List (Nat × Nat) → Nat × Int
   | [] => (m, q)
   | (p, e) :: ps => if m % p = 0 then divideOut (m / p) (q + e) ps else divideOut m q ps
 
-def stripFast (m : Nat) (q : Int) : Nat × Int :=
+def strip (m : Nat) (q : Int) : Nat × Int :=
   if m = 0 then (m, q) else divideOut m q (tenSquares (m.log2.log2 + 1))
 
-theorem strip_eq (m : Nat) (q : Int) :
-    strip m q = if 0 < m ∧ m % 10 = 0 then strip (m / 10) (q + 1) else (m, q) := by
-  rw [strip]
+private theorem stripSpec_eq (m : Nat) (q : Int) :
+    stripSpec m q = if 0 < m ∧ m % 10 = 0 then stripSpec (m / 10) (q + 1) else (m, q) := by
+  rw [stripSpec]
   simp only [dite_eq_ite]
 
-private theorem strip_div : ∀ (k m : Nat) (q : Int), 0 < m → m % 10 ^ k = 0 → strip m q = strip (m / 10 ^ k) (q + k)
+private theorem strip_div :
+    ∀ (k m : Nat) (q : Int), 0 < m → m % 10 ^ k = 0 → stripSpec m q = stripSpec (m / 10 ^ k) (q + k)
   | 0, m, q, _, _ => by simp
   | k + 1, m, q, hm, hk => by
     have h10 : m % 10 = 0 := by
       rw [Nat.pow_succ] at hk
       exact Nat.mod_eq_zero_of_dvd (Nat.dvd_trans (Nat.dvd_mul_left 10 _) (Nat.dvd_of_mod_eq_zero hk))
-    rw [strip_eq, ite_eq_left ⟨hm, h10⟩]
+    rw [stripSpec_eq, ite_eq_left ⟨hm, h10⟩]
     have hk' : m / 10 % 10 ^ k = 0 := by
       apply Nat.mod_eq_zero_of_dvd
       have := Nat.dvd_of_mod_eq_zero hk
@@ -93,11 +91,11 @@ private theorem strip_div : ∀ (k m : Nat) (q : Int), 0 < m → m % 10 ^ k = 0 
     push_cast
     omega
 
-private theorem strip_stop (m : Nat) (q : Int) (h : m % 10 ≠ 0) : strip m q = (m, q) := by
-  rw [strip_eq, ite_eq_right (by omega)]
+private theorem strip_stop (m : Nat) (q : Int) (h : m % 10 ≠ 0) : stripSpec m q = (m, q) := by
+  rw [stripSpec_eq, ite_eq_right (by omega)]
 
 private theorem divideOut_eq : ∀ (n m : Nat) (q : Int), 0 < m → m % 10 ^ 2 ^ n ≠ 0 →
-    divideOut m q (tenSquares n) = strip m q
+    divideOut m q (tenSquares n) = stripSpec m q
   | 0, m, q, _, h => by
     simp only [tenSquares, divideOut]
     rw [strip_stop m q (by simpa using h)]
@@ -117,12 +115,12 @@ private theorem divideOut_eq : ∀ (n m : Nat) (q : Int), 0 < m → m % 10 ^ 2 ^
     · rename_i hd
       exact divideOut_eq n m q hm hd
 
-private theorem stripFast_eq (m : Nat) (q : Int) : stripFast m q = strip m q := by
-  unfold stripFast
+private theorem strip_eq_spec (m : Nat) (q : Int) : strip m q = stripSpec m q := by
+  unfold strip
   split
   · rename_i h
     subst h
-    rw [strip_eq, ite_eq_right (by omega)]
+    rw [stripSpec_eq, ite_eq_right (by omega)]
   · rename_i h
     apply divideOut_eq _ _ _ (Nat.pos_of_ne_zero h)
     intro h0
@@ -133,6 +131,11 @@ private theorem stripFast_eq (m : Nat) (q : Int) : stripFast m q = strip m q := 
       calc 2 ^ (m.log2 + 1) ≤ 2 ^ 2 ^ (m.log2.log2 + 1) := Nat.pow_le_pow_right (by decide) h3
         _ ≤ 10 ^ 2 ^ (m.log2.log2 + 1) := Nat.pow_le_pow_left (by decide) _
     omega
+
+theorem strip_eq (m : Nat) (q : Int) :
+    strip m q = if 0 < m ∧ m % 10 = 0 then strip (m / 10) (q + 1) else (m, q) := by
+  simp only [strip_eq_spec]
+  exact stripSpec_eq m q
 
 def Normal (digits : Nat) (exponent : Int) : Prop := if digits = 0 then exponent = 0 else digits % 10 ≠ 0
 
@@ -155,10 +158,6 @@ theorem strip_normal (m : Nat) (q : Int) (hm : 0 < m) : Normal (strip m q).1 (st
   unfold Normal
   rw [ite_eq_right (by omega)]
   exact h1
-
-@[csimp] theorem strip_eq_fast : @strip = @stripFast := by
-  funext m q
-  exact (stripFast_eq m q).symm
 
 end Decimal
 

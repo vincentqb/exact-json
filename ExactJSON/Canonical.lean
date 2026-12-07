@@ -129,4 +129,28 @@ structure ReadError where
   offset : Nat
   message : String
 
+inductive DecodeError where
+  | read (error : ReadError)
+  | value (message : String)
+
+inductive LinesError (ε : Type) where
+  | line (index : Nat) (error : ε)
+  | unended
+
+def splitLines : List UInt8 → List (List UInt8) × List UInt8
+  | [] => ([], [])
+  | x :: xs =>
+    let r := splitLines xs
+    if x = 10 then ([] :: r.1, r.2)
+    else match r.1 with
+      | l :: ls => ((x :: l) :: ls, r.2)
+      | [] => ([], x :: r.2)
+
+universe u in
+def readEachLine {ε : Type} {β : Type u} (f : ByteArray → Except ε β) (b : ByteArray) :
+    Except (LinesError ε) (Array β) :=
+  match (splitLines b.data.toList).1.zipIdx.mapM fun (l, i) => (f ⟨l.toArray⟩).mapError (LinesError.line i) with
+  | .error e => .error e
+  | .ok vs => if (splitLines b.data.toList).2 = [] then .ok vs.toArray else .error .unended
+
 end ExactJSON

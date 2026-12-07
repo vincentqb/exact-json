@@ -5,7 +5,6 @@ public import ExactJSON.Rfc8259
 public import ExactJSON.Canonical
 public import ExactJSON.Calendar
 public import ExactJSON.Shapes
-public import ExactJSON.Native
 meta import SoftwareChallenge
 
 public section
@@ -22,17 +21,17 @@ def Value.read : Spelling → Nat → ByteArray → Except ReadError Value := so
 
 def Value.renderLines : Array Value → String := sorry
 
-def Value.readLines : Spelling → Nat → ByteArray → Except String (Array Value) := sorry
+def Value.readLines : Spelling → Nat → ByteArray → Except (LinesError ReadError) (Array Value) := sorry
 
 def encode {α : Type u} [ToValue α] : α → String := sorry
 
-def decode {α : Type u} [FromValue α] : Nat → ByteArray → Except String α := sorry
+def decode {α : Type u} [FromValue α] : Nat → ByteArray → Except DecodeError α := sorry
 
 def encodeLines {α : Type u} [ToValue α] : Array α → String := sorry
 
-def decodeLines {α : Type u} [FromValue α] : Nat → ByteArray → Except String (Array α) := sorry
+def decodeLines {α : Type u} [FromValue α] : Nat → ByteArray → Except (LinesError DecodeError) (Array α) := sorry
 
-def ByteReader.lines {ε : Type v} {β : Type w} : ByteReader.{u} ε β → LineReader.{u} ε β := sorry
+def ByteReader.lines {ε : Type v} {β : Type w} : ByteReader.{u} ε β → FramedReader.{u} ε β := sorry
 
 def DateTime.parse? : String → Option DateTime := sorry
 
@@ -191,7 +190,9 @@ theorem read_refuses (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (e : ReadE
       (e.offset < b.size → ¬ sp.Begins maxDepth (b.extract 0 (e.offset + 1))) := by
   sorry
 
-theorem read_render_sorted (v w : Value) : Rfc8259.Text v.render.toList w ↔ v.Distinct ∧ w = v.sorted := by
+theorem read_render_sorted (v w : Value) :
+    (∃ a b c t, v.render.toList = a ++ b ++ c ∧ Rfc8259.Ws a ∧ Rfc8259.Node b t ∧ Rfc8259.Ws c ∧ Rfc8259.Faithful t w) ↔
+      v.Distinct ∧ w = v.sorted := by
   sorry
 
 theorem render_no_control (v : Value) : ∀ c ∈ v.render.toList, mustEscape c = false := by
@@ -200,8 +201,10 @@ theorem render_no_control (v : Value) : ∀ c ∈ v.render.toList, mustEscape c 
 theorem encode_eq {α : Type u} [ToValue α] (a : α) : encode a = (toValue a).render := by
   sorry
 
-theorem decode_eq {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) (a : α) :
-    decode maxDepth b = .ok a ↔ ∃ v, Value.read .canonical maxDepth b = .ok v ∧ fromValue? v = .ok a := by
+theorem decode_eq {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) :
+    (decode maxDepth b : Except DecodeError α) = match Value.read .canonical maxDepth b with
+      | .error e => .error (.read e)
+      | .ok v => (fromValue? v).mapError .value := by
   sorry
 
 theorem render_composes (v : Value) : v.render = write v := by
@@ -250,70 +253,85 @@ theorem codec_char : ExactCodec (fun c : Char => Value.string (String.singleton 
   sorry
 
 theorem codec_finiteFloat (x : FiniteFloat) :
-    (∃ d : Decimal, toValue x = .decimal d ∧ d.IsShortest x.val) ∧ ∀ w : Value, fromValue? w = .ok x ↔ w = toValue x := by
+    (∃ d : Decimal, toValue x = .decimal d ∧ d.IsShortest x.val) ∧ (∀ w : Value, fromValue? w = .ok x ↔ w = toValue x) ∧
+      ∀ w : Value, FromValue.view (α := FiniteFloat) w = w := by
   sorry
 
 theorem codec_array {α : Type u} [ToValue α] [FromValue α] (xs : Array α) :
     toValue xs = .array (xs.map toValue) ∧
-      ∀ w : Value, fromValue? w = .ok xs ↔ ∃ vs : Array Value, w = .array vs ∧ vs.toList.mapM fromValue? = .ok xs.toList := by
+      (∀ w : Value, fromValue? w = .ok xs ↔ ∃ vs : Array Value, w = .array vs ∧ vs.toList.mapM fromValue? = .ok xs.toList) ∧
+      ∀ w : Value, FromValue.view (α := Array α) w =
+        match w with
+        | .array vs => .array (vs.map (FromValue.view (α := α)))
+        | w => w := by
   sorry
 
 theorem codec_list {α : Type u} [ToValue α] [FromValue α] (xs : List α) :
     toValue xs = .array (xs.map toValue).toArray ∧
-      ∀ w : Value, fromValue? w = .ok xs ↔ ∃ vs : Array Value, w = .array vs ∧ vs.toList.mapM fromValue? = .ok xs := by
+      (∀ w : Value, fromValue? w = .ok xs ↔ ∃ vs : Array Value, w = .array vs ∧ vs.toList.mapM fromValue? = .ok xs) ∧
+      ∀ w : Value, FromValue.view (α := List α) w =
+        match w with
+        | .array vs => .array (vs.map (FromValue.view (α := α)))
+        | w => w := by
   sorry
 
 theorem codec_prod {α β : Type u} [ToValue α] [ToValue β] [FromValue α] [FromValue β] (a : α) (b : β) :
     toValue (a, b) = .array #[toValue a, toValue b] ∧
-      ∀ w : Value, fromValue? w = .ok (a, b) ↔
-        ∃ va vb : Value, w = .array #[va, vb] ∧ fromValue? va = .ok a ∧ fromValue? vb = .ok b := by
+      (∀ w : Value, fromValue? w = .ok (a, b) ↔
+        ∃ va vb : Value, w = .array #[va, vb] ∧ fromValue? va = .ok a ∧ fromValue? vb = .ok b) ∧
+      ∀ w : Value, FromValue.view (α := α × β) w =
+        match w with
+        | .array #[va, vb] => .array #[FromValue.view (α := α) va, FromValue.view (α := β) vb]
+        | w => w := by
   sorry
 
 theorem codec_option {α : Type u} [ToValue α] [FromValue α] [NotNull α] (o : Option α) :
     toValue o = (match o with | none => .null | some a => toValue a) ∧
-      ∀ w : Value, fromValue? w = .ok o ↔
-        (match o with | none => w = .null | some a => w ≠ .null ∧ fromValue? w = .ok a) := by
+      (∀ w : Value, fromValue? w = .ok o ↔
+        (match o with | none => w = .null | some a => w ≠ .null ∧ fromValue? w = .ok a)) ∧
+      ∀ w : Value, FromValue.view (α := Option α) w = FromValue.view (α := α) w := by
   sorry
 
 theorem codec_extTreeMap {α : Type u} [ToValue α] [FromValue α] (m : Std.ExtTreeMap String α) :
     toValue m = .table (m.toList.map fun (k, a) => (k, toValue a)).toArray ∧
-      ∀ w : Value, fromValue? w = .ok m ↔
-        ∃ ms : Array (String × Value), w = .table ms ∧ ms.toList.mapM (fun (k, v) => (k, ·) <$> fromValue? v) = .ok m.toList := by
+      (∀ w : Value, fromValue? w = .ok m ↔
+        ∃ ms : Array (String × Value), w = .table ms ∧ ms.toList.mapM (fun (k, v) => (k, ·) <$> fromValue? v) = .ok m.toList) ∧
+      ∀ w : Value, FromValue.view (α := Std.ExtTreeMap String α) w =
+        match w with
+        | .table ms => .table (ms.map fun (k, v) => (k, FromValue.view (α := α) v))
+        | w => w := by
   sorry
 
 theorem renderLines_eq (vs : Array Value) :
     Value.renderLines vs = String.join (vs.toList.map fun v => v.render ++ "\n") := by
   sorry
 
-theorem readLines_framing (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (vs : Array Value) :
-    Value.readLines sp maxDepth b = .ok vs ↔
-      ∃ lines : List ByteArray, b.data.toList = (lines.map fun l => l.data.toList ++ [10]).flatten ∧
-        (∀ l ∈ lines, 10 ∉ l.data.toList) ∧ lines.mapM (Value.read sp maxDepth) = .ok vs.toList := by
+theorem readLines_eq (sp : Spelling) (maxDepth : Nat) (b : ByteArray) :
+    Value.readLines sp maxDepth b = readEachLine (Value.read sp maxDepth) b := by
   sorry
 
 theorem encodeLines_eq {α : Type u} [ToValue α] (as : Array α) :
     encodeLines as = Value.renderLines (as.map toValue) := by
   sorry
 
-theorem decodeLines_eq {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) (as : Array α) :
-    decodeLines maxDepth b = .ok as ↔
-      ∃ vs, Value.readLines .canonical maxDepth b = .ok vs ∧ vs.toList.mapM fromValue? = .ok as.toList := by
+theorem decodeLines_eq {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) :
+    (decodeLines maxDepth b : Except (LinesError DecodeError) (Array α)) = readEachLine (decode maxDepth) b := by
   sorry
 
 theorem lines_stream {ε : Type v} {β : Type w} (r : ByteReader.{u} ε β) (lines : List (List UInt8)) (rest : List UInt8)
     (hlines : ∀ l ∈ lines, 10 ∉ l) (hrest : 10 ∉ rest) :
-    (Lines.outputs r.lines.step r.lines.start ((lines.map (· ++ [10])).flatten ++ rest)).2 =
+    (FramedReader.outputs r.lines.step r.lines.start ((lines.map (· ++ [10])).flatten ++ rest)).2 =
       lines.map fun l => (l.foldlM r.step r.start).bind r.finish := by
   sorry
 
 theorem lines_finish {ε : Type v} {β : Type w} (r : ByteReader.{u} ε β) (lines : List (List UInt8)) (rest : List UInt8)
     (hlines : ∀ l ∈ lines, 10 ∉ l) (hrest : 10 ∉ rest) :
-    r.lines.finish (Lines.outputs r.lines.step r.lines.start ((lines.map (· ++ [10])).flatten ++ rest)).1 =
+    r.lines.finish (FramedReader.outputs r.lines.step r.lines.start ((lines.map (· ++ [10])).flatten ++ rest)).1 =
       if rest = [] then none else some ((rest.foldlM r.step r.start).bind r.finish) := by
   sorry
 
 theorem lines_reset {ε : Type v} {β : Type w} (r : ByteReader.{u} ε β) (p : List UInt8) :
-    (Lines.outputs r.lines.step r.lines.start (p ++ [10])).1 = r.lines.start := by
+    (FramedReader.outputs r.lines.step r.lines.start (p ++ [10])).1 = r.lines.start := by
   sorry
 
 theorem dateTime_parse (s : String) (d : DateTime) : DateTime.parse? s = some d ↔ d.text = s := by
@@ -366,8 +384,50 @@ theorem codec_thread (t : Example.Thread) :
       #[("text", toValue t.text)]) := by
   sorry
 
-theorem lawful_examples : LawfulValue Example.Point ∧ LawfulValue Example.Shape ∧ LawfulValue Example.Envelope ∧
-    LawfulValue Example.Outline ∧ LawfulValue Example.Thread := by
+theorem lawful_point :
+    (∀ (a : Example.Point) (w : Value), fromValue? w = .ok a ↔ FromValue.view (α := Example.Point) w = toValue a) ∧
+      (∀ a : Example.Point, FromValue.view (α := Example.Point) (toValue a) = toValue a) ∧
+      (∀ w : Value, (FromValue.view (α := Example.Point) w).Part w) ∧
+      (∀ (b : Example.Point) (w : Value),
+          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Point) w)) ∧
+      ∀ a : Example.Point, (toValue a).isValid = true := by
+  sorry
+
+theorem lawful_shape :
+    (∀ (a : Example.Shape) (w : Value), fromValue? w = .ok a ↔ FromValue.view (α := Example.Shape) w = toValue a) ∧
+      (∀ a : Example.Shape, FromValue.view (α := Example.Shape) (toValue a) = toValue a) ∧
+      (∀ w : Value, (FromValue.view (α := Example.Shape) w).Part w) ∧
+      (∀ (b : Example.Shape) (w : Value),
+          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Shape) w)) ∧
+      ∀ a : Example.Shape, (toValue a).isValid = true := by
+  sorry
+
+theorem lawful_envelope :
+    (∀ (a : Example.Envelope) (w : Value),
+        fromValue? w = .ok a ↔ FromValue.view (α := Example.Envelope) w = toValue a) ∧
+      (∀ a : Example.Envelope, FromValue.view (α := Example.Envelope) (toValue a) = toValue a) ∧
+      (∀ w : Value, (FromValue.view (α := Example.Envelope) w).Part w) ∧
+      (∀ (b : Example.Envelope) (w : Value),
+          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Envelope) w)) ∧
+      ∀ a : Example.Envelope, (toValue a).isValid = true := by
+  sorry
+
+theorem lawful_outline :
+    (∀ (a : Example.Outline) (w : Value), fromValue? w = .ok a ↔ FromValue.view (α := Example.Outline) w = toValue a) ∧
+      (∀ a : Example.Outline, FromValue.view (α := Example.Outline) (toValue a) = toValue a) ∧
+      (∀ w : Value, (FromValue.view (α := Example.Outline) w).Part w) ∧
+      (∀ (b : Example.Outline) (w : Value),
+          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Outline) w)) ∧
+      ∀ a : Example.Outline, (toValue a).isValid = true := by
+  sorry
+
+theorem lawful_thread :
+    (∀ (a : Example.Thread) (w : Value), fromValue? w = .ok a ↔ FromValue.view (α := Example.Thread) w = toValue a) ∧
+      (∀ a : Example.Thread, FromValue.view (α := Example.Thread) (toValue a) = toValue a) ∧
+      (∀ w : Value, (FromValue.view (α := Example.Thread) w).Part w) ∧
+      (∀ (b : Example.Thread) (w : Value),
+          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Thread) w)) ∧
+      ∀ a : Example.Thread, (toValue a).isValid = true := by
   sorry
 
 theorem view_point (w : Value) :
@@ -421,8 +481,38 @@ theorem codec_outcome (o : Example.Outcome) :
       | .fail e => .table #[("error", toValue e)]) := by
   sorry
 
-theorem lawful_styles : LawfulValue Example.Event ∧ LawfulValue Example.Call ∧ LawfulValue Example.Ref ∧
-    LawfulValue Example.Outcome := by
+theorem lawful_event :
+    (∀ (a : Example.Event) (w : Value), fromValue? w = .ok a ↔ FromValue.view (α := Example.Event) w = toValue a) ∧
+      (∀ a : Example.Event, FromValue.view (α := Example.Event) (toValue a) = toValue a) ∧
+      (∀ w : Value, (FromValue.view (α := Example.Event) w).Part w) ∧
+      (∀ (b : Example.Event) (w : Value),
+          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Event) w)) ∧
+      ∀ a : Example.Event, (toValue a).isValid = true := by
+  sorry
+
+theorem lawful_call :
+    (∀ (a : Example.Call) (w : Value), fromValue? w = .ok a ↔ FromValue.view (α := Example.Call) w = toValue a) ∧
+      (∀ a : Example.Call, FromValue.view (α := Example.Call) (toValue a) = toValue a) ∧
+      (∀ w : Value, (FromValue.view (α := Example.Call) w).Part w) ∧
+      (∀ (b : Example.Call) (w : Value), (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Call) w)) ∧
+      ∀ a : Example.Call, (toValue a).isValid = true := by
+  sorry
+
+theorem lawful_ref :
+    (∀ (a : Example.Ref) (w : Value), fromValue? w = .ok a ↔ FromValue.view (α := Example.Ref) w = toValue a) ∧
+      (∀ a : Example.Ref, FromValue.view (α := Example.Ref) (toValue a) = toValue a) ∧
+      (∀ w : Value, (FromValue.view (α := Example.Ref) w).Part w) ∧
+      (∀ (b : Example.Ref) (w : Value), (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Ref) w)) ∧
+      ∀ a : Example.Ref, (toValue a).isValid = true := by
+  sorry
+
+theorem lawful_outcome :
+    (∀ (a : Example.Outcome) (w : Value), fromValue? w = .ok a ↔ FromValue.view (α := Example.Outcome) w = toValue a) ∧
+      (∀ a : Example.Outcome, FromValue.view (α := Example.Outcome) (toValue a) = toValue a) ∧
+      (∀ w : Value, (FromValue.view (α := Example.Outcome) w).Part w) ∧
+      (∀ (b : Example.Outcome) (w : Value),
+          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Outcome) w)) ∧
+      ∀ a : Example.Outcome, (toValue a).isValid = true := by
   sorry
 
 theorem view_event (w : Value) :
@@ -448,13 +538,17 @@ theorem view_outcome (w : Value) :
 theorem read_spelling_rejects_null : kill read_spelling (Value.read := fun _ _ _ => .ok .null) := by
   sorry
 
+theorem read_streams_rejects_failure : kill read_streams (Value.read := fun _ _ _ => .error ⟨0, ""⟩) := by
+  sorry
+
 theorem read_streams_rejects_constant :
-    kill read_streams (Value.read := fun _ _ _ => .error ⟨0, ""⟩)
-      (Value.reader := fun _ _ => ⟨Unit, (), fun r _ => .ok r, fun _ => .ok .null⟩) := by
+    kill read_streams (Value.reader := fun _ _ =>
+      { State := Unit, start := (), step := fun r _ => .ok r, finish := fun _ => .ok .null }) := by
   sorry
 
 theorem read_begins_rejects_constant :
-    kill read_begins (Value.reader := fun _ _ => ⟨Unit, (), fun r _ => .ok r, fun _ => .ok .null⟩) := by
+    kill read_begins (Value.reader := fun _ _ =>
+      { State := Unit, start := (), step := fun r _ => .ok r, finish := fun _ => .ok .null }) := by
   sorry
 
 theorem read_refuses_rejects_start : kill read_refuses (Value.read := fun _ _ _ => .error ⟨0, ""⟩) := by
@@ -463,46 +557,55 @@ theorem read_refuses_rejects_start : kill read_refuses (Value.read := fun _ _ _ 
 theorem encode_eq_rejects_empty : kill encode_eq (encode := fun _ => "") := by
   sorry
 
-theorem decode_eq_rejects_failure : kill decode_eq (decode := fun _ _ => .error "") := by
+theorem decode_eq_rejects_failure : kill decode_eq (decode := fun _ _ => .error (.value "")) := by
   sorry
 
-theorem readLines_framing_rejects_empty : kill readLines_framing (Value.readLines := fun _ _ _ => .ok #[]) := by
+theorem readLines_eq_rejects_empty : kill readLines_eq (Value.readLines := fun _ _ _ => .ok #[]) := by
   sorry
 
-theorem decodeLines_eq_rejects_failure : kill decodeLines_eq (decodeLines := fun _ _ => .error "") := by
+theorem decodeLines_eq_rejects_failure : kill decodeLines_eq (decodeLines := fun _ _ => .error .unended) := by
   sorry
 
 theorem lines_stream_rejects_silent :
-    kill lines_stream (ByteReader.lines := fun _ => ⟨PUnit, ⟨⟩, fun s _ => (s, none), fun _ => none⟩) := by
+    kill lines_stream (ByteReader.lines := fun _ =>
+      { State := PUnit, start := ⟨⟩, step := fun s _ => (s, none), finish := fun _ => none }) := by
   sorry
 
 theorem lines_stream_rejects_at_end :
     kill lines_stream (ByteReader.lines := fun r =>
-      ⟨r.lines.State, r.lines.start, fun s x => ((r.lines.step s x).1, none), r.lines.finish⟩) := by
+      { State := r.lines.State, start := r.lines.start, step := fun s x => ((r.lines.step s x).1, none),
+        finish := r.lines.finish }) := by
   sorry
 
 theorem lines_stream_rejects_unrestarted :
-    kill lines_stream (ByteReader.lines := fun r => ⟨r.State, r.start,
-      fun s x => if x = 10 then (s, some (r.finish s)) else ((r.step s x).toOption.getD s, none), fun _ => none⟩) := by
+    kill lines_stream (ByteReader.lines := fun r =>
+      { State := r.State, start := r.start,
+        step := fun s x => if x = 10 then (s, some (r.finish s)) else ((r.step s x).toOption.getD s, none),
+        finish := fun _ => none }) := by
   sorry
 
 theorem lines_finish_rejects_none :
-    kill lines_finish (ByteReader.lines := fun r => ⟨r.lines.State, r.lines.start, r.lines.step, fun _ => none⟩) := by
+    kill lines_finish (ByteReader.lines := fun r =>
+      { State := r.lines.State, start := r.lines.start, step := r.lines.step, finish := fun _ => none }) := by
   sorry
 
 theorem lines_reset_rejects_counting :
-    kill lines_reset (ByteReader.lines := fun _ => ⟨ULift Nat, ⟨0⟩,
-      fun n x => if x = 10 then (⟨n.down + 1⟩, none) else (n, none), fun _ => none⟩) := by
+    kill lines_reset (ByteReader.lines := fun _ =>
+      { State := ULift Nat, start := ⟨0⟩,
+        step := fun n x => if x = 10 then (⟨n.down + 1⟩, none) else (n, none), finish := fun _ => none }) := by
   sorry
 
 theorem lines_reset_rejects_keeping_bytes :
-    kill lines_reset (ByteReader.lines := fun _ => ⟨ULift (List UInt8), ⟨[]⟩, fun bs x => (⟨bs.down ++ [x]⟩, none),
-      fun _ => none⟩) := by
+    kill lines_reset (ByteReader.lines := fun _ =>
+      { State := ULift (List UInt8), start := ⟨[]⟩, step := fun bs x => (⟨bs.down ++ [x]⟩, none),
+        finish := fun _ => none }) := by
   sorry
 
 theorem lines_reset_rejects_unrestarted :
-    kill lines_reset (ByteReader.lines := fun r => ⟨r.State, r.start,
-      fun s x => if x = 10 then (s, some (r.finish s)) else ((r.step s x).toOption.getD s, none), fun _ => none⟩) := by
+    kill lines_reset (ByteReader.lines := fun r =>
+      { State := r.State, start := r.start,
+        step := fun s x => if x = 10 then (s, some (r.finish s)) else ((r.step s x).toOption.getD s, none),
+        finish := fun _ => none }) := by
   sorry
 
 theorem read_render_sorted_rejects_null : kill read_render_sorted (Value.render := fun _ => "null") := by
@@ -514,116 +617,175 @@ theorem render_no_control_rejects_newline : kill render_no_control (Value.render
 theorem render_composes_rejects_null : kill render_composes (Value.render := fun _ => "null") := by
   sorry
 
-theorem codec_string_rejects_null :
-    kill codec_string (instToValueString := ⟨fun _ => .null⟩) (instFromValueString := ⟨fun _ => .error "", id⟩) := by
+theorem codec_string_rejects_null : kill codec_string (instToValueString := ⟨fun _ => .null⟩) := by
   sorry
 
-theorem codec_bool_rejects_null :
-    kill codec_bool (instToValueBool := ⟨fun _ => .null⟩) (instFromValueBool := ⟨fun _ => .error "", id⟩) := by
+theorem codec_string_rejects_failure : kill codec_string (instFromValueString := ⟨fun _ => .error "", id⟩) := by
   sorry
 
-theorem codec_int_rejects_null :
-    kill codec_int (instToValueInt := ⟨fun _ => .null⟩) (instFromValueInt := ⟨fun _ => .error "", id⟩) := by
+theorem codec_bool_rejects_null : kill codec_bool (instToValueBool := ⟨fun _ => .null⟩) := by
   sorry
 
-theorem codec_nat_rejects_null :
-    kill codec_nat (instToValueNat := ⟨fun _ => .null⟩) (instFromValueNat := ⟨fun _ => .error "", id⟩) := by
+theorem codec_bool_rejects_failure : kill codec_bool (instFromValueBool := ⟨fun _ => .error "", id⟩) := by
   sorry
 
-theorem codec_uInt8_rejects_null :
-    kill codec_uInt8 (instToValueUInt8 := ⟨fun _ => .null⟩) (instFromValueUInt8 := ⟨fun _ => .error "", id⟩) := by
+theorem codec_int_rejects_null : kill codec_int (instToValueInt := ⟨fun _ => .null⟩) := by
   sorry
 
-theorem codec_uInt16_rejects_null :
-    kill codec_uInt16 (instToValueUInt16 := ⟨fun _ => .null⟩) (instFromValueUInt16 := ⟨fun _ => .error "", id⟩) := by
+theorem codec_int_rejects_failure : kill codec_int (instFromValueInt := ⟨fun _ => .error "", id⟩) := by
   sorry
 
-theorem codec_uInt32_rejects_null :
-    kill codec_uInt32 (instToValueUInt32 := ⟨fun _ => .null⟩) (instFromValueUInt32 := ⟨fun _ => .error "", id⟩) := by
+theorem codec_nat_rejects_null : kill codec_nat (instToValueNat := ⟨fun _ => .null⟩) := by
   sorry
 
-theorem codec_uInt64_rejects_null :
-    kill codec_uInt64 (instToValueUInt64 := ⟨fun _ => .null⟩) (instFromValueUInt64 := ⟨fun _ => .error "", id⟩) := by
+theorem codec_nat_rejects_failure : kill codec_nat (instFromValueNat := ⟨fun _ => .error "", id⟩) := by
   sorry
 
-theorem codec_int8_rejects_null :
-    kill codec_int8 (instToValueInt8 := ⟨fun _ => .null⟩) (instFromValueInt8 := ⟨fun _ => .error "", id⟩) := by
+theorem codec_uInt8_rejects_null : kill codec_uInt8 (instToValueUInt8 := ⟨fun _ => .null⟩) := by
   sorry
 
-theorem codec_int16_rejects_null :
-    kill codec_int16 (instToValueInt16 := ⟨fun _ => .null⟩) (instFromValueInt16 := ⟨fun _ => .error "", id⟩) := by
+theorem codec_uInt8_rejects_failure : kill codec_uInt8 (instFromValueUInt8 := ⟨fun _ => .error "", id⟩) := by
   sorry
 
-theorem codec_int32_rejects_null :
-    kill codec_int32 (instToValueInt32 := ⟨fun _ => .null⟩) (instFromValueInt32 := ⟨fun _ => .error "", id⟩) := by
+theorem codec_uInt16_rejects_null : kill codec_uInt16 (instToValueUInt16 := ⟨fun _ => .null⟩) := by
   sorry
 
-theorem codec_int64_rejects_null :
-    kill codec_int64 (instToValueInt64 := ⟨fun _ => .null⟩) (instFromValueInt64 := ⟨fun _ => .error "", id⟩) := by
+theorem codec_uInt16_rejects_failure : kill codec_uInt16 (instFromValueUInt16 := ⟨fun _ => .error "", id⟩) := by
   sorry
 
-theorem codec_decimal_rejects_null :
-    kill codec_decimal (instToValueDecimal := ⟨fun _ => .null⟩) (instFromValueDecimal := ⟨fun _ => .error "", id⟩) := by
+theorem codec_uInt32_rejects_null : kill codec_uInt32 (instToValueUInt32 := ⟨fun _ => .null⟩) := by
   sorry
 
-theorem codec_char_rejects_null :
-    kill codec_char (instToValueChar := ⟨fun _ => .null⟩) (instFromValueChar := ⟨fun _ => .error "", id⟩) := by
+theorem codec_uInt32_rejects_failure : kill codec_uInt32 (instFromValueUInt32 := ⟨fun _ => .error "", id⟩) := by
   sorry
 
-theorem codec_finiteFloat_rejects_null :
-    kill codec_finiteFloat (instToValueFiniteFloat := ⟨fun _ => .null⟩) (instFromValueFiniteFloat := ⟨fun _ => .error "", id⟩) := by
+theorem codec_uInt64_rejects_null : kill codec_uInt64 (instToValueUInt64 := ⟨fun _ => .null⟩) := by
   sorry
 
-theorem codec_array_rejects_null :
-    kill codec_array (instToValueArray := ⟨fun _ => .null⟩) (instFromValueArray := ⟨fun _ => .error "", id⟩) := by
+theorem codec_uInt64_rejects_failure : kill codec_uInt64 (instFromValueUInt64 := ⟨fun _ => .error "", id⟩) := by
   sorry
 
-theorem codec_list_rejects_null :
-    kill codec_list (instToValueList := ⟨fun _ => .null⟩) (instFromValueList := ⟨fun _ => .error "", id⟩) := by
+theorem codec_int8_rejects_null : kill codec_int8 (instToValueInt8 := ⟨fun _ => .null⟩) := by
   sorry
 
-theorem codec_prod_rejects_null :
-    kill codec_prod (instToValueProd := ⟨fun _ => .null⟩) (instFromValueProd := ⟨fun _ => .error "", id⟩) := by
+theorem codec_int8_rejects_failure : kill codec_int8 (instFromValueInt8 := ⟨fun _ => .error "", id⟩) := by
+  sorry
+
+theorem codec_int16_rejects_null : kill codec_int16 (instToValueInt16 := ⟨fun _ => .null⟩) := by
+  sorry
+
+theorem codec_int16_rejects_failure : kill codec_int16 (instFromValueInt16 := ⟨fun _ => .error "", id⟩) := by
+  sorry
+
+theorem codec_int32_rejects_null : kill codec_int32 (instToValueInt32 := ⟨fun _ => .null⟩) := by
+  sorry
+
+theorem codec_int32_rejects_failure : kill codec_int32 (instFromValueInt32 := ⟨fun _ => .error "", id⟩) := by
+  sorry
+
+theorem codec_int64_rejects_null : kill codec_int64 (instToValueInt64 := ⟨fun _ => .null⟩) := by
+  sorry
+
+theorem codec_int64_rejects_failure : kill codec_int64 (instFromValueInt64 := ⟨fun _ => .error "", id⟩) := by
+  sorry
+
+theorem codec_decimal_rejects_null : kill codec_decimal (instToValueDecimal := ⟨fun _ => .null⟩) := by
+  sorry
+
+theorem codec_decimal_rejects_failure : kill codec_decimal (instFromValueDecimal := ⟨fun _ => .error "", id⟩) := by
+  sorry
+
+theorem codec_char_rejects_null : kill codec_char (instToValueChar := ⟨fun _ => .null⟩) := by
+  sorry
+
+theorem codec_char_rejects_failure : kill codec_char (instFromValueChar := ⟨fun _ => .error "", id⟩) := by
+  sorry
+
+theorem codec_finiteFloat_rejects_null : kill codec_finiteFloat (instToValueFiniteFloat := ⟨fun _ => .null⟩) := by
+  sorry
+
+theorem codec_finiteFloat_rejects_failure :
+    kill codec_finiteFloat (instFromValueFiniteFloat := ⟨fun _ => .error "", id⟩) := by
+  sorry
+
+theorem codec_array_rejects_null : kill codec_array (instToValueArray := ⟨fun _ => .null⟩) := by
+  sorry
+
+theorem codec_array_rejects_failure : kill codec_array (instFromValueArray := ⟨fun _ => .error "", id⟩) := by
+  sorry
+
+theorem codec_array_rejects_whole_view :
+    kill codec_array (instFromValueArray := ⟨fun | .array vs => vs.mapM fromValue? | _ => .error "", id⟩) := by
+  sorry
+
+theorem codec_list_rejects_null : kill codec_list (instToValueList := ⟨fun _ => .null⟩) := by
+  sorry
+
+theorem codec_list_rejects_failure : kill codec_list (instFromValueList := ⟨fun _ => .error "", id⟩) := by
+  sorry
+
+theorem codec_prod_rejects_null : kill codec_prod (instToValueProd := ⟨fun _ => .null⟩) := by
+  sorry
+
+theorem codec_prod_rejects_failure : kill codec_prod (instFromValueProd := ⟨fun _ => .error "", id⟩) := by
+  sorry
+
+theorem codec_option_rejects_null : kill codec_option (instToValueOptionOfNotNull := ⟨fun _ => .null⟩) := by
   sorry
 
 theorem codec_option_rejects_constant :
-    kill codec_option (instToValueOptionOfNotNull := ⟨fun _ => .null⟩)
-      (instFromValueOptionOfNotNull := ⟨fun _ => .ok none, id⟩) := by
+    kill codec_option (instFromValueOptionOfNotNull := ⟨fun _ => .ok none, id⟩) := by
   sorry
 
-theorem codec_extTreeMap_rejects_null :
-    kill codec_extTreeMap (instToValueExtTreeMapString := ⟨fun _ => .null⟩)
-      (instFromValueExtTreeMapString := ⟨fun _ => .error "", id⟩) := by
+theorem codec_extTreeMap_rejects_null : kill codec_extTreeMap (instToValueExtTreeMapString := ⟨fun _ => .null⟩) := by
+  sorry
+
+theorem codec_extTreeMap_rejects_failure :
+    kill codec_extTreeMap (instFromValueExtTreeMapString := ⟨fun _ => .error "", id⟩) := by
   sorry
 
 theorem renderLines_eq_rejects_empty : kill renderLines_eq (Value.renderLines := fun _ => "") := by
   sorry
 
-theorem encodeLines_eq_rejects_constant :
-    kill encodeLines_eq (encodeLines := fun _ => "x") (Value.renderLines := fun _ => "") := by
+theorem encodeLines_eq_rejects_constant : kill encodeLines_eq (encodeLines := fun _ => "x") := by
   sorry
 
 theorem dateTime_parse_rejects_none : kill dateTime_parse (DateTime.parse? := fun _ => none) := by
   sorry
 
-theorem codec_localDate_rejects_null :
-    kill codec_localDate (instToValueLocalDate := ⟨fun _ => .null⟩) (instFromValueLocalDate := ⟨fun _ => .error "", id⟩) := by
+theorem codec_localDate_rejects_null : kill codec_localDate (instToValueLocalDate := ⟨fun _ => .null⟩) := by
   sorry
 
-theorem codec_localTime_rejects_null :
-    kill codec_localTime (instToValueLocalTime := ⟨fun _ => .null⟩) (instFromValueLocalTime := ⟨fun _ => .error "", id⟩) := by
+theorem codec_localDate_rejects_failure :
+    kill codec_localDate (instFromValueLocalDate := ⟨fun _ => .error "", id⟩) := by
   sorry
 
-theorem codec_localDateTime_rejects_null :
-    kill codec_localDateTime (instToValueLocalDateTime := ⟨fun _ => .null⟩) (instFromValueLocalDateTime := ⟨fun _ => .error "", id⟩) := by
+theorem codec_localTime_rejects_null : kill codec_localTime (instToValueLocalTime := ⟨fun _ => .null⟩) := by
+  sorry
+
+theorem codec_localTime_rejects_failure :
+    kill codec_localTime (instFromValueLocalTime := ⟨fun _ => .error "", id⟩) := by
+  sorry
+
+theorem codec_localDateTime_rejects_null : kill codec_localDateTime (instToValueLocalDateTime := ⟨fun _ => .null⟩) := by
+  sorry
+
+theorem codec_localDateTime_rejects_failure :
+    kill codec_localDateTime (instFromValueLocalDateTime := ⟨fun _ => .error "", id⟩) := by
   sorry
 
 theorem codec_offsetDateTime_rejects_null :
-    kill codec_offsetDateTime (instToValueOffsetDateTime := ⟨fun _ => .null⟩) (instFromValueOffsetDateTime := ⟨fun _ => .error "", id⟩) := by
+    kill codec_offsetDateTime (instToValueOffsetDateTime := ⟨fun _ => .null⟩) := by
   sorry
 
-theorem codec_dateTime_rejects_null :
-    kill codec_dateTime (instToValueDateTime := ⟨fun _ => .null⟩) (instFromValueDateTime := ⟨fun _ => .error "", id⟩) := by
+theorem codec_offsetDateTime_rejects_failure :
+    kill codec_offsetDateTime (instFromValueOffsetDateTime := ⟨fun _ => .error "", id⟩) := by
+  sorry
+
+theorem codec_dateTime_rejects_null : kill codec_dateTime (instToValueDateTime := ⟨fun _ => .null⟩) := by
+  sorry
+
+theorem codec_dateTime_rejects_failure : kill codec_dateTime (instFromValueDateTime := ⟨fun _ => .error "", id⟩) := by
   sorry
 
 theorem codec_point_rejects_null : kill codec_point (Example.instToValuePoint := ⟨fun _ => .null⟩) := by
@@ -641,8 +803,22 @@ theorem codec_outline_rejects_null : kill codec_outline (Example.instToValueOutl
 theorem codec_thread_rejects_null : kill codec_thread (Example.instToValueThread := ⟨fun _ => .null⟩) := by
   sorry
 
-theorem lawful_examples_rejects_failure :
-    kill lawful_examples (Example.instFromValuePoint := ⟨fun _ => .error "", id⟩) := by
+theorem lawful_point_rejects_failure : kill lawful_point (Example.instFromValuePoint := ⟨fun _ => .error "", id⟩) := by
+  sorry
+
+theorem lawful_shape_rejects_failure : kill lawful_shape (Example.instFromValueShape := ⟨fun _ => .error "", id⟩) := by
+  sorry
+
+theorem lawful_envelope_rejects_failure :
+    kill lawful_envelope (Example.instFromValueEnvelope := ⟨fun _ => .error "", id⟩) := by
+  sorry
+
+theorem lawful_outline_rejects_failure :
+    kill lawful_outline (Example.instFromValueOutline := ⟨fun _ => .error "", id⟩) := by
+  sorry
+
+theorem lawful_thread_rejects_failure :
+    kill lawful_thread (Example.instFromValueThread := ⟨fun _ => .error "", id⟩) := by
   sorry
 
 theorem view_point_rejects_strict : kill view_point (Example.instFromValuePoint := ⟨fun _ => .error "", id⟩) := by
@@ -695,8 +871,17 @@ theorem codec_ref_rejects_null : kill codec_ref (Example.instToValueRef := ⟨fu
 theorem codec_outcome_rejects_null : kill codec_outcome (Example.instToValueOutcome := ⟨fun _ => .null⟩) := by
   sorry
 
-theorem lawful_styles_rejects_failure :
-    kill lawful_styles (Example.instFromValueEvent := ⟨fun _ => .error "", id⟩) := by
+theorem lawful_event_rejects_failure : kill lawful_event (Example.instFromValueEvent := ⟨fun _ => .error "", id⟩) := by
+  sorry
+
+theorem lawful_call_rejects_failure : kill lawful_call (Example.instFromValueCall := ⟨fun _ => .error "", id⟩) := by
+  sorry
+
+theorem lawful_ref_rejects_failure : kill lawful_ref (Example.instFromValueRef := ⟨fun _ => .error "", id⟩) := by
+  sorry
+
+theorem lawful_outcome_rejects_failure :
+    kill lawful_outcome (Example.instFromValueOutcome := ⟨fun _ => .error "", id⟩) := by
   sorry
 
 theorem view_event_rejects_strict : kill view_event (Example.instFromValueEvent := ⟨fun _ => .error "", id⟩) := by
@@ -733,17 +918,6 @@ theorem view_outcome_rejects_first :
         (Value.hasKey "result", Value.keepWith [("result", id)])].find? (·.1 w) with
       | some (_, f) => f w
       | none => w⟩) := by
-  sorry
-
-theorem world_consistent :
-    ∃ (readNanos : Spelling → Nat → ByteArray → Nat) (readInstructions : Spelling → Nat → ByteArray → Nat)
-      (renderInstructions : Value → Nat) (streamInstructions : Spelling → Nat → ByteArray → Nat),
-      (∀ (sp : Spelling) (maxDepth : Nat) (b : ByteArray), readNanos sp maxDepth b ≤ Native.timeBound b.size) ∧
-      (∀ (sp : Spelling) (maxDepth : Nat) (b : ByteArray),
-        readInstructions sp maxDepth b ≤ Native.workBound (Native.work b)) ∧
-      (∀ (v : Value), renderInstructions v ≤ Native.workBound (Native.work (write v).toUTF8)) ∧
-      (∀ (sp : Spelling) (maxDepth : Nat) (b : ByteArray),
-        streamInstructions sp maxDepth b ≤ Native.workBound (Native.lineWork b)) := by
   sorry
 
 theorem read_refuses_applies : witness read_refuses := by

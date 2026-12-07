@@ -8,20 +8,13 @@ package «exactjson» where
 
 meta if (get_config? challenge).isSome then do
   require software_challenge from git "https://github.com/vincentqb/lean-software-challenge" @
-    "e800cf3191eba0b608f647152032866d163c2ad0"
+    "84a63a0a1a975c99a1e8c074af710fa37900f8cb"
 
   lean_lib «Challenge» where
     leanOptions := #[⟨`warn.sorry, false⟩]
 
   lean_exe «tests» where
     root := `ExactJSON.Tests
-
-  target nativeO pkg : System.FilePath := do
-    let src ← inputTextFile (pkg.dir / "c" / "native.c")
-    buildLeanO (pkg.buildDir / "c" / "native.o") src #["-fPIC"]
-
-  extern_lib «native» pkg := do
-    buildStaticLib (pkg.staticLibDir / nameToStaticLib "native") #[← nativeO.fetch]
 
   @[default_target]
   target statement pkg : Unit := do
