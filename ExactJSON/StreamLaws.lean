@@ -3,7 +3,6 @@ module
 public import ExactJSON.Read
 public import ExactJSON.Utf8Laws
 public import ExactJSON.ScannerLaws
-public import ExactJSON.SpelledLaws
 public import ExactJSON.ReadLaws
 meta import ExactJSON.Kill
 
@@ -77,8 +76,8 @@ private theorem state_allows {p : List UInt8} {cs : List Char} {u : Utf8.State} 
       obtain ⟨h1, h2⟩ := (Utf8.allows_range h c).mp hc
       exact ⟨c, h1, h2, hs⟩
 
-private def Covers (sp : Spelling) (d : Nat) (p : List UInt8) (r : Reader) : Prop :=
-  ∃ cs u s, Utf8.decode p = some (cs, u) ∧ Scan.run (Scan.start sp d) cs = some s ∧ s.allows u = true ∧
+private def Covers (d : Nat) (p : List UInt8) (r : Reader) : Prop :=
+  ∃ cs u s, Utf8.decode p = some (cs, u) ∧ Scan.run (Scan.start d) cs = some s ∧ s.allows u = true ∧
     r = ⟨p.length, u, s⟩
 
 private theorem run_append_char (st : Scan.State) (cs : List Char) (c : Char) :
@@ -97,8 +96,8 @@ private theorem bytes_snoc {q : List UInt8} {x : UInt8} {cs₀ : List Char} {u�
   rw [e₀, List.append_assoc] at e₁
   exact (List.append_cancel_left e₁).symm
 
-private theorem covers_prefix {sp : Spelling} {d : Nat} {q : List UInt8} {x : UInt8} {r' : Reader}
-    (h : Covers sp d (q ++ [x]) r') : ∃ r, Covers sp d q r := by
+private theorem covers_prefix {d : Nat} {q : List UInt8} {x : UInt8} {r' : Reader}
+    (h : Covers d (q ++ [x]) r') : ∃ r, Covers d q r := by
   obtain ⟨cs, u, s, hd, hs, hw, -⟩ := h
   rw [Utf8.decode_append] at hd
   cases hq : Utf8.decode q with
@@ -129,7 +128,7 @@ private theorem covers_prefix {sp : Spelling} {d : Nat} {q : List UInt8} {x : UI
       | some c =>
         simp only [Option.toList] at hs
         rw [run_append_char] at hs
-        cases hs₀ : Scan.run (Scan.start sp d) cs₀ with
+        cases hs₀ : Scan.run (Scan.start d) cs₀ with
         | none => rw [hs₀] at hs; cases hs
         | some s₀ =>
           rw [hs₀] at hs
@@ -148,15 +147,15 @@ private theorem covers_prefix {sp : Spelling} {d : Nat} {q : List UInt8} {x : UI
             simp only [Option.bind_some] at hs
             exact (state_allows hq h₀ s₀).mpr ⟨c, hall, by rw [hs]; rfl⟩
 
-private theorem foldlM_snoc (sp : Spelling) (d : Nat) (q : List UInt8) (x : UInt8) :
-    (q ++ [x]).foldlM Reader.step (Reader.start sp d) = q.foldlM Reader.step (Reader.start sp d) >>= (Reader.step · x) := by
+private theorem foldlM_snoc (d : Nat) (q : List UInt8) (x : UInt8) :
+    (q ++ [x]).foldlM Reader.step (Reader.start d) = q.foldlM Reader.step (Reader.start d) >>= (Reader.step · x) := by
   rw [List.foldlM_append]
-  cases q.foldlM Reader.step (Reader.start sp d) with
+  cases q.foldlM Reader.step (Reader.start d) with
   | error e => rfl
   | ok r => simp [List.foldlM_cons, List.foldlM_nil]
 
-private theorem covers_snoc {sp : Spelling} {d : Nat} {q : List UInt8} {x : UInt8} {r₀ r : Reader}
-    (h₀ : Covers sp d q r₀) : Reader.step r₀ x = .ok r ↔ Covers sp d (q ++ [x]) r := by
+private theorem covers_snoc {d : Nat} {q : List UInt8} {x : UInt8} {r₀ r : Reader}
+    (h₀ : Covers d q r₀) : Reader.step r₀ x = .ok r ↔ Covers d (q ++ [x]) r := by
   obtain ⟨cs₀, u₀, s₀, hq, hs₀, hw₀, rfl⟩ := h₀
   have hd : Utf8.decode (q ++ [x]) = (Utf8.step u₀ x).map fun t => (cs₀ ++ t.2.toList, t.1) := by
     rw [Utf8.decode_append, hq]; rfl
@@ -215,9 +214,9 @@ private theorem covers_snoc {sp : Spelling} {d : Nat} {q : List UInt8} {x : UInt
         rw [run_append_char, hs₀, Option.bind_some] at hs
         simp only [hs, hlen]
 
-private theorem fold_covers (sp : Spelling) (d : Nat) (p : List UInt8) (r : Reader) :
-    p.foldlM Reader.step (Reader.start sp d) = .ok r ↔ Covers sp d p r := by
-  suffices ∀ l : List UInt8, ∀ r, l.reverse.foldlM Reader.step (Reader.start sp d) = .ok r ↔ Covers sp d l.reverse r by
+private theorem fold_covers (d : Nat) (p : List UInt8) (r : Reader) :
+    p.foldlM Reader.step (Reader.start d) = .ok r ↔ Covers d p r := by
+  suffices ∀ l : List UInt8, ∀ r, l.reverse.foldlM Reader.step (Reader.start d) = .ok r ↔ Covers d l.reverse r by
     simpa using this p.reverse r
   intro l
   induction l with
@@ -227,7 +226,7 @@ private theorem fold_covers (sp : Spelling) (d : Nat) (p : List UInt8) (r : Read
     constructor
     · intro h
       cases h
-      exact ⟨[], .idle, Scan.start sp d, rfl, rfl, rfl, rfl⟩
+      exact ⟨[], .idle, Scan.start d, rfl, rfl, rfl, rfl⟩
     · rintro ⟨cs, u, s, h, hs, -, rfl⟩
       simp only [Utf8.decode_nil, Option.some.injEq, Prod.mk.injEq] at h
       obtain ⟨rfl, rfl⟩ := h
@@ -237,7 +236,7 @@ private theorem fold_covers (sp : Spelling) (d : Nat) (p : List UInt8) (r : Read
   | cons x l ih =>
     intro r
     rw [List.reverse_cons, foldlM_snoc]
-    cases hq : l.reverse.foldlM Reader.step (Reader.start sp d) with
+    cases hq : l.reverse.foldlM Reader.step (Reader.start d) with
     | error e =>
       simp only [bind, Except.bind, reduceCtorEq, false_iff]
       intro hc
@@ -249,35 +248,20 @@ private theorem fold_covers (sp : Spelling) (d : Nat) (p : List UInt8) (r : Read
 
 private theorem string_eq_ofList (s : String) : s = String.ofList s.toList := by simp
 
-private theorem spells_iff (sp : Spelling) (b : ByteArray) (v : Value) :
-    sp.Spells b v ↔ ∃ cs, String.fromUTF8? b = some (String.ofList cs) ∧ Spelled.Text sp cs v := by
-  cases sp with
-  | any =>
-    simp only [Spelling.Spells, Holds, Spelled.text_any]
-    constructor
-    · rintro ⟨s, hs, ht⟩
-      exact ⟨s.toList, by rw [← string_eq_ofList]; exact hs, ht⟩
-    · rintro ⟨cs, hs, ht⟩
-      exact ⟨_, hs, by simpa using ht⟩
-  | canonical =>
-    simp only [Spelling.Spells, Spelled.text_canonical]
-    constructor
-    · rintro ⟨hv, rfl⟩
-      refine ⟨(write v).toList, ?_, hv, rfl⟩
-      rw [← string_eq_ofList, Utf8.fromUTF8?_eq_some_iff]
-      exact Utf8.toList_toUTF8 _
-    · rintro ⟨cs, hs, hv, rfl⟩
-      refine ⟨hv, ?_⟩
-      rw [← string_eq_ofList, Utf8.fromUTF8?_eq_some_iff] at hs
-      apply ByteArray.ext
-      apply Array.ext'
-      rw [hs, ← Utf8.toList_toUTF8]
+private theorem holds_iff (b : ByteArray) (v : Value) :
+    Holds b v ↔ ∃ cs, String.fromUTF8? b = some (String.ofList cs) ∧ Rfc8259.Strict cs v := by
+  simp only [Holds, Rfc8259.text_iff_strict]
+  constructor
+  · rintro ⟨s, hs, ht⟩
+    exact ⟨s.toList, by rw [← string_eq_ofList]; exact hs, ht⟩
+  · rintro ⟨cs, hs, ht⟩
+    exact ⟨_, hs, by simpa using ht⟩
 
-private theorem begins_iff (sp : Spelling) (d : Nat) (p : ByteArray) :
-    sp.Begins d p ↔
-      ∃ cs u s, Utf8.decode p.data.toList = some (cs, u) ∧ Scan.run (Scan.start sp d) cs = some s ∧
+private theorem begins_iff (d : Nat) (p : ByteArray) :
+    Begins d p ↔
+      ∃ cs u s, Utf8.decode p.data.toList = some (cs, u) ∧ Scan.run (Scan.start d) cs = some s ∧
         s.allows u = true := by
-  simp only [Spelling.Begins, spells_iff]
+  simp only [Begins, holds_iff]
   constructor
   · rintro ⟨rest, v, ⟨cs', hstr, htext⟩, hdepth⟩
     obtain ⟨⟨cs, u⟩, hdec⟩ : ∃ t, Utf8.decode p.data.toList = some t :=
@@ -286,19 +270,19 @@ private theorem begins_iff (sp : Spelling) (d : Nat) (p : ByteArray) :
     rw [String.toList_ofList, ByteArray.data_append, Array.toList_append, Utf8.decode_eq hdec, List.append_assoc] at e₂
     obtain ⟨more, rfl, -⟩ := Utf8.encode_append_inj e₂
     have hext := (Utf8.decode_extend_fromUTF8 hdec more).mp ⟨rest, hstr⟩
-    obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp ((Scan.alive_run sp d cs).mpr ⟨more, v, htext, hdepth⟩)
+    obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp ((Scan.alive_run d cs).mpr ⟨more, v, htext, hdepth⟩)
     refine ⟨cs, u, s, hdec, hs, ?_⟩
     by_cases hu : u = .idle
     · subst hu; rfl
     · rcases hext with ⟨-, h⟩ | ⟨c, more', rfl, hc⟩
       · exact absurd h hu
-      · have halive := (Scan.alive_run sp d (cs ++ [c])).mpr ⟨more', v, by simpa using htext, hdepth⟩
+      · have halive := (Scan.alive_run d (cs ++ [c])).mpr ⟨more', v, by simpa using htext, hdepth⟩
         rw [run_append_char, hs, Option.bind_some] at halive
         exact (state_allows hdec hu s).mpr ⟨c, hc, halive⟩
   · rintro ⟨cs, u, s, hdec, hs, hw⟩
     by_cases hu : u = .idle
     · subst hu
-      obtain ⟨more, v, htext, hdepth⟩ := (Scan.alive_run sp d cs).mp (by rw [hs]; rfl)
+      obtain ⟨more, v, htext, hdepth⟩ := (Scan.alive_run d cs).mp (by rw [hs]; rfl)
       obtain ⟨rest, hrest⟩ := (Utf8.decode_extend_fromUTF8 hdec more).mpr (by
         cases more with
         | nil => exact .inl ⟨rfl, rfl⟩
@@ -306,33 +290,29 @@ private theorem begins_iff (sp : Spelling) (d : Nat) (p : ByteArray) :
       exact ⟨rest, v, ⟨_, hrest, htext⟩, hdepth⟩
     · obtain ⟨c, hc, hstep⟩ := (state_allows hdec hu s).mp hw
       obtain ⟨s', hs'⟩ := Option.isSome_iff_exists.mp hstep
-      have hrun : Scan.run (Scan.start sp d) (cs ++ [c]) = some s' := by
+      have hrun : Scan.run (Scan.start d) (cs ++ [c]) = some s' := by
         rw [run_append_char, hs, Option.bind_some, hs']
-      obtain ⟨more, v, htext, hdepth⟩ := (Scan.alive_run sp d (cs ++ [c])).mp (by rw [hrun]; rfl)
+      obtain ⟨more, v, htext, hdepth⟩ := (Scan.alive_run d (cs ++ [c])).mp (by rw [hrun]; rfl)
       obtain ⟨rest, hrest⟩ := (Utf8.decode_extend_fromUTF8 hdec (c :: more)).mpr (.inr ⟨c, more, rfl, hc⟩)
       exact ⟨rest, v, ⟨_, hrest, by simpa using htext⟩, hdepth⟩
 
-private theorem read_begins_reader (sp : Spelling) (maxDepth : Nat) (p : ByteArray) :
-    (∃ r, p.foldlM Reader.step (Reader.start sp maxDepth) = .ok r) ↔ sp.Begins maxDepth p := by
+theorem read_begins (maxDepth : Nat) (p : ByteArray) :
+    (∃ r, p.foldlM (Value.reader maxDepth).step (Value.reader maxDepth).start = .ok r) ↔ Begins maxDepth p := by
   rw [begins_iff]
-  simp only [byteArray_foldlM, fold_covers, Covers]
+  simp only [Value.reader, byteArray_foldlM, fold_covers, Covers]
   constructor
   · rintro ⟨r, cs, u, s, h₁, h₂, h₃, -⟩
     exact ⟨cs, u, s, h₁, h₂, h₃⟩
   · rintro ⟨cs, u, s, h₁, h₂, h₃⟩
     exact ⟨_, cs, u, s, h₁, h₂, h₃, rfl⟩
 
-theorem read_begins (maxDepth : Nat) (p : ByteArray) :
-    (∃ r, p.foldlM (Value.reader maxDepth).step (Value.reader maxDepth).start = .ok r) ↔ Begins maxDepth p :=
-  read_begins_reader .any maxDepth p
-
-private theorem fold_error (sp : Spelling) (d : Nat) (p : List UInt8) (e : ReadError)
-    (h : p.foldlM Reader.step (Reader.start sp d) = .error e) :
-    e.offset < p.length ∧ (∃ r, (p.take e.offset).foldlM Reader.step (Reader.start sp d) = .ok r) ∧
-      ¬ ∃ r, (p.take (e.offset + 1)).foldlM Reader.step (Reader.start sp d) = .ok r := by
-  suffices ∀ l : List UInt8, l.reverse.foldlM Reader.step (Reader.start sp d) = .error e →
-      e.offset < l.reverse.length ∧ (∃ r, (l.reverse.take e.offset).foldlM Reader.step (Reader.start sp d) = .ok r) ∧
-        ¬ ∃ r, (l.reverse.take (e.offset + 1)).foldlM Reader.step (Reader.start sp d) = .ok r by
+private theorem fold_error (d : Nat) (p : List UInt8) (e : ReadError)
+    (h : p.foldlM Reader.step (Reader.start d) = .error e) :
+    e.offset < p.length ∧ (∃ r, (p.take e.offset).foldlM Reader.step (Reader.start d) = .ok r) ∧
+      ¬ ∃ r, (p.take (e.offset + 1)).foldlM Reader.step (Reader.start d) = .ok r := by
+  suffices ∀ l : List UInt8, l.reverse.foldlM Reader.step (Reader.start d) = .error e →
+      e.offset < l.reverse.length ∧ (∃ r, (l.reverse.take e.offset).foldlM Reader.step (Reader.start d) = .ok r) ∧
+        ¬ ∃ r, (l.reverse.take (e.offset + 1)).foldlM Reader.step (Reader.start d) = .ok r by
     simpa using this p.reverse (by simpa using h)
   intro l
   induction l with
@@ -340,7 +320,7 @@ private theorem fold_error (sp : Spelling) (d : Nat) (p : List UInt8) (e : ReadE
   | cons x l ih =>
     intro h
     rw [List.reverse_cons, foldlM_snoc] at h
-    cases hq : l.reverse.foldlM Reader.step (Reader.start sp d) with
+    cases hq : l.reverse.foldlM Reader.step (Reader.start d) with
     | error e' =>
       rw [hq] at h
       cases h
@@ -352,7 +332,7 @@ private theorem fold_error (sp : Spelling) (d : Nat) (p : List UInt8) (e : ReadE
       rw [hq] at h
       have h' : Reader.step r₀ x = .error e := h
       have he := Reader.step_error h'
-      obtain ⟨cs, u, s, -, -, -, rfl⟩ := (fold_covers sp d _ r₀).mp hq
+      obtain ⟨cs, u, s, -, -, -, rfl⟩ := (fold_covers d _ r₀).mp hq
       simp only at he
       refine ⟨by simp only [List.reverse_cons, List.length_append, List.length_singleton]; omega, ?_, ?_⟩
       · rw [List.reverse_cons, he, List.take_left' rfl]
@@ -367,37 +347,6 @@ private theorem fold_error (sp : Spelling) (d : Nat) (p : List UInt8) (e : ReadE
 private theorem take_extract (b : ByteArray) (k : Nat) : (b.extract 0 k).data.toList = b.data.toList.take k := by
   simp [ByteArray.data_extract, List.extract_eq_take_drop]
 
-private theorem refuses_in (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (e : ReadError)
-    (h : Value.readIn sp maxDepth b = .error e) :
-    e.offset ≤ b.size ∧ sp.Begins maxDepth (b.extract 0 e.offset) ∧
-      (e.offset < b.size → ¬ sp.Begins maxDepth (b.extract 0 (e.offset + 1))) := by
-  have hsize : b.size = b.data.toList.length := (Array.length_toList (xs := b.data)).symm
-  rw [Value.readIn_eq, byteArray_foldlM] at h
-  cases hf : b.data.toList.foldlM Reader.step (Reader.start sp maxDepth) with
-  | error e' =>
-    rw [hf] at h
-    cases h
-    obtain ⟨hlt, hok, hno⟩ := fold_error _ _ _ _ hf
-    refine ⟨by omega, ?_, fun _ => ?_⟩
-    · rw [← read_begins_reader, byteArray_foldlM, take_extract]
-      exact hok
-    · rw [← read_begins_reader, byteArray_foldlM, take_extract]
-      exact hno
-  | ok r =>
-    rw [hf] at h
-    obtain ⟨cs, u, s, -, -, -, rfl⟩ := (fold_covers _ _ _ r).mp hf
-    have he : e.offset = b.size := by
-      have h' : Reader.finish ⟨b.data.toList.length, u, s⟩ = .error e := h
-      unfold Reader.finish at h'
-      simp only at h'
-      split at h'
-      · cases h'
-      · cases h'
-        exact hsize.symm
-    refine ⟨by omega, ?_, fun hlt => absurd hlt (by omega)⟩
-    rw [he, ByteArray.extract_zero_size, ← read_begins_reader, byteArray_foldlM]
-    exact ⟨_, hf⟩
-
 private theorem finish_ok {n : Nat} {u : Utf8.State} {s : Scan.State} {v : Value} :
     Reader.finish ⟨n, u, s⟩ = .ok v ↔ u = .idle ∧ Scan.finish s = some v := by
   unfold Reader.finish
@@ -408,23 +357,23 @@ private theorem finish_ok {n : Nat} {u : Utf8.State} {s : Scan.State} {v : Value
     | none => simp
     | some w => simp [eq_comm]
 
-private theorem read_ok (sp : Spelling) (d : Nat) (b : ByteArray) (v : Value) :
-    Value.readIn sp d b = .ok v ↔
+private theorem read_ok (d : Nat) (b : ByteArray) (v : Value) :
+    Value.read d b = .ok v ↔
       ∃ cs, Utf8.decode b.data.toList = some (cs, .idle) ∧
-        ((Scan.run (Scan.start sp d) cs).bind Scan.finish) = some v := by
-  rw [Value.readIn_eq, byteArray_foldlM]
-  cases hf : b.data.toList.foldlM Reader.step (Reader.start sp d) with
+        ((Scan.run (Scan.start d) cs).bind Scan.finish) = some v := by
+  rw [Value.read_eq, byteArray_foldlM]
+  cases hf : b.data.toList.foldlM Reader.step (Reader.start d) with
   | error e =>
     simp only [bind, Except.bind, reduceCtorEq, false_iff, not_exists, not_and]
     intro cs hd hfin
-    cases hs : Scan.run (Scan.start sp d) cs with
+    cases hs : Scan.run (Scan.start d) cs with
     | none => rw [hs] at hfin; cases hfin
     | some s =>
-      have := (fold_covers sp d _ _).mpr ⟨cs, .idle, s, hd, hs, rfl, rfl⟩
+      have := (fold_covers d _ _).mpr ⟨cs, .idle, s, hd, hs, rfl, rfl⟩
       rw [hf] at this
       cases this
   | ok r =>
-    obtain ⟨cs, u, s, hd, hs, -, rfl⟩ := (fold_covers _ _ _ r).mp hf
+    obtain ⟨cs, u, s, hd, hs, -, rfl⟩ := (fold_covers _ _ r).mp hf
     change Reader.finish _ = _ ↔ _
     rw [finish_ok]
     constructor
@@ -447,19 +396,15 @@ private theorem decode_idle_iff (b : ByteArray) (cs : List Char) :
     rw [Utf8.fromUTF8?_eq_some_iff, String.toList_ofList] at h
     rw [h, Utf8.decode_encode]
 
-private theorem spells_in (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (v : Value) :
-    Value.readIn sp maxDepth b = .ok v ↔ sp.Spells b v ∧ v.depth ≤ maxDepth := by
-  rw [read_ok, spells_iff]
+theorem read_text (maxDepth : Nat) (b : ByteArray) (v : Value) :
+    Value.read maxDepth b = .ok v ↔ Holds b v ∧ v.depth ≤ maxDepth := by
+  rw [read_ok, holds_iff]
   simp only [Scan.finish_run, decode_idle_iff]
   constructor
   · rintro ⟨cs, hd, hs, hdepth⟩
     exact ⟨⟨cs, hd, hs⟩, hdepth⟩
   · rintro ⟨⟨cs, hd, hs⟩, hdepth⟩
     exact ⟨cs, hd, hs, hdepth⟩
-
-theorem read_text (maxDepth : Nat) (b : ByteArray) (v : Value) :
-    Value.read maxDepth b = .ok v ↔ Holds b v ∧ v.depth ≤ maxDepth :=
-  spells_in .any maxDepth b v
 
 theorem Holds.valid {b : ByteArray} {v : Value} (h : Holds b v) : v.Valid := by
   obtain ⟨_, -, ht⟩ := h
@@ -499,18 +444,18 @@ theorem readCanonical_ok (maxDepth : Nat) (b : ByteArray) (v : Value) :
 theorem read_streams (maxDepth : Nat) (b : ByteArray) :
     Value.read maxDepth b =
       b.foldlM (Value.reader maxDepth).step (Value.reader maxDepth).start >>= (Value.reader maxDepth).finish := by
-  rw [Value.read, Value.readIn_eq]
+  rw [Value.read_eq]
   rfl
 
 private theorem not_begins_close (d : Nat) : ¬ Begins d ⟨#[93]⟩ := by
-  rw [show Begins d ⟨#[93]⟩ ↔ Spelling.any.Begins d ⟨#[93]⟩ from Iff.rfl, begins_iff]
+  rw [begins_iff]
   rintro ⟨cs, u, s, hd, hs, -⟩
   have hdec : Utf8.decode [93] = some ([']'], .idle) := by decide
   rw [hdec, Option.some.injEq, Prod.mk.injEq] at hd
   obtain ⟨rfl, -⟩ := hd
-  obtain ⟨rest, v, htext, -⟩ := (Scan.alive_run .any d [']']).mp (by rw [hs]; rfl)
+  obtain ⟨rest, v, htext, -⟩ := (Scan.alive_run d [']']).mp (by rw [hs]; rfl)
   have hread := (Rfc8259.read?_iff_text (String.ofList (']' :: rest)) v).mpr
-    (by simpa using Spelled.text_any.mp htext)
+    (by simpa using Rfc8259.text_iff_strict.mpr htext)
   revert hread
   simp [Rfc8259.read?, Rfc8259.read, Rfc8259.skipWs, Rfc8259.isWs, Rfc8259.value, Except.toOption, List.span,
     List.span.loop, Rfc8259.isNumberChar]
@@ -564,8 +509,33 @@ theorem read_begins_rejects_constant :
 
 theorem read_refuses (maxDepth : Nat) (b : ByteArray) (e : ReadError) (h : Value.read maxDepth b = .error e) :
     e.offset ≤ b.size ∧ Begins maxDepth (b.extract 0 e.offset) ∧
-      (e.offset < b.size → ¬ Begins maxDepth (b.extract 0 (e.offset + 1))) :=
-  refuses_in .any maxDepth b e h
+      (e.offset < b.size → ¬ Begins maxDepth (b.extract 0 (e.offset + 1))) := by
+  have hsize : b.size = b.data.toList.length := (Array.length_toList (xs := b.data)).symm
+  rw [Value.read_eq, byteArray_foldlM] at h
+  cases hf : b.data.toList.foldlM Reader.step (Reader.start maxDepth) with
+  | error e' =>
+    rw [hf] at h
+    cases h
+    obtain ⟨hlt, hok, hno⟩ := fold_error _ _ _ hf
+    refine ⟨by omega, ?_, fun _ => ?_⟩
+    · rw [← read_begins, byteArray_foldlM, take_extract]
+      exact hok
+    · rw [← read_begins, byteArray_foldlM, take_extract]
+      exact hno
+  | ok r =>
+    rw [hf] at h
+    obtain ⟨cs, u, s, -, -, -, rfl⟩ := (fold_covers _ _ r).mp hf
+    have he : e.offset = b.size := by
+      have h' : Reader.finish ⟨b.data.toList.length, u, s⟩ = .error e := h
+      unfold Reader.finish at h'
+      simp only at h'
+      split at h'
+      · cases h'
+      · cases h'
+        exact hsize.symm
+    refine ⟨by omega, ?_, fun hlt => absurd hlt (by omega)⟩
+    rw [he, ByteArray.extract_zero_size, ← read_begins, byteArray_foldlM]
+    exact ⟨_, hf⟩
 
 theorem read_refuses_rejects_start : kill% read_refuses (Value.read := fun _ _ => .error ⟨0, ""⟩) := by
   intro h

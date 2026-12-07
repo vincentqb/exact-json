@@ -184,7 +184,7 @@ def DecodeError.text : DecodeError → String
 
 def decoder {α : Type u} [FromValue α] (maxDepth : Nat) : ByteReader.{0} DecodeError α where
   State := Reader
-  start := Reader.start .any maxDepth
+  start := Reader.start maxDepth
   step r x := (Reader.step r x).mapError .read
   feed := Reader.feed
   finish r := decodeRead (Reader.finish r)

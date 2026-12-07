@@ -2,6 +2,7 @@ module
 
 public import ExactJSON.Utf8
 public import ExactJSON.Scanner
+public import ExactJSON.Render
 
 @[expose] public section
 
@@ -20,7 +21,7 @@ structure ReaderState where
 
 abbrev Reader : Type := ReaderState
 
-def Reader.start (sp : Spelling) (maxDepth : Nat) : Reader := ⟨0, .idle, Scan.start sp maxDepth⟩
+def Reader.start (maxDepth : Nat) : Reader := ⟨0, .idle, Scan.start maxDepth⟩
 
 @[inline] def Reader.step (r : Reader) (x : UInt8) : Except ReadError Reader :=
   match Utf8.step r.utf8 x with
@@ -206,48 +207,45 @@ private theorem gapRun_spec (b : ByteArray) (i : Nat) :
 
 @[noinline] private def takeHeld (st : Scan.State) : String × Scan.State :=
   match st.mode with
-  | .string _ held _ _ => (held, { st with mode := .value })
+  | .string _ held _ => (held, { st with mode := .value })
   | _ => ("", st)
 
-@[inline] private def allowsIn (sp : Spelling) (e : Scan.Escape) (o : Scan.Order) : Utf8.State → Bool
+@[inline] private def allowsIn (e : Scan.Escape) : Utf8.State → Bool
   | .idle => true
   | .pending _ lo hi _ =>
-    match sp, e with
-    | .any, .none => Scan.wide .any lo hi
-    | .canonical, .none => Scan.wide .canonical (max lo (Scan.floor o)) hi
-    | _, _ => false
+    match e with
+    | .none => Scan.wide lo hi
+    | _ => false
 
 @[inline] private def isClose : Scan.Escape → Char → Bool
   | .none, c => c == '"'
   | _, _ => false
 
 private inductive StrEnd where
-  | fail (i : Nat) (x : UInt8) (u : Utf8.State) (held : String) (e : Scan.Escape) (o : Scan.Order)
-  | stop (i : Nat) (u : Utf8.State) (held : String) (e : Scan.Escape) (o : Scan.Order)
+  | fail (i : Nat) (x : UInt8) (u : Utf8.State) (held : String) (e : Scan.Escape)
+  | stop (i : Nat) (u : Utf8.State) (held : String) (e : Scan.Escape)
 
-private def strLoop (b : ByteArray) (sp : Spelling) (i : Nat) (u : Utf8.State) (held : String) (e : Scan.Escape)
-    (o : Scan.Order) : StrEnd :=
+private def strLoop (b : ByteArray) (i : Nat) (u : Utf8.State) (held : String) (e : Scan.Escape) : StrEnd :=
   if h : i < b.size then
     match Utf8.step u b[i] with
-    | none => .fail i b[i] u held e o
-    | some (u', none) => if allowsIn sp e o u' then strLoop b sp (i + 1) u' held e o else .fail i b[i] u held e o
+    | none => .fail i b[i] u held e
+    | some (u', none) => if allowsIn e u' then strLoop b (i + 1) u' held e else .fail i b[i] u held e
     | some (u', some c) =>
-      if isClose e c then .stop i u held e o
+      if isClose e c then .stop i u held e
       else
-        match Scan.strChar sp held e o c with
-        | some (held', e', o') => strLoop b sp (i + 1) u' held' e' o'
-        | none => .fail i b[i] u held e o
-  else .stop i u held e o
+        match Scan.strChar held e c with
+        | some (held', e') => strLoop b (i + 1) u' held' e'
+        | none => .fail i b[i] u held e
+  else .stop i u held e
 termination_by b.size - i
 
 private def StrEnd.pos : StrEnd → Nat
-  | .fail i _ _ _ _ _ => i
-  | .stop i _ _ _ _ => i
+  | .fail i _ _ _ _ => i
+  | .stop i _ _ _ => i
 
-private theorem strLoop_pos (b : ByteArray) (sp : Spelling) (i : Nat) (u : Utf8.State) (held : String)
-    (e : Scan.Escape) (o : Scan.Order) :
-    i ≤ (strLoop b sp i u held e o).pos ∧ (strLoop b sp i u held e o).pos ≤ max i b.size := by
-  fun_induction strLoop b sp i u held e o <;> simp_all [StrEnd.pos] <;> omega
+private theorem strLoop_pos (b : ByteArray) (i : Nat) (u : Utf8.State) (held : String) (e : Scan.Escape) :
+    i ≤ (strLoop b i u held e).pos ∧ (strLoop b i u held e).pos ≤ max i b.size := by
+  fun_induction strLoop b i u held e <;> simp_all [StrEnd.pos] <;> omega
 
 private inductive Ran where
   | ok (j : Nat) (r : Reader)
@@ -259,18 +257,18 @@ private def Reader.runString (b : ByteArray) (i : Nat) (r : Reader) : Ran :=
   match r with
   | ⟨off, u, st⟩ =>
     match st.mode with
-    | .string key _ e o =>
+    | .string key _ e =>
       match takeHeld st with
       | (held, st') =>
-        match strLoop b st'.spelling i u held e o with
-        | .fail j x u' held' e' o' => .stuck j ⟨off + (j - i), u', { st' with mode := .string key held' e' o' }⟩ x
-        | .stop j u' held' e' o' => .ok j ⟨off + (j - i), u', { st' with mode := .string key held' e' o' }⟩
+        match strLoop b i u held e with
+        | .fail j x u' held' e' => .stuck j ⟨off + (j - i), u', { st' with mode := .string key held' e' }⟩ x
+        | .stop j u' held' e' => .ok j ⟨off + (j - i), u', { st' with mode := .string key held' e' }⟩
     | _ => .ok i ⟨off, u, st⟩
 
 @[inline] private def gapMode (st : Scan.State) : Bool :=
-  match st.spelling, st.mode with
-  | .any, .value | .any, .key | .any, .colon | .any, .after => true
-  | _, _ => false
+  match st.mode with
+  | .value | .key | .colon | .after => true
+  | _ => false
 
 private def Reader.slowRun (b : ByteArray) (i : Nat) (r : Reader) : Ran :=
   if h : i < b.size then
@@ -355,58 +353,50 @@ private theorem step_char {off : Nat} {u u' : Utf8.State} {S : Scan.State} {x : 
       | none => .error ⟨off, "no JSON text within the depth limit goes on with this character"⟩ := by
   simp only [Reader.step, h]
 
-private theorem allows_string {S : Scan.State} {sp : Spelling} {key : Bool} {held : String} {e : Scan.Escape}
-    {o : Scan.Order} {u : Utf8.State} (hsp : S.spelling = sp) :
-    ({ S with mode := .string key held e o } : Scan.State).allows u = allowsIn sp e o u := by
-  obtain ⟨sp', budget, frames, result, mode⟩ := S
-  simp only at hsp
-  subst hsp
+private theorem allows_string {S : Scan.State} {key : Bool} {held : String} {e : Scan.Escape} {u : Utf8.State} :
+    ({ S with mode := .string key held e } : Scan.State).allows u = allowsIn e u := by
   cases u with
   | idle => rfl
-  | pending bs lo hi r =>
-    cases sp' <;> cases e <;> rfl
+  | pending bs lo hi r => cases e <;> rfl
 
-private theorem scan_step_string {S : Scan.State} {sp : Spelling} {key : Bool} {held : String} {e : Scan.Escape}
-    {o : Scan.Order} {c : Char} (hsp : S.spelling = sp) (hc : isClose e c = false) :
-    Scan.step { S with mode := .string key held e o } c =
-      (Scan.strChar sp held e o c).map fun p => { S with mode := .string key p.1 p.2.1 p.2.2 } := by
-  obtain ⟨sp', budget, frames, result, mode⟩ := S
-  simp only at hsp
-  subst hsp
+private theorem scan_step_string {S : Scan.State} {key : Bool} {held : String} {e : Scan.Escape} {c : Char}
+    (hc : isClose e c = false) :
+    Scan.step { S with mode := .string key held e } c =
+      (Scan.strChar held e c).map fun p => { S with mode := .string key p.1 p.2 } := by
+  obtain ⟨budget, frames, result, mode⟩ := S
   cases e with
   | none =>
     have hq : c ≠ '"' := by simpa [isClose] using hc
     simp [Scan.step, Scan.stepString, Scan.strStep, hq]
   | _ => simp [Scan.step, Scan.stepString, Scan.strStep]
 
-private theorem strLoop_spec (b : ByteArray) (sp : Spelling) (i : Nat) (u : Utf8.State) (held : String)
-    (e : Scan.Escape) (o : Scan.Order) :
-    ∀ (S : Scan.State) (key : Bool) (off : Nat), S.spelling = sp →
-      match strLoop b sp i u held e o with
-      | .fail j x u' held' e' o' =>
+private theorem strLoop_spec (b : ByteArray) (i : Nat) (u : Utf8.State) (held : String) (e : Scan.Escape) :
+    ∀ (S : Scan.State) (key : Bool) (off : Nat),
+      match strLoop b i u held e with
+      | .fail j x u' held' e' =>
         (∃ h : j < b.size, b[j] = x) ∧
-          ((b.data.toList.drop i).take (j - i)).foldlM Reader.step ⟨off, u, { S with mode := .string key held e o }⟩ =
-            .ok ⟨off + (j - i), u', { S with mode := .string key held' e' o' }⟩ ∧
-          ∃ err, Reader.step ⟨off + (j - i), u', { S with mode := .string key held' e' o' }⟩ x = .error err
-      | .stop j u' held' e' o' =>
-        ((b.data.toList.drop i).take (j - i)).foldlM Reader.step ⟨off, u, { S with mode := .string key held e o }⟩ =
-          .ok ⟨off + (j - i), u', { S with mode := .string key held' e' o' }⟩ := by
-  fun_induction strLoop b sp i u held e o with
-  | case1 i u held e o h hu =>
-    intro S key off hsp
+          ((b.data.toList.drop i).take (j - i)).foldlM Reader.step ⟨off, u, { S with mode := .string key held e }⟩ =
+            .ok ⟨off + (j - i), u', { S with mode := .string key held' e' }⟩ ∧
+          ∃ err, Reader.step ⟨off + (j - i), u', { S with mode := .string key held' e' }⟩ x = .error err
+      | .stop j u' held' e' =>
+        ((b.data.toList.drop i).take (j - i)).foldlM Reader.step ⟨off, u, { S with mode := .string key held e }⟩ =
+          .ok ⟨off + (j - i), u', { S with mode := .string key held' e' }⟩ := by
+  fun_induction strLoop b i u held e with
+  | case1 i u held e h hu =>
+    intro S key off
     refine ⟨⟨h, rfl⟩, by simp; rfl, ?_⟩
     rw [Nat.sub_self, Nat.add_zero, step_none hu]
     exact ⟨_, rfl⟩
-  | case2 i u held e o h u' hu ha ih =>
-    intro S key off hsp
-    have ih := ih S key (off + 1) hsp
-    have hp := strLoop_pos b sp (i + 1) u' held e o
-    have hstep : Reader.step ⟨off, u, { S with mode := .string key held e o }⟩ b[i] =
-        .ok ⟨off + 1, u', { S with mode := .string key held e o }⟩ := by
-      rw [step_pending hu, allows_string hsp, ite_eq_left ha]
+  | case2 i u held e h u' hu ha ih =>
+    intro S key off
+    have ih := ih S key (off + 1)
+    have hp := strLoop_pos b (i + 1) u' held e
+    have hstep : Reader.step ⟨off, u, { S with mode := .string key held e }⟩ b[i] =
+        .ok ⟨off + 1, u', { S with mode := .string key held e }⟩ := by
+      rw [step_pending hu, allows_string, ite_eq_left ha]
     revert ih hp
-    cases strLoop b sp (i + 1) u' held e o with
-    | fail j x u'' held' e' o' =>
+    cases strLoop b (i + 1) u' held e with
+    | fail j x u'' held' e' =>
       intro ih hp
       dsimp only [StrEnd.pos] at hp ih ⊢
       obtain ⟨hx, hf, err, he⟩ := ih
@@ -415,32 +405,32 @@ private theorem strLoop_spec (b : ByteArray) (sp : Spelling) (i : Nat) (u : Utf8
       rw [drop_cons h, show j - i = (j - (i + 1)) + 1 by omega, List.take_succ_cons, List.foldlM_cons, hstep,
         show off + ((j - (i + 1)) + 1) = off + 1 + (j - (i + 1)) by omega]
       exact hf
-    | stop j u'' held' e' o' =>
+    | stop j u'' held' e' =>
       intro ih hp
       dsimp only [StrEnd.pos] at hp ih ⊢
       rw [drop_cons h, show j - i = (j - (i + 1)) + 1 by omega, List.take_succ_cons, List.foldlM_cons, hstep,
         show off + ((j - (i + 1)) + 1) = off + 1 + (j - (i + 1)) by omega]
       exact ih
-  | case3 i u held e o h u' hu ha =>
-    intro S key off hsp
+  | case3 i u held e h u' hu ha =>
+    intro S key off
     refine ⟨⟨h, rfl⟩, by simp; rfl, ?_⟩
-    rw [Nat.sub_self, Nat.add_zero, step_pending hu, allows_string hsp]
+    rw [Nat.sub_self, Nat.add_zero, step_pending hu, allows_string]
     simp [ha]
-  | case4 i u held e o h u' c hu hc =>
-    intro S key off hsp
+  | case4 i u held e h u' c hu hc =>
+    intro S key off
     simp
     rfl
-  | case5 i u held e o h u' c hu hc held' e' o' hs ih =>
-    intro S key off hsp
-    have ih := ih S key (off + 1) hsp
-    have hp := strLoop_pos b sp (i + 1) u' held' e' o'
-    have hstep : Reader.step ⟨off, u, { S with mode := .string key held e o }⟩ b[i] =
-        .ok ⟨off + 1, u', { S with mode := .string key held' e' o' }⟩ := by
-      rw [step_char hu, scan_step_string hsp (by simpa using hc), hs]
+  | case5 i u held e h u' c hu hc held' e' hs ih =>
+    intro S key off
+    have ih := ih S key (off + 1)
+    have hp := strLoop_pos b (i + 1) u' held' e'
+    have hstep : Reader.step ⟨off, u, { S with mode := .string key held e }⟩ b[i] =
+        .ok ⟨off + 1, u', { S with mode := .string key held' e' }⟩ := by
+      rw [step_char hu, scan_step_string (by simpa using hc), hs]
       rfl
     revert ih hp
-    cases strLoop b sp (i + 1) u' held' e' o' with
-    | fail j x u'' held'' e'' o'' =>
+    cases strLoop b (i + 1) u' held' e' with
+    | fail j x u'' held'' e'' =>
       intro ih hp
       dsimp only [StrEnd.pos] at hp ih ⊢
       obtain ⟨hx, hf, err, he⟩ := ih
@@ -449,19 +439,19 @@ private theorem strLoop_spec (b : ByteArray) (sp : Spelling) (i : Nat) (u : Utf8
       rw [drop_cons h, show j - i = (j - (i + 1)) + 1 by omega, List.take_succ_cons, List.foldlM_cons, hstep,
         show off + ((j - (i + 1)) + 1) = off + 1 + (j - (i + 1)) by omega]
       exact hf
-    | stop j u'' held'' e'' o'' =>
+    | stop j u'' held'' e'' =>
       intro ih hp
       dsimp only [StrEnd.pos] at hp ih ⊢
       rw [drop_cons h, show j - i = (j - (i + 1)) + 1 by omega, List.take_succ_cons, List.foldlM_cons, hstep,
         show off + ((j - (i + 1)) + 1) = off + 1 + (j - (i + 1)) by omega]
       exact ih
-  | case6 i u held e o h u' c hu hc hs =>
-    intro S key off hsp
+  | case6 i u held e h u' c hu hc hs =>
+    intro S key off
     refine ⟨⟨h, rfl⟩, by simp; rfl, ?_⟩
-    rw [Nat.sub_self, Nat.add_zero, step_char hu, scan_step_string hsp (by simpa using hc), hs]
+    rw [Nat.sub_self, Nat.add_zero, step_char hu, scan_step_string (by simpa using hc), hs]
     exact ⟨_, rfl⟩
-  | case7 i u held e o h =>
-    intro S key off hsp
+  | case7 i u held e h =>
+    intro S key off
     simp
     rfl
 
@@ -553,11 +543,11 @@ private theorem step_gap {off : Nat} {st : Scan.State} {x : UInt8} (hx : gapByte
     omega
   have hlt : x.toNat < 0x80 := by omega
   have hu : Utf8.step .idle x = some (.idle, some (Char.ofNat x.toNat)) := by simp [Utf8.step, hlt]
-  have hc : Scan.gap .any (Char.ofNat x.toNat) = true := by
+  have hc : Scan.gap (Char.ofNat x.toNat) = true := by
     rcases hx' with h | h | h | h <;> rw [h] <;> decide
   rw [step_char hu]
-  obtain ⟨sp, budget, frames, result, mode⟩ := st
-  cases sp <;> cases mode <;> simp_all [gapMode, Scan.step, Scan.stepValue, Scan.stepKey, Scan.stepColon, Scan.stepAfter]
+  obtain ⟨budget, frames, result, mode⟩ := st
+  cases mode <;> simp_all [gapMode, Scan.step, Scan.stepValue, Scan.stepKey, Scan.stepColon, Scan.stepAfter]
 
 private theorem fold_gap : ∀ (xs : List UInt8) (off : Nat) (st : Scan.State), gapMode st = true →
     (∀ x ∈ xs, gapByte x = true) → xs.foldlM Reader.step ⟨off, .idle, st⟩ = .ok ⟨off + xs.length, .idle, st⟩
@@ -592,22 +582,22 @@ private theorem runString_sound : Sound Reader.runString := by
   intro b i r
   obtain ⟨off, u, st⟩ := r
   cases hm : st.mode
-  case string key held e o =>
+  case string key held e =>
     have ht : takeHeld st = (held, { st with mode := .value }) := by simp [takeHeld, hm]
-    have hS : ({ st with mode := .string key held e o } : Scan.State) = st := by
+    have hS : ({ st with mode := .string key held e } : Scan.State) = st := by
       cases st
       simp_all
-    have hspec := strLoop_spec b st.spelling i u held e o st key off rfl
+    have hspec := strLoop_spec b i u held e st key off
     rw [hS] at hspec
-    have hp := strLoop_pos b st.spelling i u held e o
+    have hp := strLoop_pos b i u held e
     simp only [Reader.runString, hm, ht]
     revert hspec hp
-    cases strLoop b st.spelling i u held e o with
-    | fail j x u' held' e' o' =>
+    cases strLoop b i u held e with
+    | fail j x u' held' e' =>
       intro h hp
       obtain ⟨hx, hf, err, he⟩ := h
       exact ⟨hp.1, hx, hf, err, he⟩
-    | stop j u' held' e' o' => intro h hp; exact ⟨hp.1, hp.2, h⟩
+    | stop j u' held' e' => intro h hp; exact ⟨hp.1, hp.2, h⟩
   all_goals
     simp only [Reader.runString, hm]
     exact runs_stay b i _
@@ -705,26 +695,22 @@ end
 
 namespace ExactJSON
 
-@[inline] def Value.readerIn (sp : Spelling) (maxDepth : Nat) : ByteReader.{0} ReadError Value where
+/-- The reader of one JSON text, of a value nested at most `maxDepth` deep. -/
+@[inline] def Value.reader (maxDepth : Nat) : ByteReader.{0} ReadError Value where
   State := Reader
-  start := Reader.start sp maxDepth
+  start := Reader.start maxDepth
   step := Reader.step
   feed := Reader.feed
   finish := Reader.finish
   feed_eq := Reader.feed_eq
 
-def Value.readIn (sp : Spelling) (maxDepth : Nat) (b : ByteArray) : Except ReadError Value :=
-  (Value.readerIn sp maxDepth).fold (Reader.start sp maxDepth) b >>= Reader.finish
-
-theorem Value.readIn_eq (sp : Spelling) (maxDepth : Nat) (b : ByteArray) :
-    Value.readIn sp maxDepth b = b.foldlM Reader.step (Reader.start sp maxDepth) >>= Reader.finish :=
-  congrArg (· >>= Reader.finish) (ByteReader.fold_eq (Value.readerIn sp maxDepth) (Reader.start sp maxDepth) b)
-
-/-- The reader of one JSON text, of a value nested at most `maxDepth` deep. -/
-@[inline] def Value.reader (maxDepth : Nat) : ByteReader.{0} ReadError Value := Value.readerIn .any maxDepth
-
 /-- Reads one JSON text, of a value nested at most `maxDepth` deep. -/
-def Value.read (maxDepth : Nat) (b : ByteArray) : Except ReadError Value := Value.readIn .any maxDepth b
+def Value.read (maxDepth : Nat) (b : ByteArray) : Except ReadError Value :=
+  (Value.reader maxDepth).fold (Reader.start maxDepth) b >>= Reader.finish
+
+theorem Value.read_eq (maxDepth : Nat) (b : ByteArray) :
+    Value.read maxDepth b = b.foldlM Reader.step (Reader.start maxDepth) >>= Reader.finish :=
+  congrArg (· >>= Reader.finish) (ByteReader.fold_eq (Value.reader maxDepth) (Reader.start maxDepth) b)
 
 /-- The first index at which `a` and `b` differ, or the size of the shorter when one begins the other. -/
 def firstDifference (a b : ByteArray) : Nat :=
