@@ -226,24 +226,6 @@ theorem lines_reset_rejects_unrestarted :
   revert this
   decide
 
-private theorem split_lines : ∀ xs : List UInt8, ∃ (lines : List (List UInt8)) (rest : List UInt8),
-    xs = (lines.map (· ++ [10])).flatten ++ rest ∧ (∀ l ∈ lines, 10 ∉ l) ∧ 10 ∉ rest
-  | [] => ⟨[], [], by simp, by simp, by simp⟩
-  | x :: xs => by
-    obtain ⟨lines, rest, rfl, hlines, hrest⟩ := split_lines xs
-    by_cases hx : x = 10
-    · subst hx
-      exact ⟨[] :: lines, rest, by simp, by simpa using hlines, hrest⟩
-    · cases lines with
-      | nil => exact ⟨[], x :: rest, by simp, by simp, by simp [Ne.symm hx, hrest]⟩
-      | cons l ls =>
-        refine ⟨(x :: l) :: ls, rest, by simp, ?_, hrest⟩
-        intro m hm
-        simp only [List.mem_cons] at hm
-        rcases hm with rfl | hm
-        · simp [Ne.symm hx, hlines l (List.mem_cons_self ..)]
-        · exact hlines m (List.mem_cons_of_mem _ hm)
-
 private theorem mapM_ok {α γ ε : Type} (f : α → Except ε γ) :
     ∀ (l : List α) (ys : List γ), l.mapM f = .ok ys ↔ l.map f = ys.map .ok
   | [], ys => by cases ys <;> simp [pure, Except.pure]
@@ -294,19 +276,18 @@ private theorem mapM_lines {ε : Type} {β : Type w} (g : List UInt8 → Except 
 theorem ByteReader.eachLine_eq {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (f : ByteArray → Except ε β)
     (hf : ∀ l : List UInt8, (l.foldlM r.step r.start).bind r.finish = f ⟨l.toArray⟩) (b : ByteArray) :
     r.eachLine b = readEachLine f b := by
-  obtain ⟨lines, rest, hb, hlines, hrest⟩ := split_lines b.data.toList
-  have hout := lines_stream r lines rest hlines hrest
-  have hfin := lines_finish r lines rest hlines hrest
-  have hsplit := splitLines_framed lines rest hlines hrest
-  rw [← hb] at hout hfin hsplit
+  obtain ⟨hb, hlines, hrest⟩ := splitLines_sound b.data.toList
+  have hout := lines_stream r _ _ hlines hrest
+  have hfin := lines_finish r _ _ hlines hrest
+  rw [← hb] at hout hfin
   dsimp only [ByteReader.eachLine, readEachLine]
-  rw [r.lines.feed_eq, hsplit]
+  rw [r.lines.feed_eq]
   dsimp only
   rw [hout, hfin, Array.zipIdx_toArray, List.mapM_toArray, mapM_lines]
   simp only [hf]
-  cases (lines.zipIdx).mapM (fun (l, i) => (f ⟨l.toArray⟩).mapError (LinesError.line i)) with
+  cases ((splitLines b.data.toList).1.zipIdx).mapM (fun (l, i) => (f ⟨l.toArray⟩).mapError (LinesError.line i)) with
   | error e => rfl
-  | ok vs => by_cases h : rest = [] <;> simp [h, Functor.map, Except.map]
+  | ok vs => by_cases h : (splitLines b.data.toList).2 = [] <;> simp [h, Functor.map, Except.map]
 
 theorem readLines_eq (maxDepth : Nat) (b : ByteArray) :
     Value.readLines maxDepth b = readEachLine (Value.read maxDepth) b :=
@@ -340,7 +321,9 @@ theorem readLines_stream (maxDepth : Nat) (b : ByteArray) (vs : Array Value)
     funext l
     exact read_list maxDepth _
   · intro hout
-    obtain ⟨lines, rest, hb, hlines, hrest⟩ := split_lines b.data.toList
+    obtain ⟨hb, hlines, hrest⟩ := splitLines_sound b.data.toList
+    generalize (splitLines b.data.toList).1 = lines at hb hlines
+    generalize (splitLines b.data.toList).2 = rest at hb hrest
     have hr : rest = [] := by
       rcases List.eq_nil_or_concat rest with h | ⟨L, x, h⟩
       · exact h
