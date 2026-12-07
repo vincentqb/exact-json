@@ -606,4 +606,10 @@ private theorem membersSorted_of_valid : (members : List (String × Value)) → 
 
 end
 
+
+/-- The rendering of a valid value holds that value. -/
+theorem read?_render_of_valid {v : Value} (hv : v.Valid) : Rfc8259.read? v.render = some v := by
+  obtain ⟨hs, hd⟩ := sorted_of_valid v hv
+  simp [spec_read_render_sorted, hd, hs]
+
 end ExactJSON

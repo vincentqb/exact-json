@@ -1,6 +1,7 @@
 module
 
 public import ExactJSON.Canonical
+public import ExactJSON.Spelling
 public import ExactJSON.Render
 public import ExactJSON.Rfc8259Reader
 public import Std.Data.TreeSet

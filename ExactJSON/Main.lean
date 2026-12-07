@@ -16,9 +16,9 @@ def usage : String :=
   "  write the canonical text of the JSON text (or of each line)\n" ++
   "  values nested deeper than N (by default 1000) are rejected\n"
 
-def readValue (sp : Spelling) (maxDepth : Nat) : IO (Except String Value) := do
+def readValue (maxDepth : Nat) : IO (Except String Value) := do
   let stdin ← IO.getStdin
-  let reader := Value.reader sp maxDepth
+  let reader := Value.reader maxDepth
   let mut state : Except ReadError Reader := .ok reader.start
   repeat
     let chunk ← stdin.read 65536
@@ -28,9 +28,9 @@ def readValue (sp : Spelling) (maxDepth : Nat) : IO (Except String Value) := do
     | .error _ => break
   return (state.bind reader.finish).mapError ReadError.text
 
-def readLinesStream (sp : Spelling) (maxDepth : Nat) (emit : Value → IO Unit) : IO (Except String Nat) := do
+def readLinesStream (maxDepth : Nat) (emit : Value → IO Unit) : IO (Except String Nat) := do
   let stdin ← IO.getStdin
-  let reader := (Value.reader sp maxDepth).lines
+  let reader := (Value.reader maxDepth).lines
   let mut lines : Lines Reader := reader.start
   let mut count := 0
   repeat
@@ -48,6 +48,37 @@ def readLinesStream (sp : Spelling) (maxDepth : Nat) (emit : Value → IO Unit) 
   | none => return .ok count
   | some _ => return .error ((LinesError.unended (ε := ReadError)).text ReadError.text)
 
+/-- Checks that standard input is canonical JSON Lines, a line at a time. -/
+def checkLinesStream (maxDepth : Nat) : IO (Except String Nat) := do
+  let stdin ← IO.getStdin
+  let mut line := ByteArray.empty
+  let mut count := 0
+  repeat
+    let chunk ← stdin.read 65536
+    if chunk.isEmpty then break
+    let mut start := 0
+    for h : i in [0:chunk.size] do
+      if chunk[i]'h.2.1 = 10 then
+        line := line ++ chunk.extract start i
+        match Value.readCanonical maxDepth line with
+        | .ok _ => count := count + 1
+        | .error e => return .error ((LinesError.line count e).text ReadError.text)
+        line := .empty
+        start := i + 1
+    line := line ++ chunk.extract start chunk.size
+  if line.isEmpty then return .ok count
+  else return .error ((LinesError.unended (ε := ReadError)).text ReadError.text)
+
+/-- The lines of `b`, each without its line feed. -/
+def lineSlices (b : ByteArray) : Array ByteArray := Id.run do
+  let mut out := #[]
+  let mut start := 0
+  for h : i in [0:b.size] do
+    if b[i]'h.2.1 = 10 then
+      out := out.push (b.extract start i)
+      start := i + 1
+  return out
+
 def readBytes : IO ByteArray := do
   let stdin ← IO.getStdin
   let mut bytes := ByteArray.empty
@@ -63,16 +94,20 @@ def checkAs (α : Type) [ToValue α] [FromValue α] (value : Bool) (maxDepth : N
     Except String Nat :=
   if value then do
     let a ← (decode (α := α) maxDepth b).mapError DecodeError.text
-    let v ← (Value.read .canonical maxDepth b).mapError ReadError.text
-    if toValue a == v then pure 1 else throw s!"not the text of a value of this type: it would be written {encode a}"
+    if (encode a).toUTF8 = b then return 1
+    let v ← (Value.readCanonical maxDepth b).mapError ReadError.text
+    if toValue a == v then throw "the decoded value is written differently"
+    throw s!"not the text of a value of this type: it would be written {encode a}"
   else do
     let as ← (decodeLines (α := α) maxDepth b).mapError (LinesError.text DecodeError.text)
-    if (encodeLines as).toUTF8 == b then pure as.size
-    else
-      let vs ← (Value.readLines .canonical maxDepth b).mapError (LinesError.text ReadError.text)
-      match ((as.zip vs).toList.zipIdx.find? fun ((a, v), _) => !(toValue a == v)) with
-      | some ((a, _), i) => throw s!"line {i + 1}: not the text of a value of this type: it would be written {encode a}"
-      | none => throw "the decoded lines are written differently"
+    if (encodeLines as).toUTF8 = b then return as.size
+    let vs ← (Value.readLines maxDepth b).mapError (LinesError.text ReadError.text)
+    for ((a, v), l, i) in (as.zip vs).zip ((lineSlices b).zipIdx) do
+      let c := v.render.toUTF8
+      if c ≠ l then throw ((LinesError.line i (notCanonical c l)).text ReadError.text)
+      if !(toValue a == v) then
+        throw s!"line {i + 1}: not the text of a value of this type: it would be written {encode a}"
+    throw "the decoded lines are written differently"
 
 def typedCheck : String → Option (Bool → Nat → ByteArray → Except String Nat)
   | "String" => some (checkAs String)
@@ -130,9 +165,9 @@ def main (args : List String) : IO UInt32 := do
       | _ => none)
       | do IO.eprint usage; return 2
     let result : Except String Unit ←
-      if lines then (·.map fun _ => ()) <$> readLinesStream .any maxDepth fun v => IO.print (Value.renderLines #[v])
+      if lines then (·.map fun _ => ()) <$> readLinesStream maxDepth fun v => IO.print (Value.renderLines #[v])
       else do
-        match ← readValue .any maxDepth with
+        match ← readValue maxDepth with
         | .ok v =>
           IO.print (Value.renderLines #[v])
           pure (.ok ())
@@ -149,8 +184,8 @@ def main (args : List String) : IO UInt32 := do
       | rest => (false, rest)
     match flags with
     | [] =>
-      if value then finish ((← readValue .canonical maxDepth).map fun _ => 1)
-      else finish (← readLinesStream .canonical maxDepth fun _ => pure ())
+      if value then finish (((Value.readCanonical maxDepth (← readBytes)).map fun _ => 1).mapError ReadError.text)
+      else finish (← checkLinesStream maxDepth)
     | ["--as", type] =>
       match typedCheck type with
       | some check => finish (check value maxDepth (← readBytes))

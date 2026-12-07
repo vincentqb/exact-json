@@ -100,7 +100,7 @@ example : labels ["a", "b", "c", "d"] = labels ["c", "a", "d", "b"] := by decide
 
 #guard encode ({ labels := labels ["team", "env"], counts? := none } : Tagged) ==
   "{\"labels\":{\"env\":\"env!\",\"team\":\"team!\"}}"
-#guard !(decodeText "{\"labels\":{\"b\":\"x\",\"a\":\"y\"}}" : Except String Tagged).isOk
+#guard (decodeText "{\"labels\":{\"b\":\"x\",\"a\":\"y\"}}" : Except String Tagged).isOk
 
 #guard encode ({} : Empty0) == "{}"
 #guard encode ({ fst := 1, snd? := some "s" } : Pair Nat String) == "{\"fst\":1,\"snd\":\"s\"}"

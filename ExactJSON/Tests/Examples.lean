@@ -5,14 +5,14 @@ meta import ExactJSON
 
 open ExactJSON
 
-def parseText (s : String) : Except String Value := (Value.read .canonical 10000 s.toUTF8).mapError ReadError.text
+def parseText (s : String) : Except String Value := (Value.readCanonical 10000 s.toUTF8).mapError ReadError.text
 
 def ff (x : Float) : FiniteFloat := (FiniteFloat.ofFloat? x).get!
 
-def readText (s : String) : Except String Value := (Value.read .any 10000 s.toUTF8).mapError ReadError.text
+def readText (s : String) : Except String Value := (Value.read 10000 s.toUTF8).mapError ReadError.text
 
 def offsetOf (s : String) : Option Nat :=
-  match Value.read .any 10000 s.toUTF8 with
+  match Value.read 10000 s.toUTF8 with
   | .ok _ => none
   | .error e => some e.offset
 
@@ -20,7 +20,7 @@ def decodeText {α : Type} [ToValue α] [FromValue α] (s : String) : Except Str
   (decode 10000 s.toUTF8).mapError DecodeError.text
 
 def linesText (s : String) : Except String (Array Value) :=
-  (Value.readLines .canonical 10000 s.toUTF8).mapError (LinesError.text ReadError.text)
+  (readEachLine (Value.readCanonical 10000) s.toUTF8).mapError (LinesError.text ReadError.text)
 
 def check (s : String) : String :=
   match parseText s with
@@ -63,7 +63,7 @@ def errorOf {α : Type} (e : Except String α) : String :=
 #guard spelled ("1e" ++ String.ofList (List.replicate 2000 '9')) ("1.0e" ++ String.ofList (List.replicate 2000 '9'))
 #guard spelled ("1e-" ++ String.ofList (List.replicate 2000 '9')) ("1.0e-" ++ String.ofList (List.replicate 2000 '9'))
 #guard spelled ("0.0e" ++ String.ofList (List.replicate 100000 '9')) "0.0"
-#guard check " 1" == "at byte 0: no text of this spelling goes on with this character"
+#guard check " 1" == "at byte 0: not canonical: the canonical text has '1' here"
 #guard spelled "[1, 2]" "[1,2]"
 #guard spelled "{\"a\": 1}" "{\"a\":1}"
 #guard spelled "1\n" "1"
@@ -90,7 +90,7 @@ def errorOf {α : Type} (e : Except String α) : String :=
 #guard check ("{\"B\":1,\"a\":2,\"" ++ String.singleton (Char.ofNat 0xFFFF) ++ "\":3,\"" ++
   String.singleton (Char.ofNat 0x10000) ++ "\":4}") == "ok"
 #guard spelled "{\"b\":1,\"a\":2}" "{\"a\":2,\"b\":1}"
-#guard check "{\"a\":1,\"a\":2}" == "at byte 9: no text of this spelling goes on with this character"
+#guard check "{\"a\":1,\"a\":2}" == "at byte 9: no JSON text within the depth limit goes on with this character"
 #guard check "{\"a\":null}" == "ok"
 #guard Rfc8259.read? (Value.table #[("b", .array #[.table #[("d", .null), ("c", .integer 1)]]), ("a", .null)]).render ==
   some (.table #[("a", .null), ("b", .array #[.table #[("c", .integer 1), ("d", .null)]])])
@@ -113,8 +113,7 @@ def errorOf {α : Type} (e : Except String α) : String :=
 #guard encode (⟨false, 1000000000000000055511151231257827, -34, by decide⟩ : Decimal) ==
   "0.1000000000000000055511151231257827"
 #guard errorOf (decodeText "1" : Except String Decimal) == "expected a decimal, found integer 1"
-#guard errorOf (decodeText "1.50" : Except String Decimal) ==
-  "at byte 4: the text ends early"
+#guard gives (decodeText "1.50" : Except String Decimal) ⟨false, 15, -1, by decide⟩
 #guard gives (parseText "0.1000000000000000055511151231257827")
   (.decimal ⟨false, 1000000000000000055511151231257827, -34, by decide⟩)
 #guard gives (parseText "-0.0") (.decimal ⟨true, 0, 0, by decide⟩)
@@ -154,12 +153,12 @@ def canon (s : String) : String :=
 #guard ["", " ", "[1,]", "{\"a\":1,}", "01", "-01", "-", "1.", ".5", "+1", "1e", "NaN", "Infinity", "'a'",
   "[1 2]", "{\"a\" 1}", "{a:1}", "\"\t\"", "\"\\x\"", "\"\\u12\"", "// c\n1", "\ufeff1", "tru", "1 2",
   "[", "{\"a\":1", "\"a", "0x10"].all fun s => !(readText s).isOk
-#guard canon "{\"a\":1,\"a\":2}" == "at byte 9: no text of this spelling goes on with this character"
-#guard canon "\"\\udc00\"" == "at byte 4: no text of this spelling goes on with this character"
-#guard canon "\"\\ud800x\"" == "at byte 7: no text of this spelling goes on with this character"
+#guard canon "{\"a\":1,\"a\":2}" == "at byte 9: no JSON text within the depth limit goes on with this character"
+#guard canon "\"\\udc00\"" == "at byte 4: no JSON text within the depth limit goes on with this character"
+#guard canon "\"\\ud800x\"" == "at byte 7: no JSON text within the depth limit goes on with this character"
 #guard canon "1e400" == "1.0e400"
 #guard canon "[\"\uFFFF\",\"\\ufdd0\"]" == "[\"\uFFFF\",\"\uFDD0\"]"
-#guard canon "[1,]" == "at byte 3: no text of this spelling goes on with this character"
+#guard canon "[1,]" == "at byte 3: no JSON text within the depth limit goes on with this character"
 
 #guard gives ((linesText "{\"a\":1}\n[2]\n").map (·.map Value.render)) #["{\"a\":1}", "[2]"]
 #guard gives ((linesText "").map (·.size)) 0
@@ -168,7 +167,7 @@ def canon (s : String) : String :=
 #guard errorOf (linesText "1\n[2]\n3") == "the last line has no line feed at its end"
 #guard errorOf (linesText "1\n[\n3\n") == "line 2: at byte 1: the text ends early"
 #guard errorOf (linesText "1\n\n2\n") == "line 2: at byte 0: the text ends early"
-#guard errorOf (linesText "1\r\n") == "line 1: at byte 1: no text of this spelling goes on with this character"
+#guard errorOf (linesText "1\r\n") == "line 1: at byte 1: not canonical: the canonical text ends here"
 
 structure Run where
   name : String
@@ -296,34 +295,37 @@ derive_json ToValue, FromValue for Bench
 #guard (decodeText "{\"day\":\"2024-02-29\",\"iters\":100,\"name\":\"fast\"}" : Except String Bench).isOk
 #guard errorOf (decodeText "{\"iters\":100,\"name\":\"fast\"}" : Except String Bench) == "missing key \"day\""
 
-#guard errorOf ((Value.read .canonical 1 "[[1]]".toUTF8).mapError ReadError.text) ==
-  "at byte 1: no text of this spelling goes on with this character"
-#guard gives (Value.read .canonical 2 "[[1]]".toUTF8) (.array #[.array #[.integer 1]])
-#guard gives (Value.read .canonical 0 "1".toUTF8) (.integer 1)
+#guard errorOf ((Value.read 1 "[[1]]".toUTF8).mapError ReadError.text) ==
+  "at byte 1: no JSON text within the depth limit goes on with this character"
+#guard gives (Value.read 2 "[[1]]".toUTF8) (.array #[.array #[.integer 1]])
+#guard gives (Value.read 0 "1".toUTF8) (.integer 1)
 #guard offsetOf (String.ofList (List.replicate 100000 '[')) == some 10000
-#guard ((Value.read .any 100 (String.ofList (List.replicate 100000 '[')).toUTF8).mapError (·.offset)) matches .error 100
-#guard (Value.read .any 100 ("\"" ++ String.ofList (List.replicate 1000 '[') ++ "\"").toUTF8).isOk
-#guard errorOf ((Value.read .any 10 ⟨#[0x22, 0xFF, 0x22]⟩).mapError ReadError.text) == "at byte 1: not UTF-8"
-#guard gives (Value.read .any 10 " [ 1 , 2.50 ] ".toUTF8) (.array #[.integer 1, .decimal ⟨false, 25, -1, by decide⟩])
-#guard !(Value.read .canonical 10 " [ 1 , 2.50 ] ".toUTF8).isOk
-#guard gives ("[1,".toUTF8.foldlM Reader.step (Reader.start .canonical 10) >>= ("2]".toUTF8.foldlM Reader.step ·) >>=
-  Reader.finish) (.array #[.integer 1, .integer 2])
-#guard ("[1,]".toUTF8.foldlM Reader.step (Reader.start .any 10)).toOption.isNone
+#guard ((Value.read 100 (String.ofList (List.replicate 100000 '[')).toUTF8).mapError (·.offset)) matches .error 100
+#guard (Value.read 100 ("\"" ++ String.ofList (List.replicate 1000 '[') ++ "\"").toUTF8).isOk
+#guard errorOf ((Value.read 10 ⟨#[0x22, 0xFF, 0x22]⟩).mapError ReadError.text) == "at byte 1: not UTF-8"
+#guard gives (Value.read 10 " [ 1 , 2.50 ] ".toUTF8) (.array #[.integer 1, .decimal ⟨false, 25, -1, by decide⟩])
+#guard !(Value.readCanonical 10 " [ 1 , 2.50 ] ".toUTF8).isOk
+#guard gives ("[1,".toUTF8.foldlM (Value.reader 10).step (Value.reader 10).start >>=
+  ("2]".toUTF8.foldlM (Value.reader 10).step ·) >>= (Value.reader 10).finish) (.array #[.integer 1, .integer 2])
+#guard ("[1,]".toUTF8.foldlM (Value.reader 10).step (Value.reader 10).start).toOption.isNone
 #guard [("[1, 2, x]", 7), ("{\"a\": 1", 7), ("01", 1), ("1.]", 2), ("nul", 3), ("nux", 2), ("\"\\u12g4\"", 5),
   ("[1] x", 4), ("[é]", 1), ("\"é", 3), ("\"\\ud800\\u0041\"", 9), ("{\"a\":1,\"a\"", 9), ("{\"a\":1,\"a", 9)].all
   fun (s, k) => offsetOf s == some k
 #guard offsetOf " [ 1 ] " == none
-#guard gives ((Value.readLines .any 10 " 1 \r\n{ }\n".toUTF8).map (·.map Value.render)) #["1", "{}"]
-#guard !(Value.readLines .canonical 10 " 1 \r\n{ }\n".toUTF8).isOk
+#guard gives ((Value.readLines 10 " 1 \r\n{ }\n".toUTF8).map (·.map Value.render)) #["1", "{}"]
+#guard !(readEachLine (Value.readCanonical 10) " 1 \r\n{ }\n".toUTF8).isOk
 
 def canonicalOffset (s : String) : Option Nat :=
-  match Value.read .canonical 10000 s.toUTF8 with
+  match Value.readCanonical 10000 s.toUTF8 with
   | .ok _ => none
   | .error e => some e.offset
 
-#guard [(" 1", 0), ("1.50", 4), ("1.50]", 4), ("0.0000", 5), ("1.5e0", 4), ("-0", 2), ("-0]", 2),
-  ("12345678901234567.", 17), ("[1, 2]", 3), ("{\"b\":1,\"a\":2}", 8), ("{\"b\":1,\"ba", 10), ("\"\\/\"", 2),
-  ("\"\\u0041\"", 5), ("\"\\u00E9\"", 5), ("\"\u0080\"", 2), ("1.0e5", 5)].all
+#guard [(" 1", 0), ("1.50", 3), ("1.50]", 4), ("0.0000", 3), ("1.5e0", 3), ("-0", 0), ("-0]", 2),
+  ("12345678901234567.", 18), ("[1, 2]", 3), ("{\"b\":1,\"a\":2}", 2), ("{\"b\":1,\"ba", 10), ("\"\\/\"", 1),
+  ("\"\\u0041\"", 1), ("\"\\u00E9\"", 1), ("\"\u0080\"", 1), ("1.0e5", 1)].all
   fun (s, k) => canonicalOffset s == some k
+#guard errorOf (parseText "1 ") == "at byte 1: not canonical: the canonical text ends here"
+#guard errorOf (parseText "[1, 2]") == "at byte 3: not canonical: the canonical text has '2' here"
+#guard errorOf (parseText "\"\\u00E9\"") == "at byte 1: not canonical: the canonical text has the byte 0xc3 here"
 #guard ["1.5", "1.501", "-0.5", "0.0001", "1.0e16", "12345678901234567", "\"\\u0080\"", "{\"a\":1,\"b\":2}"].all
   fun s => canonicalOffset s == none

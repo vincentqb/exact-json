@@ -10,8 +10,8 @@ def shownResult : Except ReadError Value → String
   | .ok v => v.render
   | .error e => s!"error at {e.offset}: {e.message}"
 
-def streamBytes (sp : Spelling) (chunks : List ByteArray) : List String × Option String :=
-  let reader := (Value.reader sp 100).lines
+def streamBytes (chunks : List ByteArray) : List String × Option String :=
+  let reader := (Value.reader 100).lines
   let fed := chunks.foldl (fun (acc : Lines Reader × Array (Except ReadError Value)) c =>
       let r := reader.feed acc.1 c
       (r.1, acc.2 ++ r.2)) (reader.start, #[])
@@ -32,36 +32,36 @@ def sessionLines : List String := (session.splitOn "\n").dropLast
 
 #guard sessionLines.length == 5
 
-#guard (streamBytes .any [session.toUTF8]).1 == sessionLines.map fun l => shownResult (Value.read .any 100 l.toUTF8)
+#guard (streamBytes [session.toUTF8]).1 == sessionLines.map fun l => shownResult (Value.read 100 l.toUTF8)
 
-#guard (streamBytes .any [session.toUTF8]).1 ==
+#guard (streamBytes [session.toUTF8]).1 ==
   ["{\"id\":1,\"jsonrpc\":\"2.0\",\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\"}}",
     "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
-    "error at 34: no text of this spelling goes on with this character",
+    "error at 34: no JSON text within the depth limit goes on with this character",
     "error at 0: the text ends early",
     "{\"id\":3,\"jsonrpc\":\"2.0\",\"method\":\"tools/call\",\"params\":{\"arguments\":{\"text\":\"héllo\"}}}"]
 
-#guard (streamBytes .any [session.toUTF8]).2 == none
+#guard (streamBytes [session.toUTF8]).2 == none
 
-#guard (streamBytes .any (cutAt session.toUTF8 [1, 1, 38, 1, 49, 1, 59, 1, 1, 78, 6, 1])) ==
-  streamBytes .any [session.toUTF8]
+#guard (streamBytes (cutAt session.toUTF8 [1, 1, 38, 1, 49, 1, 59, 1, 1, 78, 6, 1])) ==
+  streamBytes [session.toUTF8]
 
 def small : ByteArray := "1\n[2,\"é\"]\n{}x\n\n".toUTF8
 
 #guard (List.range (small.size + 1)).all fun i =>
   (List.range (small.size + 1 - i)).all fun j =>
-    streamBytes .any (cutAt small [i, j]) == streamBytes .any [small]
+    streamBytes (cutAt small [i, j]) == streamBytes [small]
 
-#guard streamBytes .any [small] == (["1", "[2,\"é\"]", "error at 2: no text of this spelling goes on with this character",
+#guard streamBytes [small] == (["1", "[2,\"é\"]", "error at 2: no JSON text within the depth limit goes on with this character",
   "error at 0: the text ends early"], none)
 
-#guard streamBytes .any ["{\"a\":1}\n{\"b\":".toUTF8] ==
+#guard streamBytes ["{\"a\":1}\n{\"b\":".toUTF8] ==
   (["{\"a\":1}"], some "error at 5: the text ends early")
 
-#guard streamBytes .any ["{\"a\":1}\n{\"b\":2}".toUTF8] == (["{\"a\":1}"], some "{\"b\":2}")
+#guard streamBytes ["{\"a\":1}\n{\"b\":2}".toUTF8] == (["{\"a\":1}"], some "{\"b\":2}")
 
-#guard streamBytes .canonical ["{\"a\":1}\n{\"a\": 1}\n".toUTF8] ==
-  (["{\"a\":1}", "error at 5: no text of this spelling goes on with this character"], none)
+#guard ((readEachLine (Value.readCanonical 100) "{\"a\":1}\n{\"a\": 1}\n".toUTF8).mapError
+  (LinesError.text ReadError.text)) matches .error "line 2: at byte 5: not canonical: the canonical text has '1' here"
 
 def decodedNats (b : ByteArray) : List (Except DecodeError Nat) :=
   let reader := (decoder (α := Nat) 10).lines
@@ -72,10 +72,10 @@ def decodedNats (b : ByteArray) : List (Except DecodeError Nat) :=
 #guard (decodedNats "1\n2\n\"x\"\n7\n".toUTF8).map (·.toOption) ==
   ["1", "2", "\"x\"", "7"].map fun l => (decode (α := Nat) 10 l.toUTF8).toOption
 
-example (l : Lines Reader) (b : ByteArray) := (Value.reader .canonical 10).lines.feed_eq l b
+example (l : Lines Reader) (b : ByteArray) := (Value.reader 10).lines.feed_eq l b
 
-example (sp : Spelling) (b : ByteArray) (vs : Array Value) (h : ∀ x ∈ b.data.toList.getLast?, x = 10) :=
-  readLines_stream sp 100 b vs h
+example (b : ByteArray) (vs : Array Value) (h : ∀ x ∈ b.data.toList.getLast?, x = 10) :=
+  readLines_stream 100 b vs h
 
 example (l : List UInt8) := decode_stream (α := Nat) 10 l
 

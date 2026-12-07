@@ -27,11 +27,11 @@ def Reader.start (sp : Spelling) (maxDepth : Nat) : Reader := ⟨0, .idle, Scan.
   | none => .error ⟨r.offset, "not UTF-8"⟩
   | some (u, none) =>
     if r.scan.allows u then .ok ⟨r.offset + 1, u, r.scan⟩
-    else .error ⟨r.offset, "no text of this spelling goes on with this character"⟩
+    else .error ⟨r.offset, "no JSON text within the depth limit goes on with this character"⟩
   | some (u, some c) =>
     match Scan.step r.scan c with
     | some s => .ok ⟨r.offset + 1, u, s⟩
-    | none => .error ⟨r.offset, "no text of this spelling goes on with this character"⟩
+    | none => .error ⟨r.offset, "no JSON text within the depth limit goes on with this character"⟩
 
 def Reader.finish (r : Reader) : Except ReadError Value :=
   match r.utf8, Scan.finish r.scan with
@@ -344,7 +344,7 @@ private theorem step_none {off : Nat} {u : Utf8.State} {S : Scan.State} {x : UIn
 private theorem step_pending {off : Nat} {u u' : Utf8.State} {S : Scan.State} {x : UInt8}
     (h : Utf8.step u x = some (u', none)) :
     Reader.step ⟨off, u, S⟩ x =
-      if S.allows u' then .ok ⟨off + 1, u', S⟩ else .error ⟨off, "no text of this spelling goes on with this character"⟩ := by
+      if S.allows u' then .ok ⟨off + 1, u', S⟩ else .error ⟨off, "no JSON text within the depth limit goes on with this character"⟩ := by
   simp only [Reader.step, h]
 
 private theorem step_char {off : Nat} {u u' : Utf8.State} {S : Scan.State} {x : UInt8} {c : Char}
@@ -352,7 +352,7 @@ private theorem step_char {off : Nat} {u u' : Utf8.State} {S : Scan.State} {x : 
     Reader.step ⟨off, u, S⟩ x =
       match Scan.step S c with
       | some s => .ok ⟨off + 1, u', s⟩
-      | none => .error ⟨off, "no text of this spelling goes on with this character"⟩ := by
+      | none => .error ⟨off, "no JSON text within the depth limit goes on with this character"⟩ := by
   simp only [Reader.step, h]
 
 private theorem allows_string {S : Scan.State} {sp : Spelling} {key : Bool} {held : String} {e : Scan.Escape}
@@ -705,7 +705,7 @@ end
 
 namespace ExactJSON
 
-@[inline] def Value.reader (sp : Spelling) (maxDepth : Nat) : ByteReader.{0} ReadError Value where
+@[inline] def Value.readerIn (sp : Spelling) (maxDepth : Nat) : ByteReader.{0} ReadError Value where
   State := Reader
   start := Reader.start sp maxDepth
   step := Reader.step
@@ -713,12 +713,48 @@ namespace ExactJSON
   finish := Reader.finish
   feed_eq := Reader.feed_eq
 
-def Value.read (sp : Spelling) (maxDepth : Nat) (b : ByteArray) : Except ReadError Value :=
-  (Value.reader sp maxDepth).fold (Reader.start sp maxDepth) b >>= Reader.finish
+def Value.readIn (sp : Spelling) (maxDepth : Nat) (b : ByteArray) : Except ReadError Value :=
+  (Value.readerIn sp maxDepth).fold (Reader.start sp maxDepth) b >>= Reader.finish
 
-theorem Value.read_eq (sp : Spelling) (maxDepth : Nat) (b : ByteArray) :
-    Value.read sp maxDepth b = b.foldlM Reader.step (Reader.start sp maxDepth) >>= Reader.finish :=
-  congrArg (· >>= Reader.finish) (ByteReader.fold_eq (Value.reader sp maxDepth) (Reader.start sp maxDepth) b)
+theorem Value.readIn_eq (sp : Spelling) (maxDepth : Nat) (b : ByteArray) :
+    Value.readIn sp maxDepth b = b.foldlM Reader.step (Reader.start sp maxDepth) >>= Reader.finish :=
+  congrArg (· >>= Reader.finish) (ByteReader.fold_eq (Value.readerIn sp maxDepth) (Reader.start sp maxDepth) b)
+
+/-- The reader of one JSON text, of a value nested at most `maxDepth` deep. -/
+@[inline] def Value.reader (maxDepth : Nat) : ByteReader.{0} ReadError Value := Value.readerIn .any maxDepth
+
+/-- Reads one JSON text, of a value nested at most `maxDepth` deep. -/
+def Value.read (maxDepth : Nat) (b : ByteArray) : Except ReadError Value := Value.readIn .any maxDepth b
+
+/-- The first index at which `a` and `b` differ, or the size of the shorter when one begins the other. -/
+def firstDifference (a b : ByteArray) : Nat :=
+  go 0
+where
+  go (i : Nat) : Nat :=
+    if h : i < a.size ∧ i < b.size then (if a[i] = b[i] then go (i + 1) else i) else i
+  termination_by a.size - i
+
+def hexDigit (n : Nat) : Char := if n < 10 then Char.ofNat (48 + n) else Char.ofNat (87 + n)
+
+/-- A byte as an error message shows it: a printable ASCII character quoted, any other byte in hexadecimal. -/
+def describeByte (x : UInt8) : String :=
+  if 0x20 ≤ x ∧ x < 0x7F then s!"'{Char.ofNat x.toNat}'"
+  else s!"the byte 0x{hexDigit (x.toNat / 16)}{hexDigit (x.toNat % 16)}"
+
+/-- How `b` fails to be the canonical text `c`: at their first byte that differs. -/
+def notCanonical (c b : ByteArray) : ReadError :=
+  let i := firstDifference c b
+  ⟨i, if h : i < c.size then
+      (if i < b.size then s!"not canonical: the canonical text has {describeByte c[i]} here"
+        else "not canonical: the canonical text goes on here")
+    else "not canonical: the canonical text ends here"⟩
+
+/-- Reads the canonical text of a value: any JSON text is read, and it must then be the rendering of its value. A
+text that is not canonical is refused at its first byte that differs from the canonical text. -/
+def Value.readCanonical (maxDepth : Nat) (b : ByteArray) : Except ReadError Value := do
+  let v ← Value.read maxDepth b
+  let c := v.render.toUTF8
+  if c = b then return v else throw (notCanonical c b)
 
 def ReadError.text (e : ReadError) : String := s!"at byte {e.offset}: {e.message}"
 

@@ -5,15 +5,15 @@ meta import ExactJSON
 
 open ExactJSON
 
-def parseText (s : String) : Except String Value := (Value.read .canonical 10000 s.toUTF8).mapError ReadError.text
+def parseText (s : String) : Except String Value := (Value.readCanonical 10000 s.toUTF8).mapError ReadError.text
 
-def readText (s : String) : Except String Value := (Value.read .any 10000 s.toUTF8).mapError ReadError.text
+def readText (s : String) : Except String Value := (Value.read 10000 s.toUTF8).mapError ReadError.text
 
 def decodeText {α : Type} [ToValue α] [FromValue α] (s : String) : Except String α :=
   (decode 10000 s.toUTF8).mapError DecodeError.text
 
 def linesText (s : String) : Except String (Array Value) :=
-  (Value.readLines .canonical 10000 s.toUTF8).mapError (LinesError.text ReadError.text)
+  (readEachLine (Value.readCanonical 10000) s.toUTF8).mapError (LinesError.text ReadError.text)
 
 structure Rng where
   state : UInt64
@@ -302,7 +302,9 @@ def typedLaws (seed count : Nat) : IO Unit := do
     | .ok b => check (encode b == text) s!"decode ∘ encode changes {text}"
     | .error e => throw (IO.userError s!"decode rejects {text}: {e}")
     let other := (loose (toValue a)).run' (seed + 1000 + i)
-    check ((decodeText other : Except String Sample).isOk == (other == text)) s!"decode accepts {other}"
+    check (match (decodeText other : Except String Sample) with
+      | .ok b => encode b == text
+      | .error _ => false) s!"decode reads {other} as another value"
     let a2 : SampleV2 := { toSample := a, added? := none }
     check (encode a2 == text) s!"adding an Option field changed {text}"
     match (decodeText text : Except String SampleV2) with

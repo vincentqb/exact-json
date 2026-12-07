@@ -279,9 +279,9 @@ private theorem mapM_ok {α γ ε : Type} (f : α → Except ε γ) :
             cases h'
             rfl
 
-private theorem read_list (sp : Spelling) (maxDepth : Nat) (l : List UInt8) :
-    (l.foldlM Reader.step (Reader.start sp maxDepth)).bind Reader.finish = Value.read sp maxDepth ⟨l.toArray⟩ := by
-  rw [Value.read_eq, byteArray_foldlM]
+private theorem read_list (maxDepth : Nat) (l : List UInt8) :
+    (l.foldlM Reader.step (Reader.start .any maxDepth)).bind Reader.finish = Value.read maxDepth ⟨l.toArray⟩ := by
+  rw [Value.read, Value.readIn_eq, byteArray_foldlM]
   rfl
 
 private theorem mapM_lines {ε : Type} {β : Type w} (g : List UInt8 → Except ε β) :
@@ -308,37 +308,37 @@ theorem ByteReader.eachLine_eq {ε : Type} {β : Type w} (r : ByteReader.{u} ε 
   | error e => rfl
   | ok vs => by_cases h : rest = [] <;> simp [h, Functor.map, Except.map]
 
-theorem readLines_eq (sp : Spelling) (maxDepth : Nat) (b : ByteArray) :
-    Value.readLines sp maxDepth b = readEachLine (Value.read sp maxDepth) b :=
-  ByteReader.eachLine_eq (Value.reader sp maxDepth) (Value.read sp maxDepth) (read_list sp maxDepth) b
+theorem readLines_eq (maxDepth : Nat) (b : ByteArray) :
+    Value.readLines maxDepth b = readEachLine (Value.read maxDepth) b :=
+  ByteReader.eachLine_eq (Value.reader maxDepth) (Value.read maxDepth) (read_list maxDepth) b
 
-theorem readLines_framing (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (vs : Array Value) :
-    Value.readLines sp maxDepth b = .ok vs ↔
+theorem readLines_framing (maxDepth : Nat) (b : ByteArray) (vs : Array Value) :
+    Value.readLines maxDepth b = .ok vs ↔
       ∃ lines : List ByteArray, b.data.toList = (lines.map fun l => l.data.toList ++ [10]).flatten ∧
-        (∀ l ∈ lines, 10 ∉ l.data.toList) ∧ lines.mapM (Value.read sp maxDepth) = .ok vs.toList := by
+        (∀ l ∈ lines, 10 ∉ l.data.toList) ∧ lines.mapM (Value.read maxDepth) = .ok vs.toList := by
   rw [readLines_eq]
   exact readEachLine_ok _ b vs
 
-theorem readLines_eq_rejects_empty : kill% readLines_eq (Value.readLines := fun _ _ _ => .ok #[]) := by
+theorem readLines_eq_rejects_empty : kill% readLines_eq (Value.readLines := fun _ _ => .ok #[]) := by
   intro h
-  cases h .canonical 0 ⟨#[1]⟩
+  cases h 0 ⟨#[1]⟩
 
-theorem readLines_stream (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (vs : Array Value)
+theorem readLines_stream (maxDepth : Nat) (b : ByteArray) (vs : Array Value)
     (hend : ∀ x ∈ b.data.toList.getLast?, x = 10) :
-    Value.readLines sp maxDepth b = .ok vs ↔
-      (FramedReader.outputs (Value.reader sp maxDepth).lines.step (Value.reader sp maxDepth).lines.start
+    Value.readLines maxDepth b = .ok vs ↔
+      (FramedReader.outputs (Value.reader maxDepth).lines.step (Value.reader maxDepth).lines.start
         b.data.toList).2 = vs.toList.map .ok := by
   rw [readLines_framing]
   constructor
   · rintro ⟨lines, hb, hlines, hmap⟩
     have hb' : b.data.toList = ((lines.map (·.data.toList)).map (· ++ [10])).flatten ++ [] := by
       rw [hb]; simp [Function.comp_def]
-    rw [hb', lines_stream (Value.reader sp maxDepth) _ [] (by simpa using hlines) (by simp)]
+    rw [hb', lines_stream (Value.reader maxDepth) _ [] (by simpa using hlines) (by simp)]
     rw [← (mapM_ok _ lines vs.toList).mp hmap]
     simp only [List.map_map]
     congr 1
     funext l
-    exact read_list sp maxDepth _
+    exact read_list maxDepth _
   · intro hout
     obtain ⟨lines, rest, hb, hlines, hrest⟩ := split_lines b.data.toList
     have hr : rest = [] := by
@@ -354,20 +354,20 @@ theorem readLines_stream (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (vs : 
     subst hr
     refine ⟨lines.map fun l => ⟨l.toArray⟩, by rw [hb]; simp [Function.comp_def], by simpa using hlines, ?_⟩
     rw [mapM_ok]
-    rw [hb, lines_stream (Value.reader sp maxDepth) _ [] hlines hrest] at hout
+    rw [hb, lines_stream (Value.reader maxDepth) _ [] hlines hrest] at hout
     rw [← hout]
     simp only [List.map_map]
     congr 1
     funext l
-    exact (read_list sp maxDepth l).symm
+    exact (read_list maxDepth l).symm
 
 theorem decode_stream {α : Type u} [FromValue α] (maxDepth : Nat) (l : List UInt8) :
     (l.foldlM (decoder (α := α) maxDepth).step (decoder maxDepth).start).bind (decoder maxDepth).finish =
       decode (α := α) maxDepth ⟨l.toArray⟩ := by
-  show ((l.foldlM (fun r x => (Reader.step r x).mapError DecodeError.read) (Reader.start .canonical maxDepth)).bind
+  show ((l.foldlM (fun r x => (Reader.step r x).mapError DecodeError.read) (Reader.start .any maxDepth)).bind
     fun r => decodeRead (Reader.finish r)) = _
-  rw [foldlM_mapError, decode, Value.read_eq, byteArray_foldlM]
-  cases l.foldlM Reader.step (Reader.start .canonical maxDepth) with
+  rw [foldlM_mapError, decode, Value.read, Value.readIn_eq, byteArray_foldlM]
+  cases l.foldlM Reader.step (Reader.start .any maxDepth) with
   | error e => rfl
   | ok r => rfl
 

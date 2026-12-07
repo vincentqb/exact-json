@@ -65,27 +65,6 @@ theorem text_any {cs : List Char} {v : Value} : Text .any cs v ↔ Rfc8259.Text 
   · rintro ⟨a, b, c, rfl, ha, hb, hc⟩
     exact ⟨a, b, c, rfl, ha, any_val hb, hc⟩
 
-private theorem increase_iff (k : String) (l : List String) :
-    keysIncreaseFrom k l = true ↔ (k :: l).Pairwise (· < ·) := by
-  induction l generalizing k with
-  | nil => simp [keysIncreaseFrom]
-  | cons x rest ih =>
-    simp only [keysIncreaseFrom, Bool.and_eq_true, decide_eq_true_eq, ih]
-    constructor
-    · rintro ⟨hx, hp⟩
-      refine List.Pairwise.cons ?_ hp
-      intro y hy
-      rcases List.mem_cons.mp hy with rfl | hy
-      · exact hx
-      · exact Std.lt_trans hx (List.rel_of_pairwise_cons hp hy)
-    · intro h
-      exact ⟨List.rel_of_pairwise_cons h (List.mem_cons_self ..), h.of_cons⟩
-
-private theorem keysIncrease_iff (l : List String) : keysIncrease l = true ↔ l.Pairwise (· < ·) := by
-  cases l with
-  | nil => simp [keysIncrease]
-  | cons k rest => exact increase_iff k rest
-
 private theorem elements_ne_nil {sp : Spelling} {cs : List Char} {vs : List Value} (h : Elements sp cs vs) :
     vs ≠ [] := by
   cases h <;> simp

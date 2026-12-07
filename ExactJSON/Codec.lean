@@ -1,6 +1,7 @@
 module
 
 public import ExactJSON.Framing
+public import ExactJSON.ValueLaws
 public import ExactJSON.PartLaws
 public import ExactJSON.Equality
 public import ExactJSON.Float
@@ -175,7 +176,7 @@ def decodeRead {α : Type u} [FromValue α] : Except ReadError Value → Except 
   | .ok v => (fromValue? v).mapError .value
 
 def decode {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) : Except DecodeError α :=
-  decodeRead (Value.read .canonical maxDepth b)
+  decodeRead (Value.read maxDepth b)
 
 def DecodeError.text : DecodeError → String
   | .read e => e.text
@@ -183,7 +184,7 @@ def DecodeError.text : DecodeError → String
 
 def decoder {α : Type u} [FromValue α] (maxDepth : Nat) : ByteReader.{0} DecodeError α where
   State := Reader
-  start := Reader.start .canonical maxDepth
+  start := Reader.start .any maxDepth
   step r x := (Reader.step r x).mapError .read
   feed := Reader.feed
   finish r := decodeRead (Reader.finish r)
@@ -196,27 +197,6 @@ def decodeLines {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) :
     Except (LinesError DecodeError) (Array α) :=
   (decoder maxDepth).eachLine b
 
-private theorem keysIncreaseFrom_iff (k : String) (l : List String) :
-    keysIncreaseFrom k l = true ↔ (k :: l).Pairwise (· < ·) := by
-  induction l generalizing k with
-  | nil => simp [keysIncreaseFrom]
-  | cons x rest ih =>
-    simp only [keysIncreaseFrom, Bool.and_eq_true, decide_eq_true_eq, ih]
-    constructor
-    · rintro ⟨hx, hp⟩
-      refine List.Pairwise.cons ?_ hp
-      intro y hy
-      rcases List.mem_cons.mp hy with rfl | hy
-      · exact hx
-      · exact Std.lt_trans hx (List.rel_of_pairwise_cons hp hy)
-    · intro h
-      exact ⟨List.rel_of_pairwise_cons h (List.mem_cons_self ..), h.of_cons⟩
-
-theorem keysIncrease_iff (l : List String) : keysIncrease l = true ↔ l.Pairwise (· < ·) := by
-  cases l with
-  | nil => simp [keysIncrease]
-  | cons k rest => exact keysIncreaseFrom_iff k rest
-
 theorem LawfulValue.fromValue_toValue {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] (a : α) :
     fromValue? (toValue a) = .ok a :=
   (LawfulValue.fromValue_iff a _).mpr (LawfulValue.view_toValue a)
@@ -228,8 +208,5 @@ theorem LawfulValue.fromValue_exact {α : Type u} [ToValue α] [FromValue α] [L
 theorem LawfulValue.read_greatest {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] {a : α} {w : Value}
     (h : fromValue? w = .ok a) : ∀ b : α, (toValue b).Part w → (toValue b).Part (toValue a) := fun b hb =>
   (LawfulValue.fromValue_iff a w).mp h ▸ LawfulValue.view_max b w hb
-
-theorem nodup_of_increase {l : List String} (h : keysIncrease l = true) : l.Nodup :=
-  List.Pairwise.imp (R := (· < ·)) (fun {a b} (hab : a < b) (heq : a = b) => by subst heq; exact Std.lt_irrefl hab) ((keysIncrease_iff l).mp h)
 
 end ExactJSON

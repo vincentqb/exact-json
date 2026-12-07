@@ -1,6 +1,7 @@
 module
 
 public import ExactJSON.Grammar
+public import ExactJSON.ValueLaws
 
 public section
 
@@ -239,6 +240,41 @@ theorem text_iff_strict {cs : List Char} {v : Value} : Text cs v ↔ Strict cs v
   · rintro ⟨a, b, c, rfl, ha, hb, hc⟩
     obtain ⟨t, hn, hf⟩ := node_of_val hb
     exact ⟨t, ⟨a, b, c, rfl, ha, hn, hc⟩, hf⟩
+
+mutual
+
+theorem Val.valid : ∀ {cs : List Char} {v : Value}, Val cs v → v.Valid
+  | _, _, .null | _, _, .true | _, _, .false | _, _, .string _ | _, _, .emptyArray _ | _, _, .emptyTable _ => rfl
+  | _, _, .number ⟨_, _, _, _, fraction, exponent, _, _, _, _, h⟩ => by
+    subst h
+    unfold numberOf
+    split <;> rfl
+  | _, _, .array _ he _ => by
+    simpa [Value.Valid, Value.isValid, itemsValid_iff] using Elements.valid he
+  | _, _, .table _ hm _ hp hs => by
+    simp only [Value.Valid, Value.isValid, Bool.and_eq_true, keysIncrease_iff, membersValid_iff]
+    exact ⟨by simpa using hs, fun m h => Members.valid hm m (hp.mem_iff.mp h)⟩
+
+theorem Elements.valid : ∀ {cs : List Char} {vs : List Value}, Elements cs vs → ∀ v ∈ vs, v.Valid
+  | _, _, .last h, _, hv => by rw [List.mem_singleton.mp hv]; exact Val.valid h
+  | _, _, .cons h _ _ hr, v, hv => by
+    rcases List.mem_cons.mp hv with he | hv
+    · rw [he]; exact Val.valid h
+    · exact Elements.valid hr v hv
+
+theorem Members.valid : ∀ {cs : List Char} {ms : List (String × Value)}, Members cs ms → ∀ m ∈ ms, m.2.Valid
+  | _, _, .last _ _ _ h, _, hm => by rw [List.mem_singleton.mp hm]; exact Val.valid h
+  | _, _, .cons _ _ _ h _ _ hr, m, hm => by
+    rcases List.mem_cons.mp hm with he | hm
+    · rw [he]; exact Val.valid h
+    · exact Members.valid hr m hm
+
+end
+
+/-- Every value a JSON text holds is valid: its tables' keys increase. -/
+theorem Text.valid {cs : List Char} {v : Value} (h : Text cs v) : v.Valid := by
+  obtain ⟨_, _, _, -, -, hb, -⟩ := text_iff_strict.mp h
+  exact hb.valid
 
 end Rfc8259
 

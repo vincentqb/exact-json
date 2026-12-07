@@ -276,8 +276,9 @@ def ByteReader.eachLine {ε : Type} (r : ByteReader.{u} ε β) (b : ByteArray) :
   | .error e => .error e
   | .ok vs => if (r.lines.finish fed.1).isNone then .ok vs else .error .unended
 
-def Value.readLines (sp : Spelling) (maxDepth : Nat) (b : ByteArray) : Except (LinesError ReadError) (Array Value) :=
-  (Value.reader sp maxDepth).eachLine b
+/-- Reads JSON Lines: a JSON text on each line, every line ended by a line feed. -/
+def Value.readLines (maxDepth : Nat) (b : ByteArray) : Except (LinesError ReadError) (Array Value) :=
+  (Value.reader maxDepth).eachLine b
 
 end ExactJSON
 

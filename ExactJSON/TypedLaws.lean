@@ -15,7 +15,7 @@ universe u
 theorem encode_eq {α : Type u} [ToValue α] (a : α) : encode a = (toValue a).render := rfl
 
 theorem decode_eq {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) :
-    (decode maxDepth b : Except DecodeError α) = match Value.read .canonical maxDepth b with
+    (decode maxDepth b : Except DecodeError α) = match Value.read maxDepth b with
       | .error e => .error (.read e)
       | .ok v => (fromValue? v).mapError .value :=
   rfl
@@ -25,9 +25,9 @@ theorem decodeLines_eq {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteAr
   ByteReader.eachLine_eq (decoder maxDepth) (decode maxDepth) (decode_stream maxDepth) b
 
 theorem decode_ok {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) (a : α) :
-    decode maxDepth b = .ok a ↔ ∃ v, Value.read .canonical maxDepth b = .ok v ∧ fromValue? v = .ok a := by
+    decode maxDepth b = .ok a ↔ ∃ v, Value.read maxDepth b = .ok v ∧ fromValue? v = .ok a := by
   rw [decode_eq]
-  cases Value.read .canonical maxDepth b with
+  cases Value.read maxDepth b with
   | error e => simp
   | ok v =>
     simp only [Except.ok.injEq, exists_eq_left']
@@ -36,8 +36,8 @@ theorem decode_ok {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) 
 theorem decode_encode {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] (maxDepth : Nat) (a : α)
     (h : (toValue a).depth ≤ maxDepth) : decode maxDepth (encode a).toUTF8 = .ok a := by
   rw [decode_ok]
-  exact ⟨toValue a, (read_spelling _ _ _ _).mpr ⟨⟨LawfulValue.toValue_valid a, by
-    rw [encode_eq, Value.render_eq_write]⟩, h⟩, LawfulValue.fromValue_toValue a⟩
+  exact ⟨toValue a, (read_text _ _ _).mpr ⟨holds_render (LawfulValue.toValue_valid a), h⟩,
+    LawfulValue.fromValue_toValue a⟩
 
 private theorem ten_mem_utf8EncodeChar {c : Char} (h : (10 : UInt8) ∈ String.utf8EncodeChar c) : c = '\n' := by
   have key : ∀ n : Nat, (10 : UInt8) = UInt8.ofNat n → n % 256 = 10 := by
@@ -125,8 +125,8 @@ theorem encode_eq_rejects_empty : kill% encode_eq (encode := fun _ => "") := by
 
 theorem decode_eq_rejects_failure : kill% decode_eq (decode := fun _ _ => .error (.value "")) := by
   intro h
-  have := @h PUnit ⟨fun _ => .ok ⟨⟩, id⟩ 0 "null".toUTF8
-  rw [(read_spelling .canonical 0 "null".toUTF8 .null).mpr ⟨⟨rfl, rfl⟩, Nat.zero_le _⟩] at this
+  have := @h PUnit ⟨fun _ => .ok ⟨⟩, id⟩ 0 (Value.render .null).toUTF8
+  rw [(read_text 0 _ .null).mpr ⟨holds_render rfl, Nat.zero_le _⟩] at this
   cases this
 
 theorem decodeLines_eq_rejects_failure : kill% decodeLines_eq (decodeLines := fun _ _ => .error .unended) := by
