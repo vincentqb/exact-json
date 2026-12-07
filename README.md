@@ -22,3 +22,13 @@ the next `-R`. Use the library from another package with
 name = "exactjson"
 git = "<this repository>"
 ```
+
+## JSON-RPC 2.0
+
+[`rpc/`](rpc) is a second package, `exactjson_rpc`, with its own challenge,
+[`rpc/RPC/Challenge.lean`](rpc/RPC/Challenge.lean): a JSON-RPC 2.0 server over ExactJSON's reader, for one
+message (`serve`) and for JSON Lines as their bytes arrive (`serveLines`). The methods are any type with a
+`FromValue` instance; `derive_json` reads each constructor as a record of its named arguments, so the call
+`{"jsonrpc":"2.0","method":"subtract","params":{"minuend":42,"subtrahend":23},"id":1}` reads as
+`subtract 42 23`. Run the commands above in `rpc/`; `lake exe exactjson-rpc` serves the methods of the
+specification's examples.
