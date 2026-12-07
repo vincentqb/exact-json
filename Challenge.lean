@@ -17,7 +17,7 @@ def Value.render : Value → String := sorry
 
 def Value.reader : Spelling → Nat → ByteReader.{0} ReadError Value := sorry
 
-def Value.read : Spelling → Nat → ByteArray → Except ReadError Value := sorry
+def Value.read : Spelling → Nat → ByteArray → Counted (Except ReadError Value) := sorry
 
 def Value.renderLines : Array Value → String := sorry
 
@@ -172,11 +172,11 @@ instance instToValueExtTreeMapString {α : Type u} [ToValue α] : ToValue (Std.E
 instance instFromValueExtTreeMapString {α : Type u} [FromValue α] : FromValue (Std.ExtTreeMap String α) := sorry
 
 theorem read_spelling (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (v : Value) :
-    Value.read sp maxDepth b = .ok v ↔ sp.Spells b v ∧ v.depth ≤ maxDepth := by
+    (Value.read sp maxDepth b).value = .ok v ↔ sp.Spells b v ∧ v.depth ≤ maxDepth := by
   sorry
 
 theorem read_streams (sp : Spelling) (maxDepth : Nat) (b : ByteArray) :
-    Value.read sp maxDepth b =
+    (Value.read sp maxDepth b).value =
       b.foldlM (Value.reader sp maxDepth).step (Value.reader sp maxDepth).start >>= (Value.reader sp maxDepth).finish := by
   sorry
 
@@ -185,9 +185,13 @@ theorem read_begins (sp : Spelling) (maxDepth : Nat) (p : ByteArray) :
   sorry
 
 theorem read_refuses (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (e : ReadError)
-    (h : Value.read sp maxDepth b = .error e) :
+    (h : (Value.read sp maxDepth b).value = .error e) :
     e.offset ≤ b.size ∧ sp.Begins maxDepth (b.extract 0 e.offset) ∧
       (e.offset < b.size → ¬ sp.Begins maxDepth (b.extract 0 (e.offset + 1))) := by
+  sorry
+
+theorem read_steps (sp : Spelling) (maxDepth : Nat) (b : ByteArray) :
+    (Value.read sp maxDepth b).steps ≤ readSteps b.size := by
   sorry
 
 theorem read_render_sorted (v w : Value) :
@@ -202,7 +206,7 @@ theorem encode_eq {α : Type u} [ToValue α] (a : α) : encode a = (toValue a).r
   sorry
 
 theorem decode_eq {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) :
-    (decode maxDepth b : Except DecodeError α) = match Value.read .canonical maxDepth b with
+    (decode maxDepth b : Except DecodeError α) = match (Value.read .canonical maxDepth b).value with
       | .error e => .error (.read e)
       | .ok v => (fromValue? v).mapError .value := by
   sorry
@@ -307,7 +311,7 @@ theorem renderLines_eq (vs : Array Value) :
   sorry
 
 theorem readLines_eq (sp : Spelling) (maxDepth : Nat) (b : ByteArray) :
-    Value.readLines sp maxDepth b = readEachLine (Value.read sp maxDepth) b := by
+    Value.readLines sp maxDepth b = readEachLine (fun l => (Value.read sp maxDepth l).value) b := by
   sorry
 
 theorem encodeLines_eq {α : Type u} [ToValue α] (as : Array α) :
@@ -535,10 +539,10 @@ theorem view_outcome (w : Value) :
       [(Value.hasKey "error", Value.keepWith [("error", id)]), (Value.hasKey "result", Value.keepWith [("result", id)])] w := by
   sorry
 
-theorem read_spelling_rejects_null : kill read_spelling (Value.read := fun _ _ _ => .ok .null) := by
+theorem read_spelling_rejects_null : kill read_spelling (Value.read := fun _ _ _ => ⟨.ok .null, 0⟩) := by
   sorry
 
-theorem read_streams_rejects_failure : kill read_streams (Value.read := fun _ _ _ => .error ⟨0, ""⟩) := by
+theorem read_streams_rejects_failure : kill read_streams (Value.read := fun _ _ _ => ⟨.error ⟨0, ""⟩, 0⟩) := by
   sorry
 
 theorem read_streams_rejects_constant :
@@ -551,7 +555,11 @@ theorem read_begins_rejects_constant :
       { State := Unit, start := (), step := fun r _ => .ok r, finish := fun _ => .ok .null }) := by
   sorry
 
-theorem read_refuses_rejects_start : kill read_refuses (Value.read := fun _ _ _ => .error ⟨0, ""⟩) := by
+theorem read_refuses_rejects_start : kill read_refuses (Value.read := fun _ _ _ => ⟨.error ⟨0, ""⟩, 0⟩) := by
+  sorry
+
+theorem read_steps_rejects_quadratic :
+    kill read_steps (Value.read := fun _ _ b => ⟨.error ⟨0, ""⟩, b.size * b.size⟩) := by
   sorry
 
 theorem encode_eq_rejects_empty : kill encode_eq (encode := fun _ => "") := by

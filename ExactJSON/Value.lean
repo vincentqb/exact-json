@@ -238,6 +238,12 @@ universe v
 
 universe w
 
+structure Counted (α : Type u) where
+  value : α
+  steps : Nat
+
+@[expose] def readSteps (n : Nat) : Nat := 16 * (n + 1) * (Nat.log2 (n + 1) + 1) ^ 2
+
 structure ByteReader (ε : Type v) (β : Type w) : Type (max (u + 1) v w) where
   State : Type u
   start : State
