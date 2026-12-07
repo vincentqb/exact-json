@@ -81,8 +81,10 @@ scope = """
 Proved of the library's definitions: the headlines of Challenge.lean, each with the kills that show it rejects a \
 wrong implementation. Each reader states its feed, the step it takes on a chunk of bytes at once, with the law \
 that it is the step on each byte in turn, as a field of its type. Assumed: no world claims, since the library \
-has no native code. Not claimed: anything about the time or instructions the library takes; or that a program \
-uses the library's functions as intended, beyond the exactjson program computing through every hole."""
+has no native code. Not claimed: anything about the time or memory the library takes, which python/bench.py \
+measures outside what is proved, timing the exactjson program at n and at 4n bytes on texts built to load one \
+part of it each; or that a program uses the library's functions as intended, beyond the exactjson program \
+computing through every hole."""
 sorry_count = 0
 sorry_in_definitions = 0
 axioms = []
