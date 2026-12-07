@@ -263,7 +263,7 @@ private theorem scanSeg_eq (step : σ → UInt8 → Except ε σ) (feed : σ →
         | .ok c => (c, some seg[k])
         | .error _ => Lines.scan step s seg.data.toList
       else Lines.scan step s seg.data.toList) = _
-    simp only [dif_pos hk]
+    simp only [dite_eq_left hk]
     rw [hfeed, byteArray_foldlM, extract_toList, List.drop_zero] at *
     rw [Nat.sub_zero] at hfold ⊢
     rw [hfold, hy, hscan]
