@@ -238,13 +238,21 @@ universe v
 
 universe w
 
+@[expose] def ByteReader.reach {σ : Type u} {ε : Type v} (step : σ → UInt8 → Except ε σ) :
+    σ → List UInt8 → σ × Option Nat
+  | s, [] => (s, none)
+  | s, x :: xs =>
+    match step s x with
+    | .ok s' => let r := ByteReader.reach step s' xs; (r.1, r.2.map (· + 1))
+    | .error _ => (s, some 0)
+
 structure ByteReader (ε : Type v) (β : Type w) : Type (max (u + 1) v w) where
   State : Type u
   start : State
   step : State → UInt8 → Except ε State
-  feed : State → ByteArray → Except ε State := fun s b => b.foldlM step s
+  feed : State → ByteArray → State × Option Nat := fun s b => ByteReader.reach step s b.data.toList
   finish : State → Except ε β
-  feed_eq : ∀ s b, feed s b = b.foldlM step s := by intros; rfl
+  feed_eq : ∀ s b, feed s b = ByteReader.reach step s b.data.toList := by intros; rfl
 
 structure FramedReader (ε : Type v) (β : Type w) : Type (max (u + 1) v w) where
   State : Type u
