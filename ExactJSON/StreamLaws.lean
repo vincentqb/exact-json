@@ -414,6 +414,10 @@ theorem holds_render {v : Value} (hv : v.Valid) : Holds v.render.toUTF8 v :=
   ⟨v.render, Utf8.fromUTF8?_eq_some_iff.mpr (Utf8.toList_toUTF8 _),
     (Rfc8259.read?_iff_text _ _).mp (read?_render_of_valid hv)⟩
 
+/-- The reader reads back what the writer writes: the text of a valid value within the bound reads as it. -/
+theorem read_render {d : Nat} {v : Value} (hv : v.Valid) (hd : v.depth ≤ d) : Value.read d v.render.toUTF8 = .ok v :=
+  (read_text d _ v).mpr ⟨holds_render hv, hd⟩
+
 theorem read_canonical (maxDepth : Nat) (b : ByteArray) :
     (∃ v, Value.read maxDepth b = .ok v ∧ (Value.render v).toUTF8 = b) ↔
       ∃ v, v.Valid ∧ v.depth ≤ maxDepth ∧ b = (write v).toUTF8 := by
@@ -423,7 +427,7 @@ theorem read_canonical (maxDepth : Nat) (b : ByteArray) :
     exact ⟨v, hh.valid, hd, by rw [Value.render_eq_write]⟩
   · rintro ⟨v, hv, hd, rfl⟩
     rw [← Value.render_eq_write]
-    exact ⟨v, (read_text maxDepth _ v).mpr ⟨holds_render hv, hd⟩, rfl⟩
+    exact ⟨v, read_render hv hd, rfl⟩
 
 theorem readCanonical_ok (maxDepth : Nat) (b : ByteArray) (v : Value) :
     Value.readCanonical maxDepth b = .ok v ↔ Value.read maxDepth b = .ok v ∧ v.render.toUTF8 = b := by

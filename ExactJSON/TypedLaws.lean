@@ -36,8 +36,7 @@ theorem decode_ok {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) 
 theorem decode_encode {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] (maxDepth : Nat) (a : α)
     (h : (toValue a).depth ≤ maxDepth) : decode maxDepth (encode a).toUTF8 = .ok a := by
   rw [decode_ok]
-  exact ⟨toValue a, (read_text _ _ _).mpr ⟨holds_render (LawfulValue.toValue_valid a), h⟩,
-    LawfulValue.fromValue_toValue a⟩
+  exact ⟨toValue a, read_render (LawfulValue.toValue_valid a) h, LawfulValue.fromValue_toValue a⟩
 
 private theorem ten_mem_utf8EncodeChar {c : Char} (h : (10 : UInt8) ∈ String.utf8EncodeChar c) : c = '\n' := by
   have key : ∀ n : Nat, (10 : UInt8) = UInt8.ofNat n → n % 256 = 10 := by
@@ -126,7 +125,7 @@ theorem encode_eq_rejects_empty : kill% encode_eq (encode := fun _ => "") := by
 theorem decode_eq_rejects_failure : kill% decode_eq (decode := fun _ _ => .error (.value "")) := by
   intro h
   have := @h PUnit ⟨fun _ => .ok ⟨⟩, id⟩ 0 (Value.render .null).toUTF8
-  rw [(read_text 0 _ .null).mpr ⟨holds_render rfl, Nat.zero_le _⟩] at this
+  rw [read_render (v := .null) rfl (Nat.zero_le _)] at this
   cases this
 
 theorem decodeLines_eq_rejects_failure : kill% decodeLines_eq (decodeLines := fun _ _ => .error .unended) := by
