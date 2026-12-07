@@ -4,7 +4,7 @@ import ExactJSON.Tests.Examples
 import ExactJSON.Tests.Properties
 import ExactJSON.Tests.DeriveErrors
 import ExactJSON.Tests.Derived
-import ExactJSON.Tests.Native
+import ExactJSON.Tests.Inputs
 import ExactJSON.Tests.Lines
 import ExactJSON.Tests.Styles
 import SoftwareChallenge.Tests

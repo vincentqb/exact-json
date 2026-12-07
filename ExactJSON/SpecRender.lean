@@ -39,7 +39,7 @@ private theorem span_text (text rest : List Char) (htext : ∀ c ∈ text, Rfc82
   have := span_loop_text Rfc8259.isNumberChar text rest [] htext hrest.not_numberChar
   simpa [List.span] using this
 
-private theorem hexValue?_hexDigit : ∀ n, n < 16 → Rfc8259.hexValue? (hexDigit n) = some n := by decide
+private theorem hexValue?_hexChar : ∀ n, n < 16 → Rfc8259.hexValue? (hexChar n) = some n := by decide
 
 private theorem mustEscape_lt {c : Char} (h : mustEscape c = true) : c.toNat < 0x2030 := by
   simp only [mustEscape, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
@@ -53,9 +53,9 @@ private theorem not_lt_of_mustEscape {c : Char} (h : mustEscape c = false) : ¬ 
   exact h.1.1.1 this
 
 private theorem hex4?_escape (c : Char) (h : c.toNat < 0x10000) :
-    Rfc8259.hex4? (hexDigit (c.toNat / 4096 % 16)) (hexDigit (c.toNat / 256 % 16)) (hexDigit (c.toNat / 16 % 16))
-      (hexDigit (c.toNat % 16)) = some c.toNat := by
-  simp only [Rfc8259.hex4?, hexValue?_hexDigit _ (Nat.mod_lt _ (by decide))]
+    Rfc8259.hex4? (hexChar (c.toNat / 4096 % 16)) (hexChar (c.toNat / 256 % 16)) (hexChar (c.toNat / 16 % 16))
+      (hexChar (c.toNat % 16)) = some c.toNat := by
+  simp only [Rfc8259.hex4?, hexValue?_hexChar _ (Nat.mod_lt _ (by decide))]
   simp
   omega
 

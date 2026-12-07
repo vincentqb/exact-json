@@ -16,176 +16,125 @@ theorem Rfc8259.read?_iff_text (s : String) (v : Value) : Rfc8259.read? s = some
   ⟨fun h => Rfc8259.text_iff_strict.mpr (Rfc8259.read_sound s v h),
     fun h => Rfc8259.read_complete s v (Rfc8259.text_iff_strict.mp h)⟩
 
-universe v w
+universe u v w
 
-private theorem byteArray_foldl {β : Type} (f : β → UInt8 → β) (init : β) (b : ByteArray) :
-    b.foldl f init = b.data.toList.foldl f init := by
-  unfold ByteArray.foldl
-  rw [byteArray_foldlM]
-  generalize b.data.toList = l
-  induction l generalizing init with
-  | nil => rfl
-  | cons x l ih => exact ih (f init x)
-
-private def framed (lines : List ByteArray) : List UInt8 := (lines.map fun l => l.data.toList ++ [10]).flatten
-
-private theorem framed_cons (x : ByteArray) (lines : List ByteArray) :
-    framed (x :: lines) = x.data.toList ++ 10 :: framed lines := by
-  simp [framed]
-
-private theorem byteArray_ext {x y : ByteArray} (h : x.data.toList = y.data.toList) : x = y := by
-  cases x
-  cases y
-  simp_all
-
-private theorem lineStep_ten (L : Array ByteArray) (cur : ByteArray) : lineStep (L, cur) 10 = (L.push cur, .empty) := rfl
-
-private theorem lineStep_other (L : Array ByteArray) (cur : ByteArray) {x : UInt8} (hx : ¬ x = 10) :
-    lineStep (L, cur) x = (L, cur.push x) := by
-  simp [lineStep, hx]
-
-private theorem lineStep_fold : ∀ (l : List UInt8) (L : Array ByteArray) (cur : ByteArray), 10 ∉ cur.data.toList →
-    ∃ new : List ByteArray, (l.foldl lineStep (L, cur)).1 = L ++ new.toArray ∧
-      cur.data.toList ++ l = framed new ++ (l.foldl lineStep (L, cur)).2.data.toList ∧
-      (∀ x ∈ new, 10 ∉ x.data.toList) ∧ 10 ∉ (l.foldl lineStep (L, cur)).2.data.toList
-  | [], L, cur, hcur => ⟨[], by simp, by simp [framed], by simp, hcur⟩
-  | x :: l, L, cur, hcur => by
-    rw [List.foldl_cons]
+private theorem splitLines_sound : ∀ xs : List UInt8,
+    xs = ((splitLines xs).1.map (· ++ [10])).flatten ++ (splitLines xs).2 ∧
+      (∀ l ∈ (splitLines xs).1, 10 ∉ l) ∧ 10 ∉ (splitLines xs).2
+  | [] => by simp [splitLines]
+  | x :: xs => by
+    obtain ⟨h1, h2, h3⟩ := splitLines_sound xs
     by_cases hx : x = 10
     · subst hx
-      rw [lineStep_ten]
-      obtain ⟨new, h1, h2, h3, h4⟩ := lineStep_fold l (L.push cur) ByteArray.empty (by simp)
-      refine ⟨cur :: new, by rw [h1]; simp, ?_, ?_, h4⟩
-      · rw [framed_cons, List.append_assoc, List.cons_append, ← h2]
+      simp only [splitLines, ite_true]
+      refine ⟨?_, ?_, h3⟩
+      · conv => lhs; rw [h1]
         simp
-      · intro y hy
-        rcases List.mem_cons.mp hy with rfl | hy
-        · exact hcur
-        · exact h3 y hy
-    · rw [lineStep_other L cur hx]
-      obtain ⟨new, h1, h2, h3, h4⟩ := lineStep_fold l L (cur.push x) (by
-        cases cur
-        simp only [ByteArray.push, Array.toList_push, List.mem_append, List.mem_singleton, not_or]
-        exact ⟨hcur, fun h => hx h.symm⟩)
-      refine ⟨new, h1, ?_, h3, h4⟩
-      rw [← h2]
-      cases cur
-      simp [ByteArray.push]
+      · intro l hl
+        rcases List.mem_cons.mp hl with rfl | hl
+        · simp
+        · exact h2 l hl
+    · simp only [splitLines, hx, ite_false]
+      generalize hr : splitLines xs = r at h1 h2 h3
+      obtain ⟨ls, rest⟩ := r
+      cases ls with
+      | nil =>
+        simp only at h1 h2 h3 ⊢
+        refine ⟨by rw [h1]; simp, by simp, ?_⟩
+        intro hm
+        rcases List.mem_cons.mp hm with h | h
+        · exact hx h.symm
+        · exact h3 h
+      | cons l ls =>
+        simp only at h1 h2 h3 ⊢
+        refine ⟨by rw [h1]; simp, ?_, h3⟩
+        intro m hm
+        rcases List.mem_cons.mp hm with rfl | hm
+        · intro h
+          rcases List.mem_cons.mp h with h | h
+          · exact hx h.symm
+          · exact h2 l List.mem_cons_self h
+        · exact h2 m (List.mem_cons_of_mem _ hm)
 
-private theorem first_line : ∀ (a b r s : List UInt8), 10 ∉ a → 10 ∉ b → a ++ 10 :: r = b ++ 10 :: s → a = b ∧ r = s
-  | [], [], r, s, _, _, h => by simpa using h
-  | [], y :: b, r, s, _, hb, h => by
-    simp only [List.nil_append, List.cons_append, List.cons.injEq] at h
-    exact absurd (h.1 ▸ List.mem_cons_self) hb
-  | x :: a, [], r, s, ha, _, h => by
-    simp only [List.nil_append, List.cons_append, List.cons.injEq] at h
-    exact absurd (h.1 ▸ List.mem_cons_self) ha
-  | x :: a, y :: b, r, s, ha, hb, h => by
-    simp only [List.cons_append, List.cons.injEq] at h
-    obtain ⟨rfl, h⟩ := h
-    obtain ⟨rfl, rfl⟩ := first_line a b r s (fun h' => ha (List.mem_cons_of_mem _ h'))
-      (fun h' => hb (List.mem_cons_of_mem _ h')) h
-    exact ⟨rfl, rfl⟩
+private theorem splitLines_rest : ∀ rest : List UInt8, 10 ∉ rest → splitLines rest = ([], rest)
+  | [], _ => rfl
+  | x :: rest, h => by
+    have hx : x ≠ 10 := fun e => h (e ▸ List.mem_cons_self)
+    simp only [splitLines, hx, ite_false, splitLines_rest rest (fun h' => h (List.mem_cons_of_mem _ h'))]
 
-private theorem framed_unique : ∀ (L1 L2 : List ByteArray) (c1 c2 : List UInt8),
-    (∀ x ∈ L1, 10 ∉ x.data.toList) → (∀ x ∈ L2, 10 ∉ x.data.toList) → 10 ∉ c1 → 10 ∉ c2 →
-    framed L1 ++ c1 = framed L2 ++ c2 → L1 = L2 ∧ c1 = c2
-  | [], [], c1, c2, _, _, _, _, h => ⟨rfl, by simpa [framed] using h⟩
-  | [], y :: L2, c1, c2, _, h2, hc1, _, h => by
-    rw [framed_cons] at h
-    simp only [framed, List.map_nil, List.flatten_nil, List.nil_append] at h
-    exact (hc1 (by rw [h]; simp)).elim
-  | x :: L1, [], c1, c2, _, _, _, hc2, h => by
-    rw [framed_cons] at h
-    simp only [framed, List.map_nil, List.flatten_nil, List.nil_append] at h
-    exact (hc2 (by rw [← h]; simp)).elim
-  | x :: L1, y :: L2, c1, c2, h1, h2, hc1, hc2, h => by
-    rw [framed_cons, framed_cons, List.append_assoc, List.append_assoc, List.cons_append, List.cons_append] at h
-    obtain ⟨hxy, hrest⟩ := first_line _ _ _ _ (h1 x List.mem_cons_self) (h2 y List.mem_cons_self) h
-    obtain ⟨rfl, rfl⟩ := framed_unique L1 L2 c1 c2 (fun z hz => h1 z (List.mem_cons_of_mem _ hz))
-      (fun z hz => h2 z (List.mem_cons_of_mem _ hz)) hc1 hc2 hrest
-    exact ⟨by rw [byteArray_ext hxy], rfl⟩
+private theorem splitLines_line : ∀ (l t : List UInt8), 10 ∉ l →
+    splitLines (l ++ 10 :: t) = (l :: (splitLines t).1, (splitLines t).2)
+  | [], t, _ => by simp [splitLines]
+  | x :: l, t, h => by
+    have hx : x ≠ 10 := fun e => h (e ▸ List.mem_cons_self)
+    simp only [List.cons_append, splitLines, hx, ite_false,
+      splitLines_line l t (fun h' => h (List.mem_cons_of_mem _ h'))]
 
-private theorem size_eq_zero {b : ByteArray} : b.size = 0 ↔ b.data.toList = [] := by
-  have : b.size = b.data.toList.length := (Array.length_toList (xs := b.data)).symm
-  rw [this, List.length_eq_zero_iff]
+theorem splitLines_framed : ∀ (lines : List (List UInt8)) (rest : List UInt8),
+    (∀ l ∈ lines, 10 ∉ l) → 10 ∉ rest → splitLines ((lines.map (· ++ [10])).flatten ++ rest) = (lines, rest)
+  | [], rest, _, hrest => by simpa using splitLines_rest rest hrest
+  | l :: lines, rest, hl, hrest => by
+    have := splitLines_line l ((lines.map (· ++ [10])).flatten ++ rest) (hl l List.mem_cons_self)
+    simp only [List.map_cons, List.flatten_cons, List.append_assoc, List.cons_append, List.nil_append] at this ⊢
+    rw [this, splitLines_framed lines rest (fun m hm => hl m (List.mem_cons_of_mem _ hm)) hrest]
 
-private theorem splitLines_eq (b : ByteArray) (L : Array ByteArray) :
-    splitLines b = some L ↔
-      ∃ lines : List ByteArray, L = lines.toArray ∧ b.data.toList = framed lines ∧ ∀ x ∈ lines, 10 ∉ x.data.toList := by
-  unfold splitLines
-  rw [byteArray_foldl]
-  obtain ⟨new, h1, h2, h3, h4⟩ := lineStep_fold b.data.toList #[] ByteArray.empty (by simp)
-  generalize b.data.toList.foldl lineStep (#[], ByteArray.empty) = st at h1 h2 h4
-  obtain ⟨L', cur⟩ := st
-  simp only at h1 h2 h4 ⊢
-  simp only [ByteArray.data_empty, Array.toList_empty, List.nil_append] at h2
-  rw [h1]
-  constructor
-  · intro h
-    split at h
-    · rename_i hcur
-      cases h
-      refine ⟨new, by simp, ?_, h3⟩
-      rw [h2, size_eq_zero.mp hcur, List.append_nil]
-    · cases h
-  · rintro ⟨lines, rfl, hb, hlines⟩
-    obtain ⟨rfl, hc⟩ := framed_unique new lines cur.data.toList [] h3 hlines h4 (by simp) (by rw [← h2, hb]; simp)
-    rw [ite_eq_left (size_eq_zero.mpr hc)]
-    simp
-
-private theorem readNumbered_ok {α : Type} (read : ByteArray → Except ReadError α) :
-    ∀ (n : Nat) (ls : List ByteArray) (vs : List α), readNumbered read n ls = .ok vs ↔ ls.mapM read = .ok vs
-  | _, [], vs => by simp [readNumbered, pure, Except.pure]
-  | n, l :: ls, vs => by
-    simp only [readNumbered, List.mapM_cons]
-    cases hl : read l with
-    | error e => simp [bind, Except.bind]
+private theorem mapM_zipIdx {ε : Type} {β : Type u} (f : ByteArray → Except ε β) :
+    ∀ (ls : List (List UInt8)) (n : Nat) (ws : List β),
+      (ls.zipIdx n).mapM (fun (l, i) => (f ⟨l.toArray⟩).mapError (LinesError.line i)) = .ok ws ↔
+        (ls.map fun l => (⟨l.toArray⟩ : ByteArray)).mapM f = .ok ws
+  | [], n, ws => by simp [pure, Except.pure]
+  | x :: ls, n, ws => by
+    simp only [List.zipIdx_cons, List.mapM_cons, List.map_cons]
+    cases f ⟨x.toArray⟩ with
+    | error e => simp [Except.mapError, bind, Except.bind]
     | ok v =>
-      have ih := readNumbered_ok read (n + 1) ls
-      cases h : readNumbered read (n + 1) ls with
+      have ih := mapM_zipIdx f ls (n + 1)
+      cases h1 : (ls.zipIdx (n + 1)).mapM (fun (l, i) => (f ⟨l.toArray⟩).mapError (LinesError.line i)) with
       | error e =>
-        simp only [Functor.map, Except.map, bind, Except.bind, reduceCtorEq, false_iff]
-        cases hm : ls.mapM read with
-        | error e' => simp
-        | ok ws => exact absurd ((ih ws).mpr hm) (by rw [h]; simp)
-      | ok ws =>
-        rw [(ih ws).mp h]
-        simp [Functor.map, Except.map, bind, Except.bind, pure, Except.pure]
+        cases h2 : (ls.map fun l => (⟨l.toArray⟩ : ByteArray)).mapM f with
+        | error e' => simp [Except.mapError, bind, Except.bind]
+        | ok ws' => exact absurd ((ih ws').mpr h2) (by rw [h1]; simp)
+      | ok ws' => simp [(ih ws').mp h1, Except.mapError, bind, Except.bind, pure, Except.pure]
 
-theorem readLines_framing (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (vs : Array Value) :
-    Value.readLines sp maxDepth b = .ok vs ↔
+theorem readEachLine_ok {ε : Type} {β : Type u} (f : ByteArray → Except ε β) (b : ByteArray) (vs : Array β) :
+    readEachLine f b = .ok vs ↔
       ∃ lines : List ByteArray, b.data.toList = (lines.map fun l => l.data.toList ++ [10]).flatten ∧
-        (∀ l ∈ lines, 10 ∉ l.data.toList) ∧ lines.mapM (Value.read sp maxDepth) = .ok vs.toList := by
-  unfold Value.readLines
+        (∀ l ∈ lines, 10 ∉ l.data.toList) ∧ lines.mapM f = .ok vs.toList := by
+  unfold readEachLine
   constructor
   · intro h
+    obtain ⟨hb, hl, -⟩ := splitLines_sound b.data.toList
     split at h
     · cases h
-    · rename_i L hL
-      obtain ⟨lines, rfl, hb, hlines⟩ := (splitLines_eq b L).mp hL
-      refine ⟨lines, hb, hlines, ?_⟩
-      cases hr : readNumbered (Value.read sp maxDepth) 1 lines with
-      | error e => rw [hr] at h; cases h
-      | ok ws =>
-        rw [hr] at h
+    · rename_i ws hws
+      split at h
+      · rename_i hr
         cases h
-        rw [← readNumbered_ok _ 1, hr]
+        refine ⟨(splitLines b.data.toList).1.map fun l => ⟨l.toArray⟩, ?_, ?_, ?_⟩
+        · rw [hr, List.append_nil] at hb
+          conv => lhs; rw [hb]
+          simp [Function.comp_def]
+        · intro l hm
+          obtain ⟨m, hm', rfl⟩ := List.mem_map.mp hm
+          simpa using hl m hm'
+        · rw [List.toList_toArray]
+          exact (mapM_zipIdx f _ 0 ws).mp hws
+      · cases h
   · rintro ⟨lines, hb, hlines, hmap⟩
-    rw [(splitLines_eq b lines.toArray).mpr ⟨lines, rfl, hb, hlines⟩]
-    simp only
-    rw [(readNumbered_ok _ 1 lines vs.toList).mpr hmap]
-    simp [Functor.map, Except.map]
-
-theorem readLines_framing_rejects_empty : kill% readLines_framing (Value.readLines := fun _ _ _ => .ok #[]) := by
-  intro h
-  obtain ⟨lines, hb, -, -⟩ := (h .canonical 0 ⟨#[1]⟩ #[]).mp rfl
-  cases lines with
-  | nil => simp at hb
-  | cons l ls =>
-    have : (10 : UInt8) ∈ ([1] : List UInt8) := by
-      rw [show ([1] : List UInt8) = (⟨#[1]⟩ : ByteArray).data.toList from rfl, hb]
-      simp
-    simp at this
+    have hs : splitLines b.data.toList = (lines.map (·.data.toList), []) := by
+      rw [hb, ← List.append_nil ((lines.map fun l => l.data.toList ++ [10]).flatten)]
+      have := splitLines_framed (lines.map (·.data.toList)) [] (by simpa using hlines) (by simp)
+      simpa [Function.comp_def] using this
+    have hm : ((splitLines b.data.toList).1.zipIdx).mapM
+        (fun (l, i) => (f ⟨l.toArray⟩).mapError (LinesError.line i)) = .ok vs.toList := by
+      rw [hs, mapM_zipIdx]
+      have : (lines.map (·.data.toList)).map (fun l => (⟨l.toArray⟩ : ByteArray)) = lines := by
+        rw [List.map_map]
+        conv => rhs; rw [← List.map_id lines]
+        rfl
+      rw [this]
+      exact hmap
+    rw [hm, hs]
+    simp
 
 end ExactJSON

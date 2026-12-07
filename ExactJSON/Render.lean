@@ -8,9 +8,6 @@ public import ExactJSON.Printer
 
 namespace ExactJSON
 
-def hexDigit (n : Nat) : Char :=
-  if n < 10 then Char.ofNat (48 + n) else Char.ofNat (87 + n)
-
 def pushChar (out : String) (c : Char) : String :=
   if c == '"' then out ++ "\\\""
   else if c == '\\' then out ++ "\\\\"
@@ -20,8 +17,8 @@ def pushChar (out : String) (c : Char) : String :=
   else if c == '\n' then out ++ "\\n"
   else if c == '\x0c' then out ++ "\\f"
   else if c == '\r' then out ++ "\\r"
-  else ((((out ++ "\\u").push (hexDigit (c.toNat / 4096 % 16))).push (hexDigit (c.toNat / 256 % 16))).push
-    (hexDigit (c.toNat / 16 % 16))).push (hexDigit (c.toNat % 16))
+  else ((((out ++ "\\u").push (hexChar (c.toNat / 4096 % 16))).push (hexChar (c.toNat / 256 % 16))).push
+    (hexChar (c.toNat / 16 % 16))).push (hexChar (c.toNat % 16))
 
 def pushString (out s : String) : String :=
   (s.foldl pushChar (out.push '"')).push '"'
@@ -34,7 +31,7 @@ def renderTo (out : String) : Value → String
   | .null => out ++ "null"
   | .string s => pushString out s
   | .integer n => out ++ intText n
-  | .decimal d => out ++ d.text
+  | .decimal d => out ++ decimalText d
   | .boolean b => out ++ if b then "true" else "false"
   | .array ⟨items⟩ => (renderItems (out.push '[') items).push ']'
   | .table ⟨members⟩ => (renderMembers (out.push '{') members).push '}'

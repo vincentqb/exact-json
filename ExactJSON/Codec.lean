@@ -1,6 +1,6 @@
 module
 
-public import ExactJSON.Read
+public import ExactJSON.Framing
 public import ExactJSON.PartLaws
 public import ExactJSON.Equality
 public import ExactJSON.Float
@@ -82,10 +82,10 @@ instance : FromValue FiniteFloat where
           match FloatText.shortest x with
           | some e =>
             if e = d then pure ⟨x, h⟩
-            else .error s!"expected the shortest decimal of a float: write {e.text}, not {d.text}"
-          | none => .error s!"expected a float, found {d.text}"
-        else .error s!"a float beyond the range of binary64: {d.text}"
-      | none => .error s!"a float beyond the range of binary64: {d.text}"
+            else .error s!"expected the shortest decimal of a float: write {decimalText e}, not {decimalText d}"
+          | none => .error s!"expected a float, found {decimalText d}"
+        else .error s!"a float beyond the range of binary64: {decimalText d}"
+      | none => .error s!"a float beyond the range of binary64: {decimalText d}"
     | v => typeMismatch "a float" v
 
 instance : ToValue Decimal := ⟨.decimal⟩
@@ -163,21 +163,48 @@ instance {α : Type u} [ToValue α] : NotNull (List α) := ⟨fun _ h => nomatch
 instance {α β : Type u} [ToValue α] [ToValue β] : NotNull (α × β) := ⟨fun _ h => nomatch h⟩
 instance {α : Type u} [ToValue α] : NotNull (Std.ExtTreeMap String α) := ⟨fun _ h => nomatch h⟩
 
+theorem ExactCodec.of {α : Type u} [ToValue α] [FromValue α] {f : α → Value}
+    (h : ∀ a, toValue a = f a ∧ ∀ w : Value, fromValue? w = .ok a ↔ w = f a)
+    (hv : ∀ w : Value, FromValue.view (α := α) w = w := by intro; rfl) : ExactCodec f :=
+  fun a => ⟨(h a).1, (h a).2, hv⟩
+
 def encode {α : Type u} [ToValue α] (a : α) : String := (toValue a).render
 
-def decode {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) : Except String α :=
-  match Value.read .canonical maxDepth b with
-  | .error e => .error e.text
-  | .ok v => fromValue? v
+def decodeRead {α : Type u} [FromValue α] : Except ReadError Value → Except DecodeError α
+  | .error e => .error (.read e)
+  | .ok v => (fromValue? v).mapError .value
+
+def decode {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) : Except DecodeError α :=
+  decodeRead (Value.read .canonical maxDepth b)
+
+def DecodeError.text : DecodeError → String
+  | .read e => e.text
+  | .value message => message
+
+private theorem foldlM_mapError {σ : Type} {ε ε' : Type} (step : σ → UInt8 → Except ε σ) (g : ε → ε') :
+    ∀ (l : List UInt8) (s : σ), l.foldlM (fun r x => (step r x).mapError g) s = (l.foldlM step s).mapError g
+  | [], _ => rfl
+  | x :: l, s => by
+    simp only [List.foldlM_cons]
+    cases step s x with
+    | error e => rfl
+    | ok s' => exact foldlM_mapError step g l s'
+
+def decoder {α : Type u} [FromValue α] (maxDepth : Nat) : ByteReader.{0} DecodeError α where
+  State := Reader
+  start := Reader.start .canonical maxDepth
+  step r x := (Reader.step r x).mapError .read
+  feed r b := (Reader.feed r b).mapError .read
+  finish r := decodeRead (Reader.finish r)
+  feed_eq r b := by
+    rw [Reader.feed_eq, byteArray_foldlM, byteArray_foldlM, foldlM_mapError]
 
 def encodeLines {α : Type u} [ToValue α] (as : Array α) : String :=
   as.foldl (fun out a => (Value.renderTo out (toValue a)).push '\n') ""
 
 def decodeLines {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) :
-    Except String (Array α) :=
-  match Value.readLines .canonical maxDepth b with
-  | .error e => .error e
-  | .ok vs => List.toArray <$> vs.toList.mapM fromValue?
+    Except (LinesError DecodeError) (Array α) :=
+  (decoder maxDepth).eachLine b
 
 private theorem keysIncreaseFrom_iff (k : String) (l : List String) :
     keysIncreaseFrom k l = true ↔ (k :: l).Pairwise (· < ·) := by

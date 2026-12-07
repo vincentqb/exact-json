@@ -25,7 +25,7 @@ private theorem pushChar_escapeChar (c : Char) : (pushChar "" c).toList = (escap
     by_cases r : c = '\r'
     · simp [r]
     simp only [b, t, nl, f, r, ite_false, String.toList_push, String.toList_append]
-    simp [hexDigit, hexChar]
+    simp [hexChar, hexChar]
   · have hb : c ≠ '\x08' ∧ c ≠ '\t' ∧ c ≠ '\n' ∧ c ≠ '\x0c' ∧ c ≠ '\r' := by
       refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;> (intro h; subst h; simp [mustEscape] at h3)
     simp only [Bool.not_eq_true] at h3
@@ -82,8 +82,6 @@ end
 
 theorem render_eq_write (v : Value) : render v = write v :=
   String.toList_inj.mp (render_write v)
-
-@[csimp] theorem write_eq_render : @write = @render := funext fun v => (render_eq_write v).symm
 
 mutual
 

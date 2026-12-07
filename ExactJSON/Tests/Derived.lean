@@ -6,7 +6,8 @@ meta import ExactJSON
 
 open ExactJSON
 
-def decodeText {α : Type} [ToValue α] [FromValue α] (s : String) : Except String α := decode 10000 s.toUTF8
+def decodeText {α : Type} [ToValue α] [FromValue α] (s : String) : Except String α :=
+  (decode 10000 s.toUTF8).mapError DecodeError.text
 
 def ff (x : Float) : FiniteFloat := (FiniteFloat.ofFloat? x).get!
 

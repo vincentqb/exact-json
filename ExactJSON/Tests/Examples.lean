@@ -16,9 +16,11 @@ def offsetOf (s : String) : Option Nat :=
   | .ok _ => none
   | .error e => some e.offset
 
-def decodeText {α : Type} [ToValue α] [FromValue α] (s : String) : Except String α := decode 10000 s.toUTF8
+def decodeText {α : Type} [ToValue α] [FromValue α] (s : String) : Except String α :=
+  (decode 10000 s.toUTF8).mapError DecodeError.text
 
-def linesText (s : String) : Except String (Array Value) := Value.readLines .canonical 10000 s.toUTF8
+def linesText (s : String) : Except String (Array Value) :=
+  (Value.readLines .canonical 10000 s.toUTF8).mapError (LinesError.text ReadError.text)
 
 def check (s : String) : String :=
   match parseText s with
@@ -162,7 +164,8 @@ def canon (s : String) : String :=
 #guard gives ((linesText "{\"a\":1}\n[2]\n").map (·.map Value.render)) #["{\"a\":1}", "[2]"]
 #guard gives ((linesText "").map (·.size)) 0
 #guard errorOf (linesText "{\"a\":1}\n[2]") == "the last line has no line feed at its end"
-#guard errorOf (linesText "1\n[\n3") == "the last line has no line feed at its end"
+#guard errorOf (linesText "1\n[\n3") == "line 2: at byte 1: the text ends early"
+#guard errorOf (linesText "1\n[2]\n3") == "the last line has no line feed at its end"
 #guard errorOf (linesText "1\n[\n3\n") == "line 2: at byte 1: the text ends early"
 #guard errorOf (linesText "1\n\n2\n") == "line 2: at byte 0: the text ends early"
 #guard errorOf (linesText "1\r\n") == "line 1: at byte 1: no text of this spelling goes on with this character"

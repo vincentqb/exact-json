@@ -23,29 +23,30 @@ def readValue (sp : Spelling) (maxDepth : Nat) : IO (Except String Value) := do
   repeat
     let chunk ← stdin.read 65536
     if chunk.isEmpty then break
-    match Reader.feed state chunk with
+    match reader.feed state chunk with
     | .ok r => state := r
     | .error e => return .error e.text
   return (reader.finish state).mapError ReadError.text
 
 def readLinesStream (sp : Spelling) (maxDepth : Nat) (emit : Value → IO Unit) : IO (Except String Nat) := do
   let stdin ← IO.getStdin
-  let mut lines := Value.readStream sp maxDepth
+  let reader := (Value.reader sp maxDepth).lines
+  let mut lines : Lines Reader := reader.start
   let mut count := 0
   repeat
     let chunk ← stdin.read 65536
     if chunk.isEmpty then break
-    let (next, results) := Lines.feed Reader.step Reader.finish lines chunk
+    let (next, results) := reader.feed lines chunk
     lines := next
     for result in results do
       match result with
       | .ok v =>
         emit v
         count := count + 1
-      | .error e => return .error s!"line {count + 1}: {e.text}"
-  match (Value.reader sp maxDepth).lines.finish lines with
+      | .error e => return .error ((LinesError.line count e).text ReadError.text)
+  match reader.finish lines with
   | none => return .ok count
-  | some _ => return .error "the last line has no line feed at its end"
+  | some _ => return .error ((LinesError.unended (ε := ReadError)).text ReadError.text)
 
 def readBytes : IO ByteArray := do
   let stdin ← IO.getStdin
@@ -61,12 +62,17 @@ public section
 def checkAs (α : Type) [ToValue α] [FromValue α] (value : Bool) (maxDepth : Nat) (b : ByteArray) :
     Except String Nat :=
   if value then do
-    let a ← decode (α := α) maxDepth b
+    let a ← (decode (α := α) maxDepth b).mapError DecodeError.text
     let v ← (Value.read .canonical maxDepth b).mapError ReadError.text
     if toValue a == v then pure 1 else throw s!"not the text of a value of this type: it would be written {encode a}"
   else do
-    let as ← decodeLines (α := α) maxDepth b
-    if (encodeLines as).toUTF8 == b then pure as.size else throw "the decoded lines are written differently"
+    let as ← (decodeLines (α := α) maxDepth b).mapError (LinesError.text DecodeError.text)
+    if (encodeLines as).toUTF8 == b then pure as.size
+    else
+      let vs ← (Value.readLines .canonical maxDepth b).mapError (LinesError.text ReadError.text)
+      match ((as.zip vs).toList.zipIdx.find? fun ((a, v), _) => !(toValue a == v)) with
+      | some ((a, _), i) => throw s!"line {i + 1}: not the text of a value of this type: it would be written {encode a}"
+      | none => throw "the decoded lines are written differently"
 
 def typedCheck : String → Option (Bool → Nat → ByteArray → Except String Nat)
   | "String" => some (checkAs String)

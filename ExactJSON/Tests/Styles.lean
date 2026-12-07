@@ -147,7 +147,7 @@ structure Envelope where
 
 derive_json Envelope
 
-def rpc (α : Type) [FromValue α] (s : String) : Except String α := decode 64 s.toUTF8
+def rpc (α : Type) [FromValue α] (s : String) : Except String α := (decode 64 s.toUTF8).mapError DecodeError.text
 
 def request : String := "{\"id\":1,\"jsonrpc\":\"2.0\",\"method\":\"rename\",\"params\":{\"path\":\"a\",\"target\":\"b\"}}"
 

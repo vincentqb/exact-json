@@ -102,7 +102,7 @@ theorem intText_eq (n : Int) : intText n = toString n := by
   · exact h _
   · rw [h]
 
-def decimalTextFast (d : Decimal) : String :=
+def decimalText (d : Decimal) : String :=
   let sign : List Char := if d.negative then ['-'] else []
   if d.digits = 0 then String.ofList (sign ++ "0.0".toList)
   else
@@ -118,12 +118,8 @@ def decimalTextFast (d : Decimal) : String :=
         ds.take 1 ++ ['.'] ++ (if n = 1 then ['0'] else ds.drop 1) ++ ['e'] ++ (intText sci).toList
     String.ofList (sign ++ body)
 
-private theorem decimalTextFast_eq (d : Decimal) : decimalTextFast d = d.text := by
-  unfold decimalTextFast Decimal.text
+@[simp] theorem decimalText_eq (d : Decimal) : decimalText d = d.text := by
+  unfold decimalText Decimal.text
   simp only [toDigitsFast_eq, intText_eq]
-
-@[csimp] theorem decimalText_eq_fast : @Decimal.text = @decimalTextFast := by
-  funext d
-  exact (decimalTextFast_eq d).symm
 
 end ExactJSON

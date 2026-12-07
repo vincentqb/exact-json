@@ -90,19 +90,16 @@ def short? (c : Char) : Option Char :=
 def lowerHex? (c : Char) : Option Nat :=
   if '0' ≤ c ∧ c ≤ '9' then some (c.toNat - 48) else if 'a' ≤ c ∧ c ≤ 'f' then some (c.toNat - 87) else none
 
-def hexUnit (n : Nat) : Nat := 16 ^ (3 - n)
-
-def hexUnitFast : Nat → Nat
+def hexUnit : Nat → Nat
   | 0 => 4096
   | 1 => 256
   | 2 => 16
   | _ + 3 => 1
 
-@[csimp] theorem hexUnit_eq_hexUnitFast : @hexUnit = @hexUnitFast := by
-  funext n
+theorem hexUnit_eq (n : Nat) : hexUnit n = 16 ^ (3 - n) := by
   match n with
   | 0 | 1 | 2 => rfl
-  | n + 3 => simp [hexUnit, hexUnitFast]
+  | n + 3 => simp [hexUnit]
 
 @[inline] def canonicalChar (held : String) (e : Escape) (o : Order) (c : Char) :
     Option (String × Escape × Order) :=
@@ -249,17 +246,14 @@ structure Figure where
 
 def Figure.value? (n : Figure) : Option Value :=
   match Rfc8259.numberValue n.token.reverse with
-  | .ok v => if v.render.toList = n.token.reverse then some v else none
-  | .error _ => none
-
-def Figure.valueFast? (n : Figure) : Option Value :=
-  match Rfc8259.numberValue n.token.reverse with
   | .ok v => if v.render == String.ofList n.token.reverse then some v else none
   | .error _ => none
 
-@[csimp] theorem Figure.value?_eq_valueFast? : @Figure.value? = @Figure.valueFast? := by
-  funext n
-  unfold Figure.value? Figure.valueFast?
+theorem Figure.value?_eq (n : Figure) : n.value? =
+    match Rfc8259.numberValue n.token.reverse with
+    | .ok v => if v.render.toList = n.token.reverse then some v else none
+    | .error _ => none := by
+  unfold Figure.value?
   split
   · next v hv =>
     have he : (v.render == String.ofList n.token.reverse) = decide (v.render.toList = n.token.reverse) := by
@@ -334,14 +328,11 @@ structure State where
   | .any, c => c == ' ' || c == '\t' || c == '\n' || c == '\r'
   | .canonical, _ => false
 
-def sortMembers (ms : List (String × Value)) : List (String × Value) :=
-  ms.mergeSort fun a b => decide (a.1 ≤ b.1)
-
 def keysAscend : List (String × Value) → Bool
   | a :: b :: rest => decide (a.1 ≤ b.1) && keysAscend (b :: rest)
   | _ => true
 
-def sortMembersFast (ms : List (String × Value)) : List (String × Value) :=
+def sortMembers (ms : List (String × Value)) : List (String × Value) :=
   if keysAscend ms then ms else ms.mergeSort fun a b => decide (a.1 ≤ b.1)
 
 private theorem keysAscend_pairwise : ∀ {ms : List (String × Value)}, keysAscend ms = true →
@@ -359,11 +350,11 @@ private theorem keysAscend_pairwise : ∀ {ms : List (String × Value)}, keysAsc
       simp only [decide_eq_true_eq] at hbx ⊢
       exact Std.le_trans h.1 hbx
 
-@[csimp] theorem sortMembers_eq_sortMembersFast : @sortMembers = @sortMembersFast := by
-  funext ms
-  simp only [sortMembers, sortMembersFast]
+theorem sortMembers_eq_mergeSort (ms : List (String × Value)) :
+    sortMembers ms = ms.mergeSort fun a b => decide (a.1 ≤ b.1) := by
+  simp only [sortMembers]
   split
-  · exact List.mergeSort_of_pairwise (keysAscend_pairwise ‹_›)
+  · exact (List.mergeSort_of_pairwise (keysAscend_pairwise ‹_›)).symm
   · rfl
 
 def arrange : Spelling → List (String × Value) → List (String × Value)
@@ -373,10 +364,6 @@ def arrange : Spelling → List (String × Value) → List (String × Value)
 @[inline] def addKey : Spelling → Std.TreeSet String compare → String → Option (Std.TreeSet String compare)
   | .any, keys, s => if keys.contains s then none else some (keys.insert s)
   | .canonical, keys, _ => some keys
-
-@[inline] def keyOrder : Spelling → List Frame → Order
-  | .canonical, .table ((k, _) :: _) _ _ :: _ => .pre k.toList
-  | _, _ => .free
 
 end Scan
 
@@ -423,15 +410,18 @@ private theorem asciiFrom_some (b : ByteArray) : ∀ (n : Nat) (acc l : List Cha
         rfl
     · cases h
 
-@[inline] def keyOrderFast : Spelling → List Frame → Order
+@[inline] def keyOrder : Spelling → List Frame → Order
   | .canonical, .table ((k, _) :: _) _ _ :: _ => .pre ((asciiFrom k.toUTF8 k.toUTF8.size []).getD k.toList)
   | _, _ => .free
 
-@[csimp] theorem keyOrder_eq_keyOrderFast : @keyOrder = @keyOrderFast := by
-  funext sp fs
+theorem keyOrder_eq (sp : Spelling) (fs : List Frame) : keyOrder sp fs =
+    match sp, fs with
+    | .canonical, .table ((k, _) :: _) _ _ :: _ => .pre k.toList
+    | _, _ => .free := by
   match sp, fs with
   | .canonical, .table ((k, v) :: ms) keys key :: fs =>
-    simp only [keyOrder, keyOrderFast]
+    simp only [keyOrder]
+    symm
     congr 1
     cases h : asciiFrom k.toUTF8 k.toUTF8.size [] with
     | none => rfl

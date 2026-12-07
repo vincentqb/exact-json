@@ -411,7 +411,7 @@ private theorem run_escapeChar (st : State) (hsp : st.spelling = .canonical) (ke
   · rw [he]
     have hl := short_lt hx
     have hxu : x ≠ 'u' := by intro e; subst e; simp [short?] at hx
-    simp [run_cons, step, stepString, strStep, strChar, hsp, canonicalChar, hexUnit, hxu, hx, h, show floor o ≤ 0x2029 by omega]
+    simp [run_cons, step, stepString, strStep, strChar, hsp, canonicalChar, hexUnit_eq, hxu, hx, h, show floor o ≤ 0x2029 by omega]
   · rw [he]
     have hlt := uCode_lt hu
     have d1 : c.toNat / 4096 < 16 := by omega
@@ -430,7 +430,7 @@ private theorem run_escapeChar (st : State) (hsp : st.spelling = .canonical) (ke
       uAny_of (n := c.toNat) (by simp; omega) (by simp; omega) hu
     simp only [hexDigits, Nat.div_div_eq_div_mul, List.nil_append, List.cons_append]
     rw [show 16 * 16 = 256 by rfl, show 256 * 16 = 4096 by rfl, Nat.mod_eq_of_lt d1]
-    simp only [run_cons, step, stepString, strStep, strChar, hsp, canonicalChar, hexUnit, show floor o ≤ 0x2029 by omega, ite_true,
+    simp only [run_cons, step, stepString, strStep, strChar, hsp, canonicalChar, hexUnit_eq, show floor o ≤ 0x2029 by omega, ite_true,
       Option.bind_some, show ('\\' : Char) ≠ '"' by decide, lowerHex_hexChar d1, lowerHex_hexChar d2,
       lowerHex_hexChar d3, lowerHex_hexChar d4, ite_false, show (0 : Nat) ≠ 3 by decide, show (1 : Nat) ≠ 3 by decide,
       show (2 : Nat) ≠ 3 by decide, e1, e2, e3, e4, u1, u2, u3, hu, hc, h, Option.map_some, run_nil]
@@ -515,6 +515,7 @@ private theorem run_escText (st : State) (hsp : st.spelling = .canonical) (key :
 private theorem keyOrder_lt {ms : List (String × Value)} {keys : Std.TreeSet String compare} {pk : String}
     {fs : List Frame} {k : String} (h : Fresh .canonical ms k) :
     orun (keyOrder .canonical (.table ms keys pk :: fs)) k.toList = some .free := by
+  rw [keyOrder_eq]
   cases ms with
   | nil => exact orun_free _
   | cons m ms =>
@@ -562,7 +563,7 @@ private theorem key_run {st : State} {k : List Char} {key : String} (h : Str st.
       rw [Std.TreeSet.mem_iff_contains]
       intro hc
       exact hk ((hkeys _).mp hc)
-    simp [run_cons, step, stepString, strStep, closeString, closeKey, hf, hsp, keyOrder, addKey, hk', Order.closes]
+    simp [run_cons, step, stepString, strStep, closeString, closeKey, hf, hsp, keyOrder_eq, addKey, hk', Order.closes]
   | canonical =>
     rw [hsp] at h hk
     refine ⟨keys, ?_, trivial⟩
@@ -819,7 +820,7 @@ private theorem toDigits_digitsValue {P : List Char} (h : Lead P) : Nat.toDigits
     rcases Nat.eq_or_lt_of_le hb.1 with e | e
     · exact absurd (Char.ext (UInt32.toNat_inj.mp (show c.toNat = '0'.toNat by simp; omega))) hc0
     · omega
-  unfold Rfc8259.digitsValue
+  simp only [Rfc8259.digitsValue_eq]
   rw [Nat.ofDigitChars_cons,
     toDigits_ofDigitChars cs _ (by simpa using hpos) (fun x hx => hd x (List.mem_cons_of_mem _ hx)),
     Nat.toDigits_of_lt_base (show 10 * 0 + (c.toNat - '0'.toNat) < 10 by simp; omega)]
@@ -1000,7 +1001,7 @@ private theorem value_of_write {n : Figure} {v : Value} (hw : (write v).toList =
     rcases hv with ⟨z, rfl⟩ | ⟨d, rfl⟩
     · exact numberValue_toString z
     · exact numberValue_text d
-  unfold Figure.value?
+  rw [Figure.value?_eq]
   rw [← hw, hn]
   simp [Value.render_eq_write]
 
@@ -1452,15 +1453,18 @@ private theorem mem_eq_of_key {l : List (String × Value)} (h : (l.map (·.1)).N
     · exact absurd hab (h.1 a ha')
     · exact ih h.2 ha' hb' hab
 
-private theorem pairwise_sortMembers (ms : List (String × Value)) : (sortMembers ms).Pairwise (fun a b => a.1 ≤ b.1) :=
-  (List.pairwise_mergeSort (le := fun a b : String × Value => decide (a.1 ≤ b.1))
+private theorem pairwise_sortMembers (ms : List (String × Value)) : (sortMembers ms).Pairwise (fun a b => a.1 ≤ b.1) := by
+  rw [sortMembers_eq_mergeSort]
+  exact (List.pairwise_mergeSort (le := fun a b : String × Value => decide (a.1 ≤ b.1))
     (fun _ _ _ hab hbc => decide_eq_true (Std.le_trans (of_decide_eq_true hab) (of_decide_eq_true hbc)))
     (fun a b => by
       rcases (Std.le_total : a.1 ≤ b.1 ∨ b.1 ≤ a.1) with h | h
       · simp [h]
       · simp [h]) ms).imp of_decide_eq_true
 
-private theorem sortMembers_perm (ms : List (String × Value)) : (sortMembers ms).Perm ms := List.mergeSort_perm ms _
+private theorem sortMembers_perm (ms : List (String × Value)) : (sortMembers ms).Perm ms := by
+  rw [sortMembers_eq_mergeSort]
+  exact List.mergeSort_perm ms _
 
 private theorem sortMembers_eq {ms sorted : List (String × Value)} (hperm : sorted.Perm ms)
     (hs : (sorted.map (·.1)).Pairwise (· < ·)) : sortMembers ms = sorted := by
@@ -1481,7 +1485,7 @@ private theorem sortMembers_lt {l : List (String × Value)} (h : (l.map (·.1)).
   exact (hle.and hnd).imp fun ⟨h1, h2⟩ => Std.lt_of_le_of_ne h1 h2
 
 @[simp] private theorem arrange_nil (sp : Spelling) : arrange sp [] = [] := by
-  cases sp <;> simp [arrange, sortMembers]
+  cases sp <;> simp [arrange, sortMembers_eq_mergeSort]
 
 private theorem perm_arrange (sp : Spelling) (ms : List (String × Value)) : (arrange sp ms).Perm ms := by
   cases sp with
@@ -2353,7 +2357,7 @@ private theorem numOk_step {n n' : Figure} {c : Char} (h : n.step c = some n') (
 
 private theorem value_write {n : Figure} {v : Value} (h : Figure.value? n = some v) :
     (write v).toList = n.token.reverse := by
-  unfold Figure.value? at h
+  rw [Figure.value?_eq] at h
   split at h
   · split at h
     · rename_i he
@@ -2561,7 +2565,7 @@ private theorem canonicalChar_step {held held' : String} {e e' : Escape} {o o' K
       · rw [ite_eq_right h3] at hs
         split at hs
         · rename_i hu
-          simp only [hexUnit] at hu
+          simp only [hexUnit_eq] at hu
           cases hs
           obtain ⟨x, hx1, hx2, hxu⟩ := uAny_spec hu
           have hp : 0 < 16 ^ (3 - n) := Nat.pow_pos (by decide)
@@ -2586,7 +2590,7 @@ private theorem above_of_orun {ms : List (String × Value)} {keys : Std.TreeSet 
     simp only [List.head?_cons, Option.mem_def, Option.some.injEq] at hm
     subst hm
     obtain ⟨k, x⟩ := m'
-    simp only [keyOrder] at hK
+    simp only [keyOrder_eq] at hK
     rcases orun_spec hK with ⟨-, hlt⟩ | ⟨r, hr, -⟩
     · exact String.toList_lt_toList_iff.mp (by rwa [String.toList_ofList])
     · cases hr
@@ -3141,7 +3145,7 @@ private theorem key_inv {sp : Spelling} {cs : List Char} {b : Nat} {fs : List Fr
       · rename_i _ hc
         subst hc
         cases hs
-        exact ⟨pre, t₀, [], by simp, ho, hok, hk, hkp, strPre_start fun e => by subst e; rfl⟩
+        exact ⟨pre, t₀, [], by simp, ho, hok, hk, hkp, strPre_start fun e => by subst e; rw [keyOrder_eq]⟩
       · split at hs
         · rename_i _ _ hc
           subst hc
@@ -3647,7 +3651,7 @@ private theorem run_hex (b : Nat) (fs : List Frame) (r : Option Value) (key : Bo
   intro n hn3
   rw [hexDigits_four x (by omega)]
   rcases (show n = 0 ∨ n = 1 ∨ n = 2 ∨ n = 3 by omega) with rfl | rfl | rfl | rfl <;>
-    simp only [List.drop_zero, List.drop_succ_cons, run_cons, step, stepString, strStep, strChar, canonicalChar, hexUnit,
+    simp only [List.drop_zero, List.drop_succ_cons, run_cons, step, stepString, strStep, strChar, canonicalChar, hexUnit_eq,
       lowerHex_hexChar d1,
       lowerHex_hexChar d2, lowerHex_hexChar d3, lowerHex_hexChar d4, ite_false, ite_true,
       show (0 : Nat) ≠ 3 by decide, show (1 : Nat) ≠ 3 by decide, show (2 : Nat) ≠ 3 by decide, Option.bind_some,
@@ -4134,7 +4138,7 @@ private theorem complete_inv {cs : List Char} {st : State} (h : Inv cs st) : ∃
             .string true "" .none (keyOrder sp (.table ms keys pk :: fs'))⟩ := by
         simp [run_cons, step, stepKey]
       obtain ⟨w, keys', s, hw⟩ := key_complete (b := b) (r := r) (tok := [])
-        (strPre_start (sp := sp) (K := keyOrder sp (.table ms keys pk :: fs')) fun e => by subst e; rfl) hk
+        (strPre_start (sp := sp) (K := keyOrder sp (.table ms keys pk :: fs')) fun e => by subst e; rw [keyOrder_eq]) hk
       exact finish_via hr (finish_via hw (finish_colon sp b _ r))
   | literal w k =>
     obtain ⟨_, _, hk0, hk, _⟩ := h

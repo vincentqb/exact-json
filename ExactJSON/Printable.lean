@@ -62,7 +62,7 @@ private theorem printable_intToString (n : Int) : Printable (toString n).toList 
   · exact printable_natRepr _
   · exact printable_string_append (by decide) (printable_natRepr _)
 
-private theorem printable_hexDigit : ∀ n, n < 16 → CleanChar (hexDigit n) := by decide
+private theorem printable_hexChar : ∀ n, n < 16 → CleanChar (hexChar n) := by decide
 
 private theorem printable_pushChar {out : String} (c : Char) (h : Printable out.toList) :
     Printable (pushChar out c).toList := by
@@ -85,7 +85,7 @@ private theorem printable_pushChar {out : String} (c : Char) (h : Printable out.
   split
   · exact printable_string_append h (by decide)
   · refine printable_push (printable_push (printable_push (printable_push (printable_string_append h (by decide))
-      ?_) ?_) ?_) ?_ <;> exact printable_hexDigit _ (Nat.mod_lt _ (by decide))
+      ?_) ?_) ?_) ?_ <;> exact printable_hexChar _ (Nat.mod_lt _ (by decide))
 
 private theorem printable_foldl_pushChar : ∀ (cs : List Char) {out : String}, Printable out.toList →
     Printable (cs.foldl pushChar out).toList
@@ -140,7 +140,7 @@ private theorem printable_renderTo {out : String} (h : Printable out.toList) :
   | .null => printable_string_append h (by decide)
   | .string s => printable_pushString s h
   | .integer n => printable_string_append h (intText_eq n ▸ printable_intToString n)
-  | .decimal d => printable_string_append h (printable_decimalText d)
+  | .decimal d => printable_string_append h (decimalText_eq d ▸ printable_decimalText d)
   | .boolean b => printable_string_append h (by cases b <;> decide)
   | .array ⟨items⟩ => printable_push (printable_renderItems (printable_push h (by decide)) items) (by decide)
   | .table ⟨members⟩ =>

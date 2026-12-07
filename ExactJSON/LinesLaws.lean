@@ -33,9 +33,9 @@ theorem renderLines_eq_rejects_empty : kill% renderLines_eq (Value.renderLines :
   have := congrArg String.toList (h #[.null])
   simp at this
 
-theorem encodeLines_eq_rejects_constant :
-    kill% encodeLines_eq (encodeLines := fun _ => "x") (Value.renderLines := fun _ => "") := by
+theorem encodeLines_eq_rejects_constant : kill% encodeLines_eq (encodeLines := fun _ => "x") := by
   intro h
-  exact absurd (@h PUnit ⟨fun _ => .null⟩ #[]) (by decide)
+  have := @h PUnit ⟨fun _ => .null⟩ #[]
+  simp [renderLines_eq] at this
 
 end ExactJSON

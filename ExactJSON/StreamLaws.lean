@@ -378,8 +378,7 @@ theorem read_refuses (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (e : ReadE
     e.offset ≤ b.size ∧ sp.Begins maxDepth (b.extract 0 e.offset) ∧
       (e.offset < b.size → ¬ sp.Begins maxDepth (b.extract 0 (e.offset + 1))) := by
   have hsize : b.size = b.data.toList.length := (Array.length_toList (xs := b.data)).symm
-  unfold Value.read Reader.feed at h
-  rw [byteArray_foldlM] at h
+  rw [Value.read, Reader.feed_eq, byteArray_foldlM] at h
   cases hf : b.data.toList.foldlM Reader.step (Reader.start sp maxDepth) with
   | error e' =>
     rw [hf] at h
@@ -419,8 +418,7 @@ private theorem read_ok (sp : Spelling) (d : Nat) (b : ByteArray) (v : Value) :
     Value.read sp d b = .ok v ↔
       ∃ cs, Utf8.decode b.data.toList = some (cs, .idle) ∧
         ((Scan.run (Scan.start sp d) cs).bind Scan.finish) = some v := by
-  unfold Value.read Reader.feed
-  rw [byteArray_foldlM]
+  rw [Value.read, Reader.feed_eq, byteArray_foldlM]
   cases hf : b.data.toList.foldlM Reader.step (Reader.start sp d) with
   | error e =>
     simp only [bind, Except.bind, reduceCtorEq, false_iff, not_exists, not_and]
@@ -467,7 +465,8 @@ theorem read_spelling (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (v : Valu
 
 theorem read_streams (sp : Spelling) (maxDepth : Nat) (b : ByteArray) :
     Value.read sp maxDepth b =
-      b.foldlM (Value.reader sp maxDepth).step (Value.reader sp maxDepth).start >>= (Value.reader sp maxDepth).finish :=
+      b.foldlM (Value.reader sp maxDepth).step (Value.reader sp maxDepth).start >>= (Value.reader sp maxDepth).finish := by
+  rw [Value.read, Reader.feed_eq]
   rfl
 
 private theorem not_begins_close (d : Nat) : ¬ Spelling.any.Begins d ⟨#[93]⟩ := by
@@ -487,7 +486,7 @@ private theorem begins_one (d : Nat) : Spelling.any.Begins d ⟨#[49]⟩ := by
   refine ⟨.empty, .integer 1, ⟨"1", by decide, ?_⟩, by simp [Value.depth]⟩
   refine Rfc8259.text_iff_strict.mpr ⟨[], ['1'], [], rfl, by simp [Rfc8259.Ws], .number ?_, by simp [Rfc8259.Ws]⟩
   refine ⟨false, ['1'], [], [], none, none, rfl, ⟨⟨by simp, by decide⟩, by simp⟩, .none, .none, ?_⟩
-  simp [Rfc8259.numberOf, Rfc8259.digitsValue, Nat.ofDigitChars_cons, Nat.ofDigitChars_nil]
+  simp [Rfc8259.numberOf, Rfc8259.digitsValue_eq, Nat.ofDigitChars_cons, Nat.ofDigitChars_nil]
 
 theorem read_spelling_rejects_null : kill% read_spelling (Value.read := fun _ _ _ => .ok .null) := by
   intro h
@@ -495,16 +494,25 @@ theorem read_spelling_rejects_null : kill% read_spelling (Value.read := fun _ _ 
   have h2 : ("x" : String) = "null" := String.toByteArray_inj.mp h1
   exact absurd h2 (by decide)
 
+theorem read_streams_rejects_failure : kill% read_streams (Value.read := fun _ _ _ => .error ⟨0, ""⟩) := by
+  intro h
+  have := (h .canonical 0 "null".toUTF8).trans (read_streams .canonical 0 "null".toUTF8).symm
+  rw [(read_spelling .canonical 0 "null".toUTF8 .null).mpr ⟨⟨rfl, rfl⟩, Nat.zero_le _⟩] at this
+  cases this
+
 theorem read_streams_rejects_constant :
-    kill% read_streams (Value.read := fun _ _ _ => .error ⟨0, ""⟩)
-      (Value.reader := fun _ _ => ⟨Unit, (), fun r _ => .ok r, fun _ => .ok .null⟩) := by
+    kill% read_streams (Value.reader := fun _ _ =>
+      { State := Unit, start := (), step := fun r _ => .ok r, finish := fun _ => .ok .null }) := by
   intro h
   have := h .canonical 0 .empty
   rw [byteArray_foldlM] at this
-  cases this
+  have h1 := ((read_spelling .canonical 0 .empty .null).mp this).1.2
+  have h2 : ("" : String) = "null" := String.toByteArray_inj.mp h1
+  exact absurd h2 (by decide)
 
 theorem read_begins_rejects_constant :
-    kill% read_begins (Value.reader := fun _ _ => ⟨Unit, (), fun r _ => .ok r, fun _ => .ok .null⟩) := by
+    kill% read_begins (Value.reader := fun _ _ =>
+      { State := Unit, start := (), step := fun r _ => .ok r, finish := fun _ => .ok .null }) := by
   intro h
   exact not_begins_close 0 ((h .any 0 ⟨#[93]⟩).mp ⟨(), by rw [byteArray_foldlM]; rfl⟩)
 

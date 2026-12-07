@@ -38,9 +38,6 @@ def Reader.finish (r : Reader) : Except ReadError Value :=
   | .idle, some v => .ok v
   | _, _ => .error ⟨r.offset, "the text ends early"⟩
 
-@[inline] def Value.reader (sp : Spelling) (maxDepth : Nat) : ByteReader.{0} ReadError Value :=
-  ⟨Reader, Reader.start sp maxDepth, Reader.step, Reader.finish⟩
-
 private theorem foldlM_loopM {β : Type v} {m : Type v → Type w} [Monad m] [LawfulMonad m]
     (f : β → UInt8 → m β) (as : ByteArray) (h : as.size ≤ as.size) :
     ∀ (i j : Nat) (acc : β), j + i = as.size →
@@ -69,16 +66,12 @@ theorem byteArray_foldlM {β : Type v} {m : Type v → Type w} [Monad m] [Lawful
   rw [dite_eq_left (Nat.le_refl _)]
   exact foldlM_loopM f b _ b.size 0 init (by omega)
 
-def Reader.feed (r : Reader) (b : ByteArray) : Except ReadError Reader := b.foldlM Reader.step r
-
 def Lines.scan {σ : Type v} {ε : Type w} (step : σ → UInt8 → Except ε σ) : σ → List UInt8 → σ × Option UInt8
   | s, [] => (s, none)
   | s, x :: xs =>
     match step s x with
     | .ok s' => Lines.scan step s' xs
     | .error _ => (s, some x)
-
-def Reader.scan (r : Reader) (b : ByteArray) : Reader × Option UInt8 := Lines.scan Reader.step r b.data.toList
 
 end ExactJSON
 
@@ -168,12 +161,6 @@ private inductive Ran where
 
 private abbrev Runner : Type := ByteArray → Nat → Reader → Ran
 
-private abbrev OnFail : Type := Nat → Reader → UInt8 → ReadError → Ran
-
-@[inline] private def failKeep : OnFail := fun i r x _ => .stuck i r x
-
-@[inline] private def failFree : OnFail := fun _ _ _ e => .failed e
-
 private def Reader.runString (b : ByteArray) (i : Nat) (r : Reader) : Ran :=
   match r with
   | ⟨off, u, st⟩ =>
@@ -191,13 +178,13 @@ private def Reader.runString (b : ByteArray) (i : Nat) (r : Reader) : Ran :=
   | .any, .value | .any, .key | .any, .colon | .any, .after => true
   | _, _ => false
 
-@[specialize] private def Reader.slowRun (f : OnFail) (b : ByteArray) (i : Nat) (r : Reader) : Ran :=
+private def Reader.slowRun (b : ByteArray) (i : Nat) (r : Reader) : Ran :=
   if h : i < b.size then
     if special b[i] then .ok i r
     else
       match Reader.step r b[i] with
-      | .ok r' => Reader.slowRun f b (i + 1) r'
-      | .error e => f i r b[i] e
+      | .ok r' => Reader.slowRun b (i + 1) r'
+      | .error e => .failed e
   else .ok i r
 termination_by b.size - i
 
@@ -229,11 +216,11 @@ private inductive Fed where
 termination_by b.size - i
 decreasing_by all_goals omega
 
-@[inline] private def quoteRun (f : OnFail) : Runner := fun b i r =>
+@[inline] private def quoteRun : Runner := fun b i r =>
   if h : i < b.size then
     match Reader.step r b[i] with
     | .ok r' => Reader.runString b (i + 1) r'
-    | .error e => f i r b[i] e
+    | .error e => .failed e
   else Reader.runString b i r
 
 @[inline] private def gapSkip : Runner := fun b i r =>
@@ -242,27 +229,21 @@ decreasing_by all_goals omega
     if gapMode st then .ok (gapRun b i) ⟨off + (gapRun b i - i), .idle, st⟩ else .ok i ⟨off, .idle, st⟩
   | r => .ok i r
 
-@[inline] private def dispatch (f : OnFail) : Runner := fun b i r =>
+@[inline] private def dispatch : Runner := fun b i r =>
   if h : i < b.size then
-    if b[i].toNat == 0x22 then quoteRun f b i r
+    if b[i].toNat == 0x22 then quoteRun b i r
     else if gapByte b[i] then gapSkip b i r
-    else Reader.slowRun f b i r
+    else Reader.slowRun b i r
   else .ok i r
 
-@[inline] private def Reader.fedFrom (f : OnFail) (r : Reader) (b : ByteArray) : Fed :=
+@[inline] private def Reader.fedFrom (r : Reader) (b : ByteArray) : Fed :=
   match Reader.runString b 0 r with
-  | .ok j r' => Reader.fuse (dispatch f) b j r'
+  | .ok j r' => Reader.fuse dispatch b j r'
   | .stuck _ r' x => .stuck r' x
   | .failed e => .failed e
 
-def Reader.scanFast (r : Reader) (b : ByteArray) : Reader × Option UInt8 :=
-  match Reader.fedFrom failKeep r b with
-  | .done r' => (r', none)
-  | .stuck r' x => (r', some x)
-  | .failed _ => Lines.scan Reader.step r b.data.toList
-
-def Reader.feedFast (r : Reader) (b : ByteArray) : Except ReadError Reader :=
-  match Reader.fedFrom failFree r b with
+def Reader.feed (r : Reader) (b : ByteArray) : Except ReadError Reader :=
+  match Reader.fedFrom r b with
   | .done r' => .ok r'
   | .stuck r' x => Reader.step r' x
   | .failed e => .error e
@@ -402,14 +383,6 @@ private theorem fold_step_error {b : ByteArray} {i : Nat} (h : i < b.size) {r : 
     (hs : Reader.step r b[i] = .error e) : (b.data.toList.drop i).foldlM Reader.step r = .error e := by
   rw [drop_cons h, List.foldlM_cons, hs]
   rfl
-
-private def FailsWell (f : OnFail) : Prop :=
-  ∀ (b : ByteArray) (i : Nat) (r : Reader) (h : i < b.size) (e : ReadError),
-    Reader.step r b[i] = .error e → Runs b i r (f i r b[i] e)
-
-private theorem failKeep_well : FailsWell failKeep := fun _ i _ h e hs => ⟨Nat.le_refl i, ⟨h, rfl⟩, by simp; rfl, e, hs⟩
-
-private theorem failFree_well : FailsWell failFree := fun _ _ _ h _ hs => fold_step_error h hs
 
 private theorem scan_append : ∀ {xs : List UInt8} {s s' : Reader}, xs.foldlM Reader.step s = .ok s' →
     ∀ ys, Lines.scan Reader.step s (xs ++ ys) = Lines.scan Reader.step s' ys
@@ -563,13 +536,13 @@ private theorem runString_sound : Sound Reader.runString := by
     simp only [Reader.runString, hm]
     exact runs_stay b i _
 
-private theorem slowRun_sound {f : OnFail} (hf : FailsWell f) : Sound (Reader.slowRun f) := by
+private theorem slowRun_sound : Sound Reader.slowRun := by
   intro b i r
-  fun_induction Reader.slowRun f b i r with
+  fun_induction Reader.slowRun b i r with
   | case1 i r h hs => exact runs_stay b i r
   | case2 i r h hs r' hstep ih =>
     revert ih
-    cases Reader.slowRun f b (i + 1) r' with
+    cases Reader.slowRun b (i + 1) r' with
     | ok j r'' =>
       intro ih
       obtain ⟨h1, h2, hg⟩ := ih
@@ -587,16 +560,16 @@ private theorem slowRun_sound {f : OnFail} (hf : FailsWell f) : Sound (Reader.sl
       show (b.data.toList.drop i).foldlM Reader.step r = .error e
       rw [drop_cons h, List.foldlM_cons, hstep]
       exact ih
-  | case3 i r h hs e hstep => exact hf b i r h e hstep
+  | case3 i r h hs e hstep => exact fold_step_error h hstep
   | case4 i r h => exact runs_stay b i r
 
-private theorem quoteRun_sound {f : OnFail} (hf : FailsWell f) : Sound (quoteRun f) := by
+private theorem quoteRun_sound : Sound quoteRun := by
   intro b i r
   unfold quoteRun
   split
   · next h =>
     cases hs : Reader.step r b[i] with
-    | error e => exact hf b i r h e hs
+    | error e => exact fold_step_error h hs
     | ok r' =>
       show Runs b i r (Reader.runString b (i + 1) r')
       have h2 := runString_sound b (i + 1) r'
@@ -621,19 +594,18 @@ private theorem quoteRun_sound {f : OnFail} (hf : FailsWell f) : Sound (quoteRun
         exact h2
   · exact runString_sound b i r
 
-private theorem dispatch_sound {f : OnFail} (hf : FailsWell f) : Sound (dispatch f) := by
+private theorem dispatch_sound : Sound dispatch := by
   intro b i r
   unfold dispatch
   split
   · split
-    · exact quoteRun_sound hf b i r
+    · exact quoteRun_sound b i r
     · split
       · exact gapSkip_sound b i r
-      · exact slowRun_sound hf b i r
+      · exact slowRun_sound b i r
   · exact runs_stay b i r
 
-private theorem fedFrom_ok {f : OnFail} (hf : FailsWell f) (r : Reader) (b : ByteArray) :
-    FedOk r b.data.toList (Reader.fedFrom f r b) := by
+private theorem fedFrom_ok (r : Reader) (b : ByteArray) : FedOk r b.data.toList (Reader.fedFrom r b) := by
   unfold Reader.fedFrom
   have hs := runString_sound b 0 r
   revert hs
@@ -641,7 +613,7 @@ private theorem fedFrom_ok {f : OnFail} (hf : FailsWell f) (r : Reader) (b : Byt
   | ok j r' =>
     intro hs
     obtain ⟨-, -, hg⟩ := hs
-    have := fedOk_split b (Nat.zero_le j) hg _ (fuse_ok (dispatch_sound hf) b j r')
+    have := fedOk_split b (Nat.zero_le j) hg _ (fuse_ok dispatch_sound b j r')
     rw [List.drop_zero] at this
     exact this
   | stuck j r' x =>
@@ -657,18 +629,6 @@ private theorem fedFrom_ok {f : OnFail} (hf : FailsWell f) (r : Reader) (b : Byt
     show b.data.toList.foldlM Reader.step r = .error e
     rw [← List.drop_zero (l := b.data.toList)]
     exact hs
-
-private theorem scan_of_ok : ∀ {xs : List UInt8} {s s' : Reader}, xs.foldlM Reader.step s = .ok s' →
-    Lines.scan Reader.step s xs = (s', none)
-  | [], s, s', h => by cases h; rfl
-  | x :: xs, s, s', h => by
-    rw [List.foldlM_cons] at h
-    cases hs : Reader.step s x with
-    | error e => rw [hs] at h; cases h
-    | ok s1 =>
-      rw [hs] at h
-      simp only [Lines.scan, hs]
-      exact scan_of_ok h
 
 private theorem fold_of_stuck : ∀ {xs : List UInt8} {s s' : Reader} {x : UInt8},
     Lines.scan Reader.step s xs = (s', some x) → xs.foldlM Reader.step s = Reader.step s' x
@@ -686,26 +646,15 @@ private theorem fold_of_stuck : ∀ {xs : List UInt8} {s s' : Reader} {x : UInt8
       rw [hs] at h
       exact fold_of_stuck h
 
-@[csimp] theorem Reader.scan_eq_scanFast : @Reader.scan = @Reader.scanFast := by
-  funext r b
-  unfold Reader.scan Reader.scanFast
-  have h := fedFrom_ok failKeep_well r b
-  revert h
-  cases Reader.fedFrom failKeep r b with
-  | done r' => intro h; exact scan_of_ok h
-  | stuck r' x => intro h; exact h
-  | failed e => intro _; rfl
-
-@[csimp] theorem Reader.feed_eq_feedFast : @Reader.feed = @Reader.feedFast := by
-  funext r b
-  unfold Reader.feed Reader.feedFast
+theorem Reader.feed_eq (r : Reader) (b : ByteArray) : Reader.feed r b = b.foldlM Reader.step r := by
+  unfold Reader.feed
   rw [byteArray_foldlM]
-  have h := fedFrom_ok failFree_well r b
+  have h := fedFrom_ok r b
   revert h
-  cases Reader.fedFrom failFree r b with
-  | done r' => intro h; exact h
-  | stuck r' x => intro h; exact fold_of_stuck h
-  | failed e => intro h; exact h
+  cases Reader.fedFrom r b with
+  | done r' => intro h; exact h.symm
+  | stuck r' x => intro h; exact (fold_of_stuck h).symm
+  | failed e => intro h; exact h.symm
 
 end ExactJSON
 
@@ -715,29 +664,21 @@ end
 
 namespace ExactJSON
 
-@[export exactjson_value_read]
+@[inline] def Value.reader (sp : Spelling) (maxDepth : Nat) : ByteReader.{0} ReadError Value where
+  State := Reader
+  start := Reader.start sp maxDepth
+  step := Reader.step
+  feed := Reader.feed
+  finish := Reader.finish
+  feed_eq := Reader.feed_eq
+
 def Value.read (sp : Spelling) (maxDepth : Nat) (b : ByteArray) : Except ReadError Value :=
   Reader.feed (Reader.start sp maxDepth) b >>= Reader.finish
 
 def ReadError.text (e : ReadError) : String := s!"at byte {e.offset}: {e.message}"
 
-def lineStep (st : Array ByteArray × ByteArray) (x : UInt8) : Array ByteArray × ByteArray :=
-  if x = 10 then (st.1.push st.2, .empty) else (st.1, st.2.push x)
-
-def splitLines (b : ByteArray) : Option (Array ByteArray) :=
-  let st := b.foldl lineStep (#[], .empty)
-  if st.2.size = 0 then some st.1 else none
-
-def readNumbered {α : Type} (read : ByteArray → Except ReadError α) : Nat → List ByteArray → Except String (List α)
-  | _, [] => .ok []
-  | n, l :: ls =>
-    match read l with
-    | .ok v => (v :: ·) <$> readNumbered read (n + 1) ls
-    | .error e => .error s!"line {n}: {e.text}"
-
-def Value.readLines (sp : Spelling) (maxDepth : Nat) (b : ByteArray) : Except String (Array Value) :=
-  match splitLines b with
-  | none => .error "the last line has no line feed at its end"
-  | some lines => List.toArray <$> readNumbered (Value.read sp maxDepth) 1 lines.toList
+def LinesError.text {ε : Type} (text : ε → String) : LinesError ε → String
+  | .line i e => s!"line {i + 1}: {text e}"
+  | .unended => "the last line has no line feed at its end"
 
 end ExactJSON

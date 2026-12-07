@@ -132,20 +132,20 @@ private theorem narrow_iff {lo hi r n v : Nat} (h1 : 1 ≤ r) (h3 : r ≤ 3) (sa
     ((lo ≤ v ∧ v ≤ hi) ∧ n = 0x80 + v / 64 ^ (r - 1) % 64) ↔
       (narrow lo hi r n).1 ≤ v ∧ v ≤ (narrow lo hi r n).2 := by
   rcases (by omega : r = 1 ∨ r = 2 ∨ r = 3) with rfl | rfl | rfl <;>
-    simp only [narrow, Nat.reducePow, Nat.reduceSub, Nat.reduceMul, Nat.one_mul, Nat.mul_one] at same ⊢ <;> omega
+    simp only [narrow, unitOf_eq, Nat.reducePow, Nat.reduceSub, Nat.reduceMul, Nat.one_mul, Nat.mul_one] at same ⊢ <;> omega
 
 private theorem narrow_same {lo hi r n : Nat} (h2 : 2 ≤ r) (h3 : r ≤ 3) (same : lo / 64 ^ r = hi / 64 ^ r)
     (hn1 : 0x80 ≤ n) (hn2 : n ≤ 0xBF) (hle : (narrow lo hi r n).1 ≤ (narrow lo hi r n).2) :
     (narrow lo hi r n).1 / 64 ^ (r - 1) = (narrow lo hi r n).2 / 64 ^ (r - 1) := by
   rcases (by omega : r = 2 ∨ r = 3) with rfl | rfl <;>
-    simp only [narrow, Nat.reducePow, Nat.reduceSub, Nat.reduceMul] at same hle ⊢ <;> omega
+    simp only [narrow, unitOf_eq, Nat.reducePow, Nat.reduceSub, Nat.reduceMul] at same hle ⊢ <;> omega
 
 private theorem narrow_inv {bytes : List UInt8} {lo hi r : Nat} (inv : Inv bytes lo hi r) {b : UInt8}
     (hb : 0x80 ≤ b.toNat ∧ b.toNat ≤ 0xBF) (hle : (narrow lo hi r b.toNat).1 ≤ (narrow lo hi r b.toNat).2)
     (hr : r ≠ 1) : Inv (bytes ++ [b]) (narrow lo hi r b.toNat).1 (narrow lo hi r b.toNat).2 (r - 1) := by
   have key := fun v => narrow_iff (v := v) inv.one inv.three inv.same hb.1 hb.2
-  have hlo : lo ≤ (narrow lo hi r b.toNat).1 := by simp only [narrow]; omega
-  have hhi : (narrow lo hi r b.toNat).2 ≤ hi := by simp only [narrow]; omega
+  have hlo : lo ≤ (narrow lo hi r b.toNat).1 := by simp only [narrow, unitOf_eq]; omega
+  have hhi : (narrow lo hi r b.toNat).2 ≤ hi := by simp only [narrow, unitOf_eq]; omega
   refine ⟨hle, by have := inv.low; omega, fun v h1 h2 => inv.valid v (by omega) (by omega),
     by have := inv.one; omega, by have := inv.three; omega,
     narrow_same (by have := inv.one; omega) inv.three inv.same hb.1 hb.2 hle,
@@ -163,8 +163,8 @@ private theorem narrow_char {bytes : List UInt8} {lo hi : Nat} (inv : Inv bytes 
     (hb : 0x80 ≤ b.toNat ∧ b.toNat ≤ 0xBF) (hle : (narrow lo hi 1 b.toNat).1 ≤ (narrow lo hi 1 b.toNat).2) :
     String.utf8EncodeChar (Char.ofNat (narrow lo hi 1 b.toNat).1) = bytes ++ [b] := by
   have key := fun v => narrow_iff (v := v) inv.one inv.three inv.same hb.1 hb.2
-  have hlo : lo ≤ (narrow lo hi 1 b.toNat).1 := by simp only [narrow]; omega
-  have hhi : (narrow lo hi 1 b.toNat).2 ≤ hi := by simp only [narrow]; omega
+  have hlo : lo ≤ (narrow lo hi 1 b.toNat).1 := by simp only [narrow, unitOf_eq]; omega
+  have hhi : (narrow lo hi 1 b.toNat).2 ≤ hi := by simp only [narrow, unitOf_eq]; omega
   have hval := inv.valid _ hlo (by omega)
   have hc := toNat_ofNat hval
   obtain ⟨hin, hn⟩ := (key (Char.ofNat (narrow lo hi 1 b.toNat).1).toNat).mpr ⟨by omega, by omega⟩

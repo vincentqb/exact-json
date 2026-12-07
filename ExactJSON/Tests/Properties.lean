@@ -9,9 +9,11 @@ def parseText (s : String) : Except String Value := (Value.read .canonical 10000
 
 def readText (s : String) : Except String Value := (Value.read .any 10000 s.toUTF8).mapError ReadError.text
 
-def decodeText {α : Type} [ToValue α] [FromValue α] (s : String) : Except String α := decode 10000 s.toUTF8
+def decodeText {α : Type} [ToValue α] [FromValue α] (s : String) : Except String α :=
+  (decode 10000 s.toUTF8).mapError DecodeError.text
 
-def linesText (s : String) : Except String (Array Value) := Value.readLines .canonical 10000 s.toUTF8
+def linesText (s : String) : Except String (Array Value) :=
+  (Value.readLines .canonical 10000 s.toUTF8).mapError (LinesError.text ReadError.text)
 
 structure Rng where
   state : UInt64

@@ -127,23 +127,23 @@ private theorem fromValue_pair {α β : Type u} [FromValue α] [FromValue β] (x
       (do let a' ← withContext "[0]" (fromValue? x); let b' ← withContext "[1]" (fromValue? y); return (a', b')) :=
   rfl
 
-theorem codec_string : ExactCodec Value.string := fun s => by
+theorem codec_string : ExactCodec Value.string := .of fun s => by
   refine ⟨rfl, fun w => ⟨fun h => ?_, fun h => by rw [h]; rfl⟩⟩
   cases w <;> cases h <;> rfl
 
-theorem codec_decimal : ExactCodec Value.decimal := fun d => by
+theorem codec_decimal : ExactCodec Value.decimal := .of fun d => by
   refine ⟨rfl, fun w => ⟨fun h => ?_, fun h => by rw [h]; rfl⟩⟩
   cases w <;> cases h <;> rfl
 
-theorem codec_bool : ExactCodec Value.boolean := fun b => by
+theorem codec_bool : ExactCodec Value.boolean := .of fun b => by
   refine ⟨rfl, fun w => ⟨fun h => ?_, fun h => by rw [h]; rfl⟩⟩
   cases w <;> cases h <;> rfl
 
-theorem codec_int : ExactCodec Value.integer := fun n => by
+theorem codec_int : ExactCodec Value.integer := .of fun n => by
   refine ⟨rfl, fun w => ⟨fun h => ?_, fun h => by rw [h]; rfl⟩⟩
   cases w <;> cases h <;> rfl
 
-theorem codec_nat : ExactCodec (fun n : Nat => Value.integer n) := fun n => by
+theorem codec_nat : ExactCodec (fun n : Nat => Value.integer n) := .of fun n => by
   refine ⟨rfl, fun w => ⟨fun h => ?_, fun h => ?_⟩⟩
   · cases w with
     | integer m =>
@@ -161,43 +161,43 @@ theorem codec_nat : ExactCodec (fun n : Nat => Value.integer n) := fun n => by
     · rfl
     · omega
 
-theorem codec_uInt8 : ExactCodec (fun n : UInt8 => Value.integer n.toNat) := fun n =>
+theorem codec_uInt8 : ExactCodec (fun n : UInt8 => Value.integer n.toNat) := .of fun n =>
   ⟨rfl, fun w => intInRange_map_eq_ok 0 (2 ^ 8 - 1) "UInt8" (·.toNat.toUInt8) (fun b => (b.toNat : Int))
     (fun m h0 h1 => by simp; omega) (fun b => by simp) (fun b => by have := b.toNat_lt; omega) w n⟩
 
-theorem codec_uInt16 : ExactCodec (fun n : UInt16 => Value.integer n.toNat) := fun n =>
+theorem codec_uInt16 : ExactCodec (fun n : UInt16 => Value.integer n.toNat) := .of fun n =>
   ⟨rfl, fun w => intInRange_map_eq_ok 0 (2 ^ 16 - 1) "UInt16" (·.toNat.toUInt16) (fun b => (b.toNat : Int))
     (fun m h0 h1 => by simp; omega) (fun b => by simp) (fun b => by have := b.toNat_lt; omega) w n⟩
 
-theorem codec_uInt32 : ExactCodec (fun n : UInt32 => Value.integer n.toNat) := fun n =>
+theorem codec_uInt32 : ExactCodec (fun n : UInt32 => Value.integer n.toNat) := .of fun n =>
   ⟨rfl, fun w => intInRange_map_eq_ok 0 (2 ^ 32 - 1) "UInt32" (·.toNat.toUInt32) (fun b => (b.toNat : Int))
     (fun m h0 h1 => by simp; omega) (fun b => by simp) (fun b => by have := b.toNat_lt; omega) w n⟩
 
-theorem codec_uInt64 : ExactCodec (fun n : UInt64 => Value.integer n.toNat) := fun n =>
+theorem codec_uInt64 : ExactCodec (fun n : UInt64 => Value.integer n.toNat) := .of fun n =>
   ⟨rfl, fun w => intInRange_map_eq_ok 0 (2 ^ 64 - 1) "UInt64" (·.toNat.toUInt64) (fun b => (b.toNat : Int))
     (fun m h0 h1 => by simp; omega) (fun b => by simp) (fun b => by have := b.toNat_lt; omega) w n⟩
 
-theorem codec_int8 : ExactCodec (fun n : Int8 => Value.integer n.toInt) := fun n =>
+theorem codec_int8 : ExactCodec (fun n : Int8 => Value.integer n.toInt) := .of fun n =>
   ⟨rfl, fun w => intInRange_map_eq_ok (-2 ^ 7) (2 ^ 7 - 1) "Int8" Int8.ofInt Int8.toInt
     (fun m h0 h1 => Int8.toInt_ofInt_of_le h0 (by omega)) Int8.ofInt_toInt
     (fun b => ⟨b.le_toInt, by have := b.toInt_lt; omega⟩) w n⟩
 
-theorem codec_int16 : ExactCodec (fun n : Int16 => Value.integer n.toInt) := fun n =>
+theorem codec_int16 : ExactCodec (fun n : Int16 => Value.integer n.toInt) := .of fun n =>
   ⟨rfl, fun w => intInRange_map_eq_ok (-2 ^ 15) (2 ^ 15 - 1) "Int16" Int16.ofInt Int16.toInt
     (fun m h0 h1 => Int16.toInt_ofInt_of_le h0 (by omega)) Int16.ofInt_toInt
     (fun b => ⟨b.le_toInt, by have := b.toInt_lt; omega⟩) w n⟩
 
-theorem codec_int32 : ExactCodec (fun n : Int32 => Value.integer n.toInt) := fun n =>
+theorem codec_int32 : ExactCodec (fun n : Int32 => Value.integer n.toInt) := .of fun n =>
   ⟨rfl, fun w => intInRange_map_eq_ok (-2 ^ 31) (2 ^ 31 - 1) "Int32" Int32.ofInt Int32.toInt
     (fun m h0 h1 => Int32.toInt_ofInt_of_le h0 (by omega)) Int32.ofInt_toInt
     (fun b => ⟨b.le_toInt, by have := b.toInt_lt; omega⟩) w n⟩
 
-theorem codec_int64 : ExactCodec (fun n : Int64 => Value.integer n.toInt) := fun n =>
+theorem codec_int64 : ExactCodec (fun n : Int64 => Value.integer n.toInt) := .of fun n =>
   ⟨rfl, fun w => intInRange_map_eq_ok (-2 ^ 63) (2 ^ 63 - 1) "Int64" Int64.ofInt Int64.toInt
     (fun m h0 h1 => Int64.toInt_ofInt_of_le h0 (by omega)) Int64.ofInt_toInt
     (fun b => ⟨b.le_toInt, by have := b.toInt_lt; omega⟩) w n⟩
 
-theorem codec_char : ExactCodec (fun c : Char => Value.string (String.singleton c)) := fun c => by
+theorem codec_char : ExactCodec (fun c : Char => Value.string (String.singleton c)) := .of fun c => by
   refine ⟨rfl, fun w => ⟨fun h => ?_, fun h => ?_⟩⟩
   · cases w with
     | string s =>
@@ -215,8 +215,12 @@ theorem codec_char : ExactCodec (fun c : Char => Value.string (String.singleton 
 
 theorem codec_array {α : Type u} [ToValue α] [FromValue α] (xs : Array α) :
     toValue xs = .array (xs.map toValue) ∧
-      ∀ w : Value, fromValue? w = .ok xs ↔ ∃ vs : Array Value, w = .array vs ∧ vs.toList.mapM fromValue? = .ok xs.toList := by
-  refine ⟨rfl, fun w => ?_⟩
+      (∀ w : Value, fromValue? w = .ok xs ↔ ∃ vs : Array Value, w = .array vs ∧ vs.toList.mapM fromValue? = .ok xs.toList) ∧
+      ∀ w : Value, FromValue.view (α := Array α) w =
+        match w with
+        | .array vs => .array (vs.map (FromValue.view (α := α)))
+        | w => w := by
+  refine ⟨rfl, fun w => ?_, fun w => by cases w <;> rfl⟩
   cases w with
   | array items =>
     simp only [fromValue?]
@@ -236,8 +240,12 @@ theorem codec_array {α : Type u} [ToValue α] [FromValue α] (xs : Array α) :
 
 theorem codec_list {α : Type u} [ToValue α] [FromValue α] (xs : List α) :
     toValue xs = .array (xs.map toValue).toArray ∧
-      ∀ w : Value, fromValue? w = .ok xs ↔ ∃ vs : Array Value, w = .array vs ∧ vs.toList.mapM fromValue? = .ok xs := by
-  refine ⟨?_, fun w => ?_⟩
+      (∀ w : Value, fromValue? w = .ok xs ↔ ∃ vs : Array Value, w = .array vs ∧ vs.toList.mapM fromValue? = .ok xs) ∧
+      ∀ w : Value, FromValue.view (α := List α) w =
+        match w with
+        | .array vs => .array (vs.map (FromValue.view (α := α)))
+        | w => w := by
+  refine ⟨?_, fun w => ?_, fun w => by cases w <;> rfl⟩
   · show Value.array (xs.toArray.map toValue) = _
     rw [List.map_toArray]
   · show Array.toList <$> (fromValue? w : Except String (Array α)) = .ok xs ↔ _
@@ -250,18 +258,32 @@ theorem codec_list {α : Type u} [ToValue α] [FromValue α] (xs : List α) :
       | ok ys =>
         rw [hw] at h
         cases h
-        exact ((codec_array ys).2 w).mp hw
+        exact ((codec_array ys).2.1 w).mp hw
     · rintro ⟨vs, hvs, h⟩
       have hw : (fromValue? w : Except String (Array α)) = .ok xs.toArray :=
-        ((codec_array xs.toArray).2 w).mpr ⟨vs, hvs, h⟩
+        ((codec_array xs.toArray).2.1 w).mpr ⟨vs, hvs, h⟩
       rw [hw]
       rfl
 
 theorem codec_prod {α β : Type u} [ToValue α] [ToValue β] [FromValue α] [FromValue β] (a : α) (b : β) :
     toValue (a, b) = .array #[toValue a, toValue b] ∧
-      ∀ w : Value, fromValue? w = .ok (a, b) ↔
-        ∃ va vb : Value, w = .array #[va, vb] ∧ fromValue? va = .ok a ∧ fromValue? vb = .ok b := by
-  refine ⟨rfl, fun w => ⟨fun h => ?_, ?_⟩⟩
+      (∀ w : Value, fromValue? w = .ok (a, b) ↔
+        ∃ va vb : Value, w = .array #[va, vb] ∧ fromValue? va = .ok a ∧ fromValue? vb = .ok b) ∧
+      ∀ w : Value, FromValue.view (α := α × β) w =
+        match w with
+        | .array #[va, vb] => .array #[FromValue.view (α := α) va, FromValue.view (α := β) vb]
+        | w => w := by
+  refine ⟨rfl, fun w => ⟨fun h => ?_, ?_⟩, fun w => ?_⟩
+  rotate_left 2
+  · cases w with
+    | array items =>
+      rcases items with ⟨l⟩
+      match l with
+      | [_, _] => rfl
+      | [] => rfl
+      | [_] => rfl
+      | _ :: _ :: _ :: _ => rfl
+    | _ => rfl
   · cases w with
     | array items =>
       rcases items with ⟨l⟩
@@ -292,9 +314,10 @@ theorem codec_prod {α β : Type u} [ToValue α] [ToValue β] [FromValue α] [Fr
 
 theorem codec_option {α : Type u} [ToValue α] [FromValue α] [NotNull α] (o : Option α) :
     toValue o = (match o with | none => .null | some a => toValue a) ∧
-      ∀ w : Value, fromValue? w = .ok o ↔
-        (match o with | none => w = .null | some a => w ≠ .null ∧ fromValue? w = .ok a) := by
-  refine ⟨by cases o <;> rfl, fun w => ?_⟩
+      (∀ w : Value, fromValue? w = .ok o ↔
+        (match o with | none => w = .null | some a => w ≠ .null ∧ fromValue? w = .ok a)) ∧
+      ∀ w : Value, FromValue.view (α := Option α) w = FromValue.view (α := α) w := by
+  refine ⟨by cases o <;> rfl, fun w => ?_, fun _ => rfl⟩
   by_cases hw : w = .null
   · subst hw
     cases o with
@@ -415,9 +438,13 @@ private theorem ofList_toList {α : Type u} (m : Std.ExtTreeMap String α) : Std
 
 theorem codec_extTreeMap {α : Type u} [ToValue α] [FromValue α] (m : Std.ExtTreeMap String α) :
     toValue m = .table (m.toList.map fun (k, a) => (k, toValue a)).toArray ∧
-      ∀ w : Value, fromValue? w = .ok m ↔
-        ∃ ms : Array (String × Value), w = .table ms ∧ ms.toList.mapM (fun (k, v) => (k, ·) <$> fromValue? v) = .ok m.toList := by
-  refine ⟨rfl, fun w => ?_⟩
+      (∀ w : Value, fromValue? w = .ok m ↔
+        ∃ ms : Array (String × Value), w = .table ms ∧ ms.toList.mapM (fun (k, v) => (k, ·) <$> fromValue? v) = .ok m.toList) ∧
+      ∀ w : Value, FromValue.view (α := Std.ExtTreeMap String α) w =
+        match w with
+        | .table ms => .table (ms.map fun (k, v) => (k, FromValue.view (α := α) v))
+        | w => w := by
+  refine ⟨rfl, fun w => ?_, fun w => by cases w <;> rfl⟩
   cases w with
   | table ms =>
     simp only [fromValue?]
@@ -449,103 +476,168 @@ theorem codec_extTreeMap {α : Type u} [ToValue α] [FromValue α] (m : Std.ExtT
     · intro h; cases h
     · rintro ⟨_, h, -⟩; cases h
 
-theorem codec_string_rejects_null :
-    kill% codec_string (instToValueString := ⟨fun _ => .null⟩) (instFromValueString := ⟨fun _ => .error "", id⟩) := by
+theorem codec_string_rejects_null : kill% codec_string (instToValueString := ⟨fun _ => .null⟩) := by
   intro h
   cases (h "").1
 
-theorem codec_decimal_rejects_null :
-    kill% codec_decimal (instToValueDecimal := ⟨fun _ => .null⟩)
-      (instFromValueDecimal := ⟨fun _ => .error "", id⟩) := by
+theorem codec_string_rejects_failure : kill% codec_string (instFromValueString := ⟨fun _ => .error "", id⟩) := by
+  intro h
+  cases ((h "").2.1 _).mpr rfl
+
+theorem codec_decimal_rejects_null : kill% codec_decimal (instToValueDecimal := ⟨fun _ => .null⟩) := by
   intro h
   cases (h default).1
 
-theorem codec_bool_rejects_null :
-    kill% codec_bool (instToValueBool := ⟨fun _ => .null⟩) (instFromValueBool := ⟨fun _ => .error "", id⟩) := by
+theorem codec_decimal_rejects_failure : kill% codec_decimal (instFromValueDecimal := ⟨fun _ => .error "", id⟩) := by
+  intro h
+  cases ((h default).2.1 _).mpr rfl
+
+theorem codec_bool_rejects_null : kill% codec_bool (instToValueBool := ⟨fun _ => .null⟩) := by
   intro h
   cases (h true).1
 
-theorem codec_int_rejects_null :
-    kill% codec_int (instToValueInt := ⟨fun _ => .null⟩) (instFromValueInt := ⟨fun _ => .error "", id⟩) := by
+theorem codec_bool_rejects_failure : kill% codec_bool (instFromValueBool := ⟨fun _ => .error "", id⟩) := by
+  intro h
+  cases ((h true).2.1 _).mpr rfl
+
+theorem codec_int_rejects_null : kill% codec_int (instToValueInt := ⟨fun _ => .null⟩) := by
   intro h
   cases (h 0).1
 
-theorem codec_nat_rejects_null :
-    kill% codec_nat (instToValueNat := ⟨fun _ => .null⟩) (instFromValueNat := ⟨fun _ => .error "", id⟩) := by
+theorem codec_int_rejects_failure : kill% codec_int (instFromValueInt := ⟨fun _ => .error "", id⟩) := by
+  intro h
+  cases ((h 0).2.1 _).mpr rfl
+
+theorem codec_nat_rejects_null : kill% codec_nat (instToValueNat := ⟨fun _ => .null⟩) := by
   intro h
   cases (h 0).1
 
-theorem codec_uInt8_rejects_null :
-    kill% codec_uInt8 (instToValueUInt8 := ⟨fun _ => .null⟩) (instFromValueUInt8 := ⟨fun _ => .error "", id⟩) := by
+theorem codec_nat_rejects_failure : kill% codec_nat (instFromValueNat := ⟨fun _ => .error "", id⟩) := by
+  intro h
+  cases ((h 0).2.1 _).mpr rfl
+
+theorem codec_uInt8_rejects_null : kill% codec_uInt8 (instToValueUInt8 := ⟨fun _ => .null⟩) := by
   intro h
   cases (h 0).1
 
-theorem codec_uInt16_rejects_null :
-    kill% codec_uInt16 (instToValueUInt16 := ⟨fun _ => .null⟩) (instFromValueUInt16 := ⟨fun _ => .error "", id⟩) := by
+theorem codec_uInt8_rejects_failure : kill% codec_uInt8 (instFromValueUInt8 := ⟨fun _ => .error "", id⟩) := by
+  intro h
+  cases ((h 0).2.1 _).mpr rfl
+
+theorem codec_uInt16_rejects_null : kill% codec_uInt16 (instToValueUInt16 := ⟨fun _ => .null⟩) := by
   intro h
   cases (h 0).1
 
-theorem codec_uInt32_rejects_null :
-    kill% codec_uInt32 (instToValueUInt32 := ⟨fun _ => .null⟩) (instFromValueUInt32 := ⟨fun _ => .error "", id⟩) := by
+theorem codec_uInt16_rejects_failure : kill% codec_uInt16 (instFromValueUInt16 := ⟨fun _ => .error "", id⟩) := by
+  intro h
+  cases ((h 0).2.1 _).mpr rfl
+
+theorem codec_uInt32_rejects_null : kill% codec_uInt32 (instToValueUInt32 := ⟨fun _ => .null⟩) := by
   intro h
   cases (h 0).1
 
-theorem codec_uInt64_rejects_null :
-    kill% codec_uInt64 (instToValueUInt64 := ⟨fun _ => .null⟩) (instFromValueUInt64 := ⟨fun _ => .error "", id⟩) := by
+theorem codec_uInt32_rejects_failure : kill% codec_uInt32 (instFromValueUInt32 := ⟨fun _ => .error "", id⟩) := by
+  intro h
+  cases ((h 0).2.1 _).mpr rfl
+
+theorem codec_uInt64_rejects_null : kill% codec_uInt64 (instToValueUInt64 := ⟨fun _ => .null⟩) := by
   intro h
   cases (h 0).1
 
-theorem codec_int8_rejects_null :
-    kill% codec_int8 (instToValueInt8 := ⟨fun _ => .null⟩) (instFromValueInt8 := ⟨fun _ => .error "", id⟩) := by
+theorem codec_uInt64_rejects_failure : kill% codec_uInt64 (instFromValueUInt64 := ⟨fun _ => .error "", id⟩) := by
+  intro h
+  cases ((h 0).2.1 _).mpr rfl
+
+theorem codec_int8_rejects_null : kill% codec_int8 (instToValueInt8 := ⟨fun _ => .null⟩) := by
   intro h
   cases (h 0).1
 
-theorem codec_int16_rejects_null :
-    kill% codec_int16 (instToValueInt16 := ⟨fun _ => .null⟩) (instFromValueInt16 := ⟨fun _ => .error "", id⟩) := by
+theorem codec_int8_rejects_failure : kill% codec_int8 (instFromValueInt8 := ⟨fun _ => .error "", id⟩) := by
+  intro h
+  cases ((h 0).2.1 _).mpr rfl
+
+theorem codec_int16_rejects_null : kill% codec_int16 (instToValueInt16 := ⟨fun _ => .null⟩) := by
   intro h
   cases (h 0).1
 
-theorem codec_int32_rejects_null :
-    kill% codec_int32 (instToValueInt32 := ⟨fun _ => .null⟩) (instFromValueInt32 := ⟨fun _ => .error "", id⟩) := by
+theorem codec_int16_rejects_failure : kill% codec_int16 (instFromValueInt16 := ⟨fun _ => .error "", id⟩) := by
+  intro h
+  cases ((h 0).2.1 _).mpr rfl
+
+theorem codec_int32_rejects_null : kill% codec_int32 (instToValueInt32 := ⟨fun _ => .null⟩) := by
   intro h
   cases (h 0).1
 
-theorem codec_int64_rejects_null :
-    kill% codec_int64 (instToValueInt64 := ⟨fun _ => .null⟩) (instFromValueInt64 := ⟨fun _ => .error "", id⟩) := by
+theorem codec_int32_rejects_failure : kill% codec_int32 (instFromValueInt32 := ⟨fun _ => .error "", id⟩) := by
+  intro h
+  cases ((h 0).2.1 _).mpr rfl
+
+theorem codec_int64_rejects_null : kill% codec_int64 (instToValueInt64 := ⟨fun _ => .null⟩) := by
   intro h
   cases (h 0).1
 
-theorem codec_char_rejects_null :
-    kill% codec_char (instToValueChar := ⟨fun _ => .null⟩) (instFromValueChar := ⟨fun _ => .error "", id⟩) := by
+theorem codec_int64_rejects_failure : kill% codec_int64 (instFromValueInt64 := ⟨fun _ => .error "", id⟩) := by
+  intro h
+  cases ((h 0).2.1 _).mpr rfl
+
+theorem codec_char_rejects_null : kill% codec_char (instToValueChar := ⟨fun _ => .null⟩) := by
   intro h
   cases (h 'a').1
 
-theorem codec_array_rejects_null :
-    kill% codec_array (instToValueArray := ⟨fun _ => .null⟩) (instFromValueArray := ⟨fun _ => .error "", id⟩) := by
+theorem codec_char_rejects_failure : kill% codec_char (instFromValueChar := ⟨fun _ => .error "", id⟩) := by
+  intro h
+  cases ((h 'a').2.1 _).mpr rfl
+
+theorem codec_array_rejects_null : kill% codec_array (instToValueArray := ⟨fun _ => .null⟩) := by
   intro h
   cases (@h PUnit ⟨fun _ => .null⟩ ⟨fun _ => .ok ⟨⟩, id⟩ #[]).1
 
-theorem codec_list_rejects_null :
-    kill% codec_list (instToValueList := ⟨fun _ => .null⟩) (instFromValueList := ⟨fun _ => .error "", id⟩) := by
+theorem codec_array_rejects_failure : kill% codec_array (instFromValueArray := ⟨fun _ => .error "", id⟩) := by
+  intro h
+  cases ((@h PUnit ⟨fun _ => .null⟩ ⟨fun _ => .ok ⟨⟩, id⟩ #[]).2.1 (.array #[])).mpr ⟨#[], rfl, rfl⟩
+
+theorem codec_array_rejects_whole_view :
+    kill% codec_array (instFromValueArray := ⟨fun | .array vs => vs.mapM fromValue? | _ => .error "", id⟩) := by
+  intro h
+  have := (@h PUnit ⟨fun _ => .null⟩ ⟨fun _ => .ok ⟨⟩, fun _ => .null⟩ #[]).2.2 (.array #[.boolean true])
+  simp only [List.map_toArray, List.map_cons, List.map_nil] at this
+  exact absurd this (by decide)
+
+theorem codec_list_rejects_null : kill% codec_list (instToValueList := ⟨fun _ => .null⟩) := by
   intro h
   cases (@h PUnit ⟨fun _ => .null⟩ ⟨fun _ => .ok ⟨⟩, id⟩ []).1
 
-theorem codec_prod_rejects_null :
-    kill% codec_prod (instToValueProd := ⟨fun _ => .null⟩) (instFromValueProd := ⟨fun _ => .error "", id⟩) := by
+theorem codec_list_rejects_failure : kill% codec_list (instFromValueList := ⟨fun _ => .error "", id⟩) := by
+  intro h
+  cases ((@h PUnit ⟨fun _ => .null⟩ ⟨fun _ => .ok ⟨⟩, id⟩ []).2.1 (.array #[])).mpr ⟨#[], rfl, rfl⟩
+
+theorem codec_prod_rejects_null : kill% codec_prod (instToValueProd := ⟨fun _ => .null⟩) := by
   intro h
   cases (@h PUnit PUnit ⟨fun _ => .null⟩ ⟨fun _ => .null⟩ ⟨fun _ => .ok ⟨⟩, id⟩ ⟨fun _ => .ok ⟨⟩, id⟩ ⟨⟩ ⟨⟩).1
 
-theorem codec_option_rejects_constant :
-    kill% codec_option (instToValueOptionOfNotNull := ⟨fun _ => .null⟩)
-      (instFromValueOptionOfNotNull := ⟨fun _ => .ok none, id⟩) := by
+theorem codec_prod_rejects_failure : kill% codec_prod (instFromValueProd := ⟨fun _ => .error "", id⟩) := by
   intro h
-  have := ((@h PUnit ⟨fun _ => .boolean true⟩ ⟨fun _ => .ok ⟨⟩, id⟩ (@NotNull.mk PUnit ⟨fun _ => .boolean true⟩ fun _ h => nomatch h) none).2 (.integer 0)).mp rfl
+  cases ((@h PUnit PUnit ⟨fun _ => .null⟩ ⟨fun _ => .null⟩ ⟨fun _ => .ok ⟨⟩, id⟩ ⟨fun _ => .ok ⟨⟩, id⟩ ⟨⟩ ⟨⟩).2.1
+    (.array #[.null, .null])).mpr ⟨.null, .null, rfl, rfl, rfl⟩
+
+theorem codec_option_rejects_null : kill% codec_option (instToValueOptionOfNotNull := ⟨fun _ => .null⟩) := by
+  intro h
+  cases (@h PUnit ⟨fun _ => .boolean true⟩ ⟨fun _ => .ok ⟨⟩, id⟩
+    (@NotNull.mk PUnit ⟨fun _ => .boolean true⟩ fun _ h => nomatch h) (some ⟨⟩)).1
+
+theorem codec_option_rejects_constant :
+    kill% codec_option (instFromValueOptionOfNotNull := ⟨fun _ => .ok none, id⟩) := by
+  intro h
+  have := ((@h PUnit ⟨fun _ => .boolean true⟩ ⟨fun _ => .ok ⟨⟩, id⟩ (@NotNull.mk PUnit ⟨fun _ => .boolean true⟩ fun _ h => nomatch h) none).2.1 (.integer 0)).mp rfl
   cases this
 
-theorem codec_extTreeMap_rejects_null :
-    kill% codec_extTreeMap (instToValueExtTreeMapString := ⟨fun _ => .null⟩)
-      (instFromValueExtTreeMapString := ⟨fun _ => .error "", id⟩) := by
+theorem codec_extTreeMap_rejects_null : kill% codec_extTreeMap (instToValueExtTreeMapString := ⟨fun _ => .null⟩) := by
   intro h
   cases (@h PUnit ⟨fun _ => .null⟩ ⟨fun _ => .ok ⟨⟩, id⟩ ∅).1
+
+theorem codec_extTreeMap_rejects_failure :
+    kill% codec_extTreeMap (instFromValueExtTreeMapString := ⟨fun _ => .error "", id⟩) := by
+  intro h
+  cases ((@h PUnit ⟨fun _ => .null⟩ ⟨fun _ => .ok ⟨⟩, id⟩ ∅).2.1 (.table #[])).mpr ⟨#[], rfl, by rw [Std.ExtTreeMap.toList_eq_nil_iff.mpr rfl]; rfl⟩
 
 end ExactJSON

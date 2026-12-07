@@ -1,6 +1,7 @@
 module
 
 public import ExactJSON.StreamLaws
+public import ExactJSON.FramingLaws
 public import ExactJSON.LinesLaws
 public import ExactJSON.Printable
 meta import ExactJSON.Kill
@@ -13,44 +14,28 @@ universe u
 
 theorem encode_eq {α : Type u} [ToValue α] (a : α) : encode a = (toValue a).render := rfl
 
-theorem decode_eq {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) (a : α) :
-    decode maxDepth b = .ok a ↔ ∃ v, Value.read .canonical maxDepth b = .ok v ∧ fromValue? v = .ok a := by
-  unfold decode
-  constructor
-  · intro h
-    split at h
-    · cases h
-    · rename_i v hv
-      exact ⟨v, hv, h⟩
-  · rintro ⟨v, hv, ha⟩
-    rw [hv]
-    exact ha
+theorem decode_eq {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) :
+    (decode maxDepth b : Except DecodeError α) = match Value.read .canonical maxDepth b with
+      | .error e => .error (.read e)
+      | .ok v => (fromValue? v).mapError .value :=
+  rfl
 
-theorem decodeLines_eq {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) (as : Array α) :
-    decodeLines maxDepth b = .ok as ↔
-      ∃ vs, Value.readLines .canonical maxDepth b = .ok vs ∧ vs.toList.mapM fromValue? = .ok as.toList := by
-  unfold decodeLines
-  constructor
-  · intro h
-    split at h
-    · cases h
-    · rename_i vs hvs
-      cases hm : vs.toList.mapM (fromValue? : Value → Except String α) with
-      | error e =>
-        rw [hm] at h
-        cases h
-      | ok as' =>
-        rw [hm] at h
-        simp only [Functor.map, Except.map, Except.ok.injEq] at h
-        subst h
-        exact ⟨vs, hvs, by rw [hm, List.toList_toArray]⟩
-  · rintro ⟨vs, hvs, hm⟩
-    rw [hvs]
-    simp only [hm, Functor.map, Except.map, Array.toArray_toList]
+theorem decodeLines_eq {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) :
+    (decodeLines maxDepth b : Except (LinesError DecodeError) (Array α)) = readEachLine (decode maxDepth) b :=
+  ByteReader.eachLine_eq (decoder maxDepth) (decode maxDepth) (decode_stream maxDepth) b
+
+theorem decode_ok {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) (a : α) :
+    decode maxDepth b = .ok a ↔ ∃ v, Value.read .canonical maxDepth b = .ok v ∧ fromValue? v = .ok a := by
+  rw [decode_eq]
+  cases Value.read .canonical maxDepth b with
+  | error e => simp
+  | ok v =>
+    simp only [Except.ok.injEq, exists_eq_left']
+    cases fromValue? (α := α) v <;> simp [Except.mapError]
 
 theorem decode_encode {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] (maxDepth : Nat) (a : α)
     (h : (toValue a).depth ≤ maxDepth) : decode maxDepth (encode a).toUTF8 = .ok a := by
-  rw [decode_eq]
+  rw [decode_ok]
   exact ⟨toValue a, (read_spelling _ _ _ _).mpr ⟨⟨LawfulValue.toValue_valid a, by
     rw [encode_eq, Value.render_eq_write]⟩, h⟩, LawfulValue.fromValue_toValue a⟩
 
@@ -100,18 +85,11 @@ private theorem utf8_lines (l : List String) :
       List.flatten_cons, List.append_assoc]
     rfl
 
-private theorem mapM_read_map {α : Type} (f : α → ByteArray) (g : α → Value) (read : ByteArray → Except ReadError Value) :
-    ∀ (l : List α), (∀ x ∈ l, read (f x) = .ok (g x)) → (l.map f).mapM read = .ok (l.map g)
-  | [], _ => rfl
-  | x :: l, h => by
-    simp only [List.map_cons, List.mapM_cons]
-    rw [h x List.mem_cons_self, mapM_read_map f g read l (fun y hy => h y (List.mem_cons_of_mem _ hy))]
-    rfl
-
-private theorem readLines_renderLines (maxDepth : Nat) (vs : Array Value) (hv : ∀ v ∈ vs, v.Valid)
-    (hd : ∀ v ∈ vs, v.depth ≤ maxDepth) : Value.readLines .canonical maxDepth (Value.renderLines vs).toUTF8 = .ok vs := by
-  rw [readLines_framing]
-  refine ⟨vs.toList.map fun v => v.render.toUTF8, ?_, ?_, ?_⟩
+private theorem eachLine_renderLines {ε : Type} {β : Type u} (f : ByteArray → Except ε β) (vs : Array Value)
+    (ws : List β) (h : (vs.toList.map fun v => v.render.toUTF8).mapM f = .ok ws) :
+    readEachLine f (Value.renderLines vs).toUTF8 = .ok ws.toArray := by
+  rw [readEachLine_ok]
+  refine ⟨vs.toList.map fun v => v.render.toUTF8, ?_, ?_, by simpa using h⟩
   · rw [renderLines_eq, show (String.join (vs.toList.map fun v => v.render ++ "\n")) =
       String.join ((vs.toList.map Value.render).map (· ++ "\n")) by simp [Function.comp_def]]
     show (String.join _).toByteArray.data.toList = _
@@ -120,31 +98,24 @@ private theorem readLines_renderLines (maxDepth : Nat) (vs : Array Value) (hv : 
   · intro l hl
     obtain ⟨v, -, rfl⟩ := List.mem_map.mp hl
     exact bytes_no_lf (fun hc => absurd (printable_render v '\n' hc) (by decide))
-  · have := mapM_read_map (fun v => v.render.toUTF8) id (Value.read .canonical maxDepth) vs.toList (by
-      intro v hvm
-      rw [read_spelling]
-      exact ⟨⟨hv v (by simpa using hvm), by rw [Value.render_eq_write]; rfl⟩, hd v (by simpa using hvm)⟩)
-    simpa using this
 
-private theorem mapM_toValue {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] :
-    ∀ (as : List α), (as.map toValue).mapM fromValue? = .ok as
-  | [] => rfl
-  | a :: as => by
-    simp only [List.map_cons, List.mapM_cons, LawfulValue.fromValue_toValue, mapM_toValue as]
+private theorem mapM_decode {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] (maxDepth : Nat) :
+    ∀ (as : List α), (∀ a ∈ as, (toValue a).depth ≤ maxDepth) →
+      ((as.map toValue).map fun v => v.render.toUTF8).mapM (decode maxDepth) = .ok as
+  | [], _ => rfl
+  | a :: as, h => by
+    simp only [List.map_cons, List.mapM_cons]
+    rw [show (toValue a).render = encode a from rfl, decode_encode maxDepth a (h a List.mem_cons_self),
+      mapM_decode maxDepth as (fun b hb => h b (List.mem_cons_of_mem _ hb))]
     rfl
 
 theorem decodeLines_encode {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] (maxDepth : Nat) (as : Array α)
     (h : ∀ a ∈ as, (toValue a).depth ≤ maxDepth) : decodeLines maxDepth (encodeLines as).toUTF8 = .ok as := by
   rw [decodeLines_eq, encodeLines_eq]
-  refine ⟨_, readLines_renderLines maxDepth _ ?_ ?_, ?_⟩
-  · intro v hv
-    obtain ⟨a, -, rfl⟩ := Array.mem_map.mp hv
-    exact LawfulValue.toValue_valid a
-  · intro v hv
-    obtain ⟨a, ha, rfl⟩ := Array.mem_map.mp hv
-    exact h a ha
-  · rw [Array.toList_map]
-    exact mapM_toValue as.toList
+  have := eachLine_renderLines (decode maxDepth) (as.map toValue) as.toList (by
+    rw [Array.toList_map]
+    exact mapM_decode maxDepth as.toList (fun a ha => h a (by simpa using ha)))
+  simpa using this
 
 theorem encode_eq_rejects_empty : kill% encode_eq (encode := fun _ => "") := by
   intro h
@@ -152,16 +123,14 @@ theorem encode_eq_rejects_empty : kill% encode_eq (encode := fun _ => "") := by
   rw [Value.render_eq_write] at this
   exact absurd this (by decide)
 
-theorem decode_eq_rejects_failure : kill% decode_eq (decode := fun _ _ => .error "") := by
+theorem decode_eq_rejects_failure : kill% decode_eq (decode := fun _ _ => .error (.value "")) := by
   intro h
-  have := (@h PUnit ⟨fun _ => .ok ⟨⟩, id⟩ 0 "null".toUTF8 ⟨⟩).mpr
-    ⟨.null, (read_spelling .canonical 0 _ _).mpr ⟨⟨rfl, rfl⟩, Nat.zero_le _⟩, rfl⟩
+  have := @h PUnit ⟨fun _ => .ok ⟨⟩, id⟩ 0 "null".toUTF8
+  rw [(read_spelling .canonical 0 "null".toUTF8 .null).mpr ⟨⟨rfl, rfl⟩, Nat.zero_le _⟩] at this
   cases this
 
-theorem decodeLines_eq_rejects_failure : kill% decodeLines_eq (decodeLines := fun _ _ => .error "") := by
+theorem decodeLines_eq_rejects_failure : kill% decodeLines_eq (decodeLines := fun _ _ => .error .unended) := by
   intro h
-  have := (@h PUnit ⟨fun _ => .ok ⟨⟩, id⟩ 0 ByteArray.empty #[]).mpr
-    ⟨#[], (readLines_framing .canonical 0 _ _).mpr ⟨[], rfl, by simp, by simp [pure, Except.pure]⟩, rfl⟩
-  cases this
+  cases @h PUnit ⟨fun _ => .ok ⟨⟩, id⟩ 0 ByteArray.empty
 
 end ExactJSON

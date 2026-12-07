@@ -20,10 +20,11 @@ private theorem toValue_finiteFloat {x : FiniteFloat} {d : Decimal} (hs : shorte
   rfl
 
 theorem codec_finiteFloat (x : FiniteFloat) :
-    (∃ d : Decimal, toValue x = .decimal d ∧ d.IsShortest x.val) ∧ ∀ w : Value, fromValue? w = .ok x ↔ w = toValue x := by
+    (∃ d : Decimal, toValue x = .decimal d ∧ d.IsShortest x.val) ∧ (∀ w : Value, fromValue? w = .ok x ↔ w = toValue x) ∧
+      ∀ w : Value, FromValue.view (α := FiniteFloat) w = w := by
   have hx : finiteFloat x.val = true := (isFinite_eq_finiteFloat x.val) ▸ x.finite
   obtain ⟨D, hs⟩ := shortest_isSome x.val hx
-  refine ⟨⟨D, toValue_finiteFloat hs, shortest_isShortest x.val hx D hs⟩, fun w => ?_⟩
+  refine ⟨⟨D, toValue_finiteFloat hs, shortest_isShortest x.val hx D hs⟩, fun w => ?_, fun _ => rfl⟩
   rw [toValue_finiteFloat hs]
   constructor
   · intro h
@@ -53,10 +54,14 @@ theorem codec_finiteFloat (x : FiniteFloat) :
     rw [floatsReadBack x.val hx D hs]
     simp only [x.finite, dite_true, hs, ite_true, pure_eq_ok]
 
-theorem codec_finiteFloat_rejects_null :
-    kill% codec_finiteFloat (instToValueFiniteFloat := ⟨fun _ => .null⟩)
-      (instFromValueFiniteFloat := ⟨fun _ => .error "", id⟩) := by
+theorem codec_finiteFloat_rejects_null : kill% codec_finiteFloat (instToValueFiniteFloat := ⟨fun _ => .null⟩) := by
   intro h
-  exact absurd (((h default).2 .null).mpr rfl) (fun e => by cases e)
+  obtain ⟨d, hd, -⟩ := (h default).1
+  cases hd
+
+theorem codec_finiteFloat_rejects_failure :
+    kill% codec_finiteFloat (instFromValueFiniteFloat := ⟨fun _ => .error "", id⟩) := by
+  intro h
+  cases ((h default).2.1 _).mpr rfl
 
 end ExactJSON

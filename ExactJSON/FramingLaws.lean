@@ -56,35 +56,35 @@ private theorem finish_eq (step : σ → UInt8 → Except ε σ) (finish : σ �
 
 private theorem outputs_line (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) :
     ∀ (xs : List UInt8) (l : Lines σ), Good step l → 10 ∉ xs →
-      (Lines.outputs (Lines.step step finish) l xs).2 = [] ∧ Good step (Lines.outputs (Lines.step step finish) l xs).1 ∧
-        startOf (Lines.outputs (Lines.step step finish) l xs).1 = startOf l ∧
-        current step (Lines.outputs (Lines.step step finish) l xs).1 = current step l >>= (xs.foldlM step ·) ∧
-        pendingOf (Lines.outputs (Lines.step step finish) l xs).1 = (pendingOf l || !xs.isEmpty)
-  | [], l, hl, _ => by simp [Lines.outputs, hl]
+      (FramedReader.outputs (Lines.step step finish) l xs).2 = [] ∧ Good step (FramedReader.outputs (Lines.step step finish) l xs).1 ∧
+        startOf (FramedReader.outputs (Lines.step step finish) l xs).1 = startOf l ∧
+        current step (FramedReader.outputs (Lines.step step finish) l xs).1 = current step l >>= (xs.foldlM step ·) ∧
+        pendingOf (FramedReader.outputs (Lines.step step finish) l xs).1 = (pendingOf l || !xs.isEmpty)
+  | [], l, hl, _ => by simp [FramedReader.outputs, hl]
   | x :: xs, l, hl, hx => by
     have hx0 : x ≠ 10 := fun h => hx (h ▸ List.mem_cons_self ..)
     have hxs : 10 ∉ xs := fun h => hx (List.mem_cons_of_mem _ h)
     obtain ⟨h2, hg, hs, hc, hp⟩ := step_other step finish l hl hx0
     obtain ⟨i2, ig, is, ic, ip⟩ := outputs_line step finish xs _ hg hxs
-    refine ⟨by simp [Lines.outputs, h2, i2], ig, is.trans hs, ?_, ?_⟩
-    · simp only [Lines.outputs]
+    refine ⟨by simp [FramedReader.outputs, h2, i2], ig, is.trans hs, ?_, ?_⟩
+    · simp only [FramedReader.outputs]
       rw [ic, hc, bind_assoc]
       simp [List.foldlM_cons]
-    · simp only [Lines.outputs]
+    · simp only [FramedReader.outputs]
       rw [ip, hp]
       simp
 
-theorem Lines.outputs_append {ο : Type v} (step : σ → UInt8 → σ × Option ο) :
-    ∀ (s : σ) (a b : List UInt8), Lines.outputs step s (a ++ b) =
-      ((Lines.outputs step (Lines.outputs step s a).1 b).1,
-        (Lines.outputs step s a).2 ++ (Lines.outputs step (Lines.outputs step s a).1 b).2)
-  | _, [], _ => by simp [Lines.outputs]
-  | s, x :: a, b => by simp [Lines.outputs, Lines.outputs_append step (step s x).1 a b]
+theorem FramedReader.outputs_append {ο : Type v} (step : σ → UInt8 → σ × Option ο) :
+    ∀ (s : σ) (a b : List UInt8), FramedReader.outputs step s (a ++ b) =
+      ((FramedReader.outputs step (FramedReader.outputs step s a).1 b).1,
+        (FramedReader.outputs step s a).2 ++ (FramedReader.outputs step (FramedReader.outputs step s a).1 b).2)
+  | _, [], _ => by simp [FramedReader.outputs]
+  | s, x :: a, b => by simp [FramedReader.outputs, FramedReader.outputs_append step (step s x).1 a b]
 
 private theorem outputs_lines (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ) :
     ∀ (lines : List (List UInt8)) (rest : List UInt8), (∀ l ∈ lines, 10 ∉ l) → 10 ∉ rest →
-      Lines.outputs (Lines.step step finish) (Lines.start s₀) ((lines.map (· ++ [10])).flatten ++ rest) =
-        ((Lines.outputs (Lines.step step finish) (Lines.start s₀) rest).1,
+      FramedReader.outputs (Lines.step step finish) (Lines.start s₀) ((lines.map (· ++ [10])).flatten ++ rest) =
+        ((FramedReader.outputs (Lines.step step finish) (Lines.start s₀) rest).1,
           lines.map fun l => (l.foldlM step s₀).bind finish)
   | [], rest, _, hrest => by
     simp only [List.map_nil, List.flatten_nil, List.nil_append]
@@ -97,15 +97,15 @@ private theorem outputs_lines (step : σ → UInt8 → Except ε σ) (finish : �
       simp
     have hst : startOf (Lines.start s₀) = s₀ := rfl
     have hcur : current step (Lines.start s₀) = .ok s₀ := rfl
-    rw [hsplit, Lines.outputs_append, o2]
-    simp only [Lines.outputs, step_ten, os, oc, hst, hcur]
+    rw [hsplit, FramedReader.outputs_append, o2]
+    simp only [FramedReader.outputs, step_ten, os, oc, hst, hcur]
     rw [outputs_lines step finish s₀ ls rest hls hrest]
     simp [bind, Except.bind]
 
 private theorem stream_steps {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ)
     (finish : σ → Except ε β) (s₀ : σ) (lines : List (List UInt8)) (rest : List UInt8) (hlines : ∀ l ∈ lines, 10 ∉ l)
     (hrest : 10 ∉ rest) :
-    (Lines.outputs (Lines.step step finish) (Lines.start s₀) ((lines.map (· ++ [10])).flatten ++ rest)).2 =
+    (FramedReader.outputs (Lines.step step finish) (Lines.start s₀) ((lines.map (· ++ [10])).flatten ++ rest)).2 =
       lines.map fun l => (l.foldlM step s₀).bind finish := by
   rw [outputs_lines step finish s₀ lines rest hlines hrest]
 
@@ -113,7 +113,7 @@ private theorem finish_steps {σ : Type u} {ε : Type v} {β : Type w} (step : �
     (finish : σ → Except ε β) (s₀ : σ) (lines : List (List UInt8)) (rest : List UInt8) (hlines : ∀ l ∈ lines, 10 ∉ l)
     (hrest : 10 ∉ rest) :
     Lines.finish step finish
-        (Lines.outputs (Lines.step step finish) (Lines.start s₀) ((lines.map (· ++ [10])).flatten ++ rest)).1 =
+        (FramedReader.outputs (Lines.step step finish) (Lines.start s₀) ((lines.map (· ++ [10])).flatten ++ rest)).1 =
       if rest = [] then none else some ((rest.foldlM step s₀).bind finish) := by
   rw [outputs_lines step finish s₀ lines rest hlines hrest]
   obtain ⟨-, -, -, oc, op⟩ := outputs_line step finish rest (Lines.start s₀) trivial hrest
@@ -122,44 +122,50 @@ private theorem finish_steps {σ : Type u} {ε : Type v} {β : Type w} (step : �
 
 theorem lines_stream {ε : Type v} {β : Type w} (r : ByteReader.{u} ε β) (lines : List (List UInt8)) (rest : List UInt8)
     (hlines : ∀ l ∈ lines, 10 ∉ l) (hrest : 10 ∉ rest) :
-    (Lines.outputs r.lines.step r.lines.start ((lines.map (· ++ [10])).flatten ++ rest)).2 =
+    (FramedReader.outputs r.lines.step r.lines.start ((lines.map (· ++ [10])).flatten ++ rest)).2 =
       lines.map fun l => (l.foldlM r.step r.start).bind r.finish :=
   stream_steps r.step r.finish r.start lines rest hlines hrest
 
 theorem lines_finish {ε : Type v} {β : Type w} (r : ByteReader.{u} ε β) (lines : List (List UInt8)) (rest : List UInt8)
     (hlines : ∀ l ∈ lines, 10 ∉ l) (hrest : 10 ∉ rest) :
-    r.lines.finish (Lines.outputs r.lines.step r.lines.start ((lines.map (· ++ [10])).flatten ++ rest)).1 =
+    r.lines.finish (FramedReader.outputs r.lines.step r.lines.start ((lines.map (· ++ [10])).flatten ++ rest)).1 =
       if rest = [] then none else some ((rest.foldlM r.step r.start).bind r.finish) :=
   finish_steps r.step r.finish r.start lines rest hlines hrest
 
-private def unit : ByteReader.{u} PUnit.{v + 1} PUnit.{w + 1} := ⟨PUnit, ⟨⟩, fun _ _ => .ok ⟨⟩, fun _ => .ok ⟨⟩⟩
+private def unit : ByteReader.{u} PUnit.{v + 1} PUnit.{w + 1} :=
+  { State := PUnit, start := ⟨⟩, step := fun _ _ => .ok ⟨⟩, finish := fun _ => .ok ⟨⟩ }
 
 private def counting : ByteReader.{u} PUnit.{v + 1} (ULift.{w} Nat) :=
-  ⟨ULift Nat, ⟨0⟩, fun n _ => .ok ⟨n.down + 1⟩, fun n => .ok ⟨n.down⟩⟩
+  { State := ULift Nat, start := ⟨0⟩, step := fun n _ => .ok ⟨n.down + 1⟩, finish := fun n => .ok ⟨n.down⟩ }
 
 theorem lines_stream_rejects_silent :
-    kill% lines_stream (ByteReader.lines := fun _ => ⟨PUnit, ⟨⟩, fun s _ => (s, none), fun _ => none⟩) := by
+    kill% lines_stream (ByteReader.lines := fun _ =>
+      { State := PUnit, start := ⟨⟩, step := fun s _ => (s, none), finish := fun _ => none }) := by
   intro h
   have := h unit [[]] [] (by simp) (by simp)
-  simp [Lines.outputs] at this
+  simp [FramedReader.outputs] at this
 
 theorem lines_stream_rejects_at_end :
     kill% lines_stream (ByteReader.lines := fun r =>
-      ⟨r.lines.State, r.lines.start, fun s x => ((r.lines.step s x).1, none), r.lines.finish⟩) := by
+      { State := r.lines.State, start := r.lines.start, step := fun s x => ((r.lines.step s x).1, none),
+        finish := r.lines.finish }) := by
   intro h
   have := h unit [[]] [] (by simp) (by simp)
-  simp [Lines.outputs] at this
+  simp [FramedReader.outputs] at this
 
 theorem lines_stream_rejects_unrestarted :
-    kill% lines_stream (ByteReader.lines := fun r => ⟨r.State, r.start,
-      fun s x => if x = 10 then (s, some (r.finish s)) else ((r.step s x).toOption.getD s, none), fun _ => none⟩) := by
+    kill% lines_stream (ByteReader.lines := fun r =>
+      { State := r.State, start := r.start,
+        step := fun s x => if x = 10 then (s, some (r.finish s)) else ((r.step s x).toOption.getD s, none),
+        finish := fun _ => none }) := by
   intro h
   have := congrArg (List.map fun r => r.toOption.map ULift.down) (h counting [[0], [0]] [] (by decide) (by decide))
   revert this
   decide
 
 theorem lines_finish_rejects_none :
-    kill% lines_finish (ByteReader.lines := fun r => ⟨r.lines.State, r.lines.start, r.lines.step, fun _ => none⟩) := by
+    kill% lines_finish (ByteReader.lines := fun r =>
+      { State := r.lines.State, start := r.lines.start, step := r.lines.step, finish := fun _ => none }) := by
   intro h
   have := h unit [] [0] (by simp) (by decide)
   simp at this
@@ -175,72 +181,50 @@ private theorem startOf_step (step : σ → UInt8 → Except ε σ) (finish : σ
     | failed s₀ b y => simp [Lines.step, hx, startOf]
 
 private theorem startOf_outputs (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) :
-    ∀ (xs : List UInt8) (l : Lines σ), startOf (Lines.outputs (Lines.step step finish) l xs).1 = startOf l
+    ∀ (xs : List UInt8) (l : Lines σ), startOf (FramedReader.outputs (Lines.step step finish) l xs).1 = startOf l
   | [], _ => rfl
   | x :: xs, l => by
-    simp only [Lines.outputs]
+    simp only [FramedReader.outputs]
     rw [startOf_outputs step finish xs, startOf_step]
 
 private theorem reset_steps {σ : Type u} {ε : Type v} {β : Type w} (step : σ → UInt8 → Except ε σ)
     (finish : σ → Except ε β) (s₀ : σ) (p : List UInt8) :
-    (Lines.outputs (Lines.step step finish) (Lines.start s₀) (p ++ [10])).1 = Lines.start s₀ := by
-  rw [Lines.outputs_append]
-  simp only [Lines.outputs, step_ten, startOf_outputs]
+    (FramedReader.outputs (Lines.step step finish) (Lines.start s₀) (p ++ [10])).1 = Lines.start s₀ := by
+  rw [FramedReader.outputs_append]
+  simp only [FramedReader.outputs, step_ten, startOf_outputs]
   rfl
 
 theorem lines_reset {ε : Type v} {β : Type w} (r : ByteReader.{u} ε β) (p : List UInt8) :
-    (Lines.outputs r.lines.step r.lines.start (p ++ [10])).1 = r.lines.start :=
+    (FramedReader.outputs r.lines.step r.lines.start (p ++ [10])).1 = r.lines.start :=
   reset_steps r.step r.finish r.start p
 
 theorem lines_reset_rejects_counting :
-    kill% lines_reset (ByteReader.lines := fun _ => ⟨ULift Nat, ⟨0⟩,
-      fun n x => if x = 10 then (⟨n.down + 1⟩, none) else (n, none), fun _ => none⟩) := by
+    kill% lines_reset (ByteReader.lines := fun _ =>
+      { State := ULift Nat, start := ⟨0⟩,
+        step := fun n x => if x = 10 then (⟨n.down + 1⟩, none) else (n, none), finish := fun _ => none }) := by
   intro h
   have := congrArg ULift.down (h unit [])
   revert this
   decide
 
 theorem lines_reset_rejects_keeping_bytes :
-    kill% lines_reset (ByteReader.lines := fun _ => ⟨ULift (List UInt8), ⟨[]⟩, fun bs x => (⟨bs.down ++ [x]⟩, none),
-      fun _ => none⟩) := by
+    kill% lines_reset (ByteReader.lines := fun _ =>
+      { State := ULift (List UInt8), start := ⟨[]⟩, step := fun bs x => (⟨bs.down ++ [x]⟩, none),
+        finish := fun _ => none }) := by
   intro h
   have := congrArg ULift.down (h unit [])
   revert this
   decide
 
 theorem lines_reset_rejects_unrestarted :
-    kill% lines_reset (ByteReader.lines := fun r => ⟨r.State, r.start,
-      fun s x => if x = 10 then (s, some (r.finish s)) else ((r.step s x).toOption.getD s, none), fun _ => none⟩) := by
+    kill% lines_reset (ByteReader.lines := fun r =>
+      { State := r.State, start := r.start,
+        step := fun s x => if x = 10 then (s, some (r.finish s)) else ((r.step s x).toOption.getD s, none),
+        finish := fun _ => none }) := by
   intro h
   have := congrArg ULift.down (h counting [0])
   revert this
   decide
-
-private theorem feed_list (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) :
-    ∀ (xs : List UInt8) (l : Lines σ) (acc : Array (Except ε β)),
-      xs.foldl (fun acc x =>
-          let r := Lines.step step finish acc.1 x
-          (r.1, r.2.elim acc.2 acc.2.push)) (l, acc) =
-        ((Lines.outputs (Lines.step step finish) l xs).1,
-          acc ++ (Lines.outputs (Lines.step step finish) l xs).2.toArray)
-  | [], l, acc => by simp [Lines.outputs]
-  | x :: xs, l, acc => by
-    rw [List.foldl_cons]
-    simp only
-    rw [feed_list step finish xs]
-    cases h : (Lines.step step finish l x).2 <;> simp [Lines.outputs, h]
-
-theorem Lines.feed_eq (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) [Lines.Bulk step] (l : Lines σ)
-    (b : ByteArray) :
-    Lines.feed step finish l b =
-      ((Lines.outputs (Lines.step step finish) l b.data.toList).1,
-        (Lines.outputs (Lines.step step finish) l b.data.toList).2.toArray) := by
-  unfold Lines.feed ByteArray.foldl
-  rw [byteArray_foldlM]
-  have := feed_list step finish b.data.toList l #[]
-  simp only [Array.empty_append] at this
-  rw [← this, List.foldlM_pure]
-  rfl
 
 private theorem split_lines : ∀ xs : List UInt8, ∃ (lines : List (List UInt8)) (rest : List UInt8),
     xs = (lines.map (· ++ [10])).flatten ++ rest ∧ (∀ l ∈ lines, 10 ∉ l) ∧ 10 ∉ rest
@@ -297,28 +281,64 @@ private theorem mapM_ok {α γ ε : Type} (f : α → Except ε γ) :
 
 private theorem read_list (sp : Spelling) (maxDepth : Nat) (l : List UInt8) :
     (l.foldlM Reader.step (Reader.start sp maxDepth)).bind Reader.finish = Value.read sp maxDepth ⟨l.toArray⟩ := by
-  rw [Value.read, Reader.feed, byteArray_foldlM]
+  rw [Value.read, Reader.feed_eq, byteArray_foldlM]
   rfl
 
-private theorem readStream_eq (sp : Spelling) (maxDepth : Nat) :
-    Value.readStream sp maxDepth = Lines.start (Reader.start sp maxDepth) := rfl
+private theorem mapM_lines {ε : Type} {β : Type w} (g : List UInt8 → Except ε β) :
+    ∀ (ls : List (List UInt8)) (n : Nat),
+      ((ls.map g).zipIdx n).mapM (fun (o, i) => o.mapError (LinesError.line i)) =
+        (ls.zipIdx n).mapM (fun (l, i) => (g l).mapError (LinesError.line i))
+  | [], _ => rfl
+  | l :: ls, n => by simp only [List.map_cons, List.zipIdx_cons, List.mapM_cons, mapM_lines g ls (n + 1)]
+
+theorem ByteReader.eachLine_eq {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (f : ByteArray → Except ε β)
+    (hf : ∀ l : List UInt8, (l.foldlM r.step r.start).bind r.finish = f ⟨l.toArray⟩) (b : ByteArray) :
+    r.eachLine b = readEachLine f b := by
+  obtain ⟨lines, rest, hb, hlines, hrest⟩ := split_lines b.data.toList
+  have hout := lines_stream r lines rest hlines hrest
+  have hfin := lines_finish r lines rest hlines hrest
+  have hsplit := splitLines_framed lines rest hlines hrest
+  rw [← hb] at hout hfin hsplit
+  dsimp only [ByteReader.eachLine, readEachLine]
+  rw [r.lines.feed_eq, hsplit]
+  dsimp only
+  rw [hout, hfin, Array.zipIdx_toArray, List.mapM_toArray, mapM_lines]
+  simp only [hf]
+  cases (lines.zipIdx).mapM (fun (l, i) => (f ⟨l.toArray⟩).mapError (LinesError.line i)) with
+  | error e => rfl
+  | ok vs => by_cases h : rest = [] <;> simp [h, Functor.map, Except.map]
+
+theorem readLines_eq (sp : Spelling) (maxDepth : Nat) (b : ByteArray) :
+    Value.readLines sp maxDepth b = readEachLine (Value.read sp maxDepth) b :=
+  ByteReader.eachLine_eq (Value.reader sp maxDepth) (Value.read sp maxDepth) (read_list sp maxDepth) b
+
+theorem readLines_framing (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (vs : Array Value) :
+    Value.readLines sp maxDepth b = .ok vs ↔
+      ∃ lines : List ByteArray, b.data.toList = (lines.map fun l => l.data.toList ++ [10]).flatten ∧
+        (∀ l ∈ lines, 10 ∉ l.data.toList) ∧ lines.mapM (Value.read sp maxDepth) = .ok vs.toList := by
+  rw [readLines_eq]
+  exact readEachLine_ok _ b vs
+
+theorem readLines_eq_rejects_empty : kill% readLines_eq (Value.readLines := fun _ _ _ => .ok #[]) := by
+  intro h
+  cases h .canonical 0 ⟨#[1]⟩
 
 theorem readLines_stream (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (vs : Array Value)
     (hend : ∀ x ∈ b.data.toList.getLast?, x = 10) :
     Value.readLines sp maxDepth b = .ok vs ↔
-      (Lines.outputs (Lines.step Reader.step Reader.finish) (Value.readStream sp maxDepth) b.data.toList).2 =
-        vs.toList.map .ok := by
+      (FramedReader.outputs (Value.reader sp maxDepth).lines.step (Value.reader sp maxDepth).lines.start
+        b.data.toList).2 = vs.toList.map .ok := by
   rw [readLines_framing]
   constructor
   · rintro ⟨lines, hb, hlines, hmap⟩
     have hb' : b.data.toList = ((lines.map (·.data.toList)).map (· ++ [10])).flatten ++ [] := by
       rw [hb]; simp [Function.comp_def]
-    rw [readStream_eq, hb', stream_steps _ _ _ _ [] (by simpa using hlines) (by simp)]
+    rw [hb', lines_stream (Value.reader sp maxDepth) _ [] (by simpa using hlines) (by simp)]
     rw [← (mapM_ok _ lines vs.toList).mp hmap]
     simp only [List.map_map]
     congr 1
     funext l
-    simp only [Function.comp, read_list]
+    exact read_list sp maxDepth _
   · intro hout
     obtain ⟨lines, rest, hb, hlines, hrest⟩ := split_lines b.data.toList
     have hr : rest = [] := by
@@ -334,32 +354,22 @@ theorem readLines_stream (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (vs : 
     subst hr
     refine ⟨lines.map fun l => ⟨l.toArray⟩, by rw [hb]; simp [Function.comp_def], by simpa using hlines, ?_⟩
     rw [mapM_ok]
-    rw [readStream_eq, hb, stream_steps _ _ _ _ [] hlines hrest] at hout
+    rw [hb, lines_stream (Value.reader sp maxDepth) _ [] hlines hrest] at hout
     rw [← hout]
     simp only [List.map_map]
     congr 1
     funext l
-    simp only [Function.comp, read_list]
-
-private theorem foldlM_mapError {ε' : Type w} (step : σ → UInt8 → Except ε σ) (g : ε → ε') :
-    ∀ (l : List UInt8) (s : σ), l.foldlM (fun r x => (step r x).mapError g) s = (l.foldlM step s).mapError g
-  | [], s => rfl
-  | x :: l, s => by
-    simp only [List.foldlM_cons]
-    cases h : step s x with
-    | error e => rfl
-    | ok s' => exact foldlM_mapError step g l s'
+    exact (read_list sp maxDepth l).symm
 
 theorem decode_stream {α : Type u} [FromValue α] (maxDepth : Nat) (l : List UInt8) :
-    (l.foldlM Reader.stepText (Reader.start .canonical maxDepth)).bind Reader.decode =
+    (l.foldlM (decoder (α := α) maxDepth).step (decoder maxDepth).start).bind (decoder maxDepth).finish =
       decode (α := α) maxDepth ⟨l.toArray⟩ := by
-  have hstep : Reader.stepText = fun r x => (Reader.step r x).mapError ReadError.text := rfl
-  rw [hstep, foldlM_mapError, decode, ← read_list]
-  cases h : l.foldlM Reader.step (Reader.start .canonical maxDepth) with
+  rw [← byteArray_foldlM (b := ⟨l.toArray⟩), ← (decoder maxDepth).feed_eq]
+  show ((Reader.feed (Reader.start .canonical maxDepth) ⟨l.toArray⟩).mapError DecodeError.read).bind
+    (decoder maxDepth).finish = _
+  rw [decode, Value.read]
+  cases Reader.feed (Reader.start .canonical maxDepth) ⟨l.toArray⟩ with
   | error e => rfl
-  | ok r =>
-    cases hf : Reader.finish r with
-    | error e => simp [Reader.decode, hf, Except.mapError, Except.bind]
-    | ok v => simp [Reader.decode, hf, Except.mapError, Except.bind]
+  | ok r => rfl
 
 end ExactJSON

@@ -7,6 +7,8 @@ public section
 
 namespace ExactJSON
 
+universe u
+
 theorem codec_point (p : Example.Point) :
     toValue p = .table ((match p.label? with | none => #[] | some l => #[("label", toValue l)]) ++
       #[("x", toValue p.x), ("y", toValue p.y)]) := by
@@ -45,9 +47,60 @@ theorem codec_thread (t : Example.Thread) :
   refine (Example.exactJSON.ExactJSON.Example.Thread.toValue_mk text reply?).trans ?_
   cases reply? <;> rfl
 
-theorem lawful_examples : LawfulValue Example.Point ∧ LawfulValue Example.Shape ∧ LawfulValue Example.Envelope ∧
-    LawfulValue Example.Outline ∧ LawfulValue Example.Thread :=
-  ⟨inferInstance, inferInstance, inferInstance, inferInstance, inferInstance⟩
+theorem LawfulValue.laws {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] :
+    (∀ (a : α) (w : Value), fromValue? w = .ok a ↔ FromValue.view (α := α) w = toValue a) ∧
+      (∀ a : α, FromValue.view (α := α) (toValue a) = toValue a) ∧
+      (∀ w : Value, (FromValue.view (α := α) w).Part w) ∧
+      (∀ (b : α) (w : Value), (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := α) w)) ∧
+      ∀ a : α, (toValue a).isValid = true :=
+  ⟨LawfulValue.fromValue_iff, LawfulValue.view_toValue, LawfulValue.view_part,
+    fun b w => ⟨LawfulValue.view_max b w, fun h => h.trans (LawfulValue.view_part w)⟩, LawfulValue.toValue_valid⟩
+
+theorem lawful_point :
+    (∀ (a : Example.Point) (w : Value), fromValue? w = .ok a ↔ FromValue.view (α := Example.Point) w = toValue a) ∧
+      (∀ a : Example.Point, FromValue.view (α := Example.Point) (toValue a) = toValue a) ∧
+      (∀ w : Value, (FromValue.view (α := Example.Point) w).Part w) ∧
+      (∀ (b : Example.Point) (w : Value),
+          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Point) w)) ∧
+      ∀ a : Example.Point, (toValue a).isValid = true :=
+  LawfulValue.laws
+
+theorem lawful_shape :
+    (∀ (a : Example.Shape) (w : Value), fromValue? w = .ok a ↔ FromValue.view (α := Example.Shape) w = toValue a) ∧
+      (∀ a : Example.Shape, FromValue.view (α := Example.Shape) (toValue a) = toValue a) ∧
+      (∀ w : Value, (FromValue.view (α := Example.Shape) w).Part w) ∧
+      (∀ (b : Example.Shape) (w : Value),
+          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Shape) w)) ∧
+      ∀ a : Example.Shape, (toValue a).isValid = true :=
+  LawfulValue.laws
+
+theorem lawful_envelope :
+    (∀ (a : Example.Envelope) (w : Value),
+        fromValue? w = .ok a ↔ FromValue.view (α := Example.Envelope) w = toValue a) ∧
+      (∀ a : Example.Envelope, FromValue.view (α := Example.Envelope) (toValue a) = toValue a) ∧
+      (∀ w : Value, (FromValue.view (α := Example.Envelope) w).Part w) ∧
+      (∀ (b : Example.Envelope) (w : Value),
+          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Envelope) w)) ∧
+      ∀ a : Example.Envelope, (toValue a).isValid = true :=
+  LawfulValue.laws
+
+theorem lawful_outline :
+    (∀ (a : Example.Outline) (w : Value), fromValue? w = .ok a ↔ FromValue.view (α := Example.Outline) w = toValue a) ∧
+      (∀ a : Example.Outline, FromValue.view (α := Example.Outline) (toValue a) = toValue a) ∧
+      (∀ w : Value, (FromValue.view (α := Example.Outline) w).Part w) ∧
+      (∀ (b : Example.Outline) (w : Value),
+          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Outline) w)) ∧
+      ∀ a : Example.Outline, (toValue a).isValid = true :=
+  LawfulValue.laws
+
+theorem lawful_thread :
+    (∀ (a : Example.Thread) (w : Value), fromValue? w = .ok a ↔ FromValue.view (α := Example.Thread) w = toValue a) ∧
+      (∀ a : Example.Thread, FromValue.view (α := Example.Thread) (toValue a) = toValue a) ∧
+      (∀ w : Value, (FromValue.view (α := Example.Thread) w).Part w) ∧
+      (∀ (b : Example.Thread) (w : Value),
+          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Thread) w)) ∧
+      ∀ a : Example.Thread, (toValue a).isValid = true :=
+  LawfulValue.laws
 
 theorem view_point (w : Value) :
     FromValue.view (α := Example.Point) w = Value.keepWith [("label", id), ("x", id), ("y", id)] w :=
@@ -105,10 +158,28 @@ theorem codec_thread_rejects_null : kill% codec_thread (Example.instToValueThrea
   intro h
   cases h ⟨"", none⟩
 
-theorem lawful_examples_rejects_failure :
-    kill% lawful_examples (Example.instFromValuePoint := ⟨fun _ => .error "", id⟩) := by
-  intro ⟨h, _, _⟩
-  cases (@LawfulValue.fromValue_toValue Example.Point Example.instToValuePoint ⟨fun _ => .error "", id⟩ h ⟨0, 0, none⟩)
+theorem lawful_point_rejects_failure : kill% lawful_point (Example.instFromValuePoint := ⟨fun _ => .error "", id⟩) := by
+  intro ⟨h, _⟩
+  cases (h ⟨0, 0, none⟩ (toValue (⟨0, 0, none⟩ : Example.Point))).mpr rfl
+
+theorem lawful_shape_rejects_failure : kill% lawful_shape (Example.instFromValueShape := ⟨fun _ => .error "", id⟩) := by
+  intro ⟨h, _⟩
+  cases (h .dot (toValue (.dot : Example.Shape))).mpr rfl
+
+theorem lawful_envelope_rejects_failure :
+    kill% lawful_envelope (Example.instFromValueEnvelope := ⟨fun _ => .error "", id⟩) := by
+  intro ⟨h, _⟩
+  cases (h ⟨0, none, .dot⟩ (toValue (⟨0, none, .dot⟩ : Example.Envelope))).mpr rfl
+
+theorem lawful_outline_rejects_failure :
+    kill% lawful_outline (Example.instFromValueOutline := ⟨fun _ => .error "", id⟩) := by
+  intro ⟨h, _⟩
+  cases (h (.item "") (toValue (.item "" : Example.Outline))).mpr rfl
+
+theorem lawful_thread_rejects_failure :
+    kill% lawful_thread (Example.instFromValueThread := ⟨fun _ => .error "", id⟩) := by
+  intro ⟨h, _⟩
+  cases (h ⟨"", none⟩ (toValue (⟨"", none⟩ : Example.Thread))).mpr rfl
 
 theorem view_point_rejects_strict : kill% view_point (Example.instFromValuePoint := ⟨fun _ => .error "", id⟩) := by
   intro h
@@ -184,9 +255,39 @@ theorem codec_outcome (o : Example.Outcome) :
       | .fail e => .table #[("error", toValue e)]) := by
   cases o <;> rfl
 
-theorem lawful_styles : LawfulValue Example.Event ∧ LawfulValue Example.Call ∧ LawfulValue Example.Ref ∧
-    LawfulValue Example.Outcome :=
-  ⟨inferInstance, inferInstance, inferInstance, inferInstance⟩
+theorem lawful_event :
+    (∀ (a : Example.Event) (w : Value), fromValue? w = .ok a ↔ FromValue.view (α := Example.Event) w = toValue a) ∧
+      (∀ a : Example.Event, FromValue.view (α := Example.Event) (toValue a) = toValue a) ∧
+      (∀ w : Value, (FromValue.view (α := Example.Event) w).Part w) ∧
+      (∀ (b : Example.Event) (w : Value),
+          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Event) w)) ∧
+      ∀ a : Example.Event, (toValue a).isValid = true :=
+  LawfulValue.laws
+
+theorem lawful_call :
+    (∀ (a : Example.Call) (w : Value), fromValue? w = .ok a ↔ FromValue.view (α := Example.Call) w = toValue a) ∧
+      (∀ a : Example.Call, FromValue.view (α := Example.Call) (toValue a) = toValue a) ∧
+      (∀ w : Value, (FromValue.view (α := Example.Call) w).Part w) ∧
+      (∀ (b : Example.Call) (w : Value), (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Call) w)) ∧
+      ∀ a : Example.Call, (toValue a).isValid = true :=
+  LawfulValue.laws
+
+theorem lawful_ref :
+    (∀ (a : Example.Ref) (w : Value), fromValue? w = .ok a ↔ FromValue.view (α := Example.Ref) w = toValue a) ∧
+      (∀ a : Example.Ref, FromValue.view (α := Example.Ref) (toValue a) = toValue a) ∧
+      (∀ w : Value, (FromValue.view (α := Example.Ref) w).Part w) ∧
+      (∀ (b : Example.Ref) (w : Value), (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Ref) w)) ∧
+      ∀ a : Example.Ref, (toValue a).isValid = true :=
+  LawfulValue.laws
+
+theorem lawful_outcome :
+    (∀ (a : Example.Outcome) (w : Value), fromValue? w = .ok a ↔ FromValue.view (α := Example.Outcome) w = toValue a) ∧
+      (∀ a : Example.Outcome, FromValue.view (α := Example.Outcome) (toValue a) = toValue a) ∧
+      (∀ w : Value, (FromValue.view (α := Example.Outcome) w).Part w) ∧
+      (∀ (b : Example.Outcome) (w : Value),
+          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Outcome) w)) ∧
+      ∀ a : Example.Outcome, (toValue a).isValid = true :=
+  LawfulValue.laws
 
 theorem view_event (w : Value) :
     FromValue.view (α := Example.Event) w = Value.keepTagged "kind"
@@ -224,10 +325,22 @@ theorem codec_outcome_rejects_null : kill% codec_outcome (Example.instToValueOut
   intro h
   cases h (.ok 0)
 
-theorem lawful_styles_rejects_failure :
-    kill% lawful_styles (Example.instFromValueEvent := ⟨fun _ => .error "", id⟩) := by
+theorem lawful_event_rejects_failure : kill% lawful_event (Example.instFromValueEvent := ⟨fun _ => .error "", id⟩) := by
   intro ⟨h, _⟩
-  cases (@LawfulValue.fromValue_toValue Example.Event Example.instToValueEvent ⟨fun _ => .error "", id⟩ h .ping)
+  cases (h .ping (toValue (.ping : Example.Event))).mpr rfl
+
+theorem lawful_call_rejects_failure : kill% lawful_call (Example.instFromValueCall := ⟨fun _ => .error "", id⟩) := by
+  intro ⟨h, _⟩
+  cases (h .exit (toValue (.exit : Example.Call))).mpr rfl
+
+theorem lawful_ref_rejects_failure : kill% lawful_ref (Example.instFromValueRef := ⟨fun _ => .error "", id⟩) := by
+  intro ⟨h, _⟩
+  cases (h (.name "") (toValue (.name "" : Example.Ref))).mpr rfl
+
+theorem lawful_outcome_rejects_failure :
+    kill% lawful_outcome (Example.instFromValueOutcome := ⟨fun _ => .error "", id⟩) := by
+  intro ⟨h, _⟩
+  cases (h (.ok 0) (toValue (.ok 0 : Example.Outcome))).mpr rfl
 
 theorem view_event_rejects_strict : kill% view_event (Example.instFromValueEvent := ⟨fun _ => .error "", id⟩) := by
   intro h

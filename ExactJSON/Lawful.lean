@@ -12,11 +12,11 @@ universe u
 
 theorem LawfulValue.exactCodec {α : Type u} [ToValue α] [FromValue α] [LawfulValue α]
     (h : ∀ w, FromValue.view (α := α) w = w) : ExactCodec (toValue : α → Value) :=
-  fun a => ⟨rfl, fun w => by rw [LawfulValue.fromValue_iff, h]⟩
+  fun a => ⟨rfl, fun w => by rw [LawfulValue.fromValue_iff, h], h⟩
 
 private theorem lawful_of_codec {α : Type u} [ToValue α] [FromValue α] {f : α → Value}
     (h : ExactCodec f) (hv : ∀ a, (f a).Valid) (hview : ∀ w, FromValue.view (α := α) w = w) : LawfulValue α where
-  fromValue_iff a w := by rw [hview, (h a).1]; exact (h a).2 w
+  fromValue_iff a w := by rw [hview, (h a).1]; exact (h a).2.1 w
   view_toValue _ := hview _
   view_part w := by rw [hview]; exact Value.Part.refl w
   view_max _ w hw := by rw [hview]; exact hw
@@ -38,7 +38,7 @@ instance : LawfulValue Char := lawful_of_codec codec_char (fun _ => rfl) fun _ =
 instance : LawfulValue Decimal := lawful_of_codec codec_decimal (fun _ => rfl) fun _ => rfl
 
 instance : LawfulValue FiniteFloat where
-  fromValue_iff x w := (codec_finiteFloat x).2 w
+  fromValue_iff x w := (codec_finiteFloat x).2.1 w
   view_toValue _ := rfl
   view_part w := Value.Part.refl w
   view_max _ _ h := h
@@ -168,7 +168,7 @@ private theorem array_view_iff {α : Type u} [ToValue α] [FromValue α] [Lawful
 
 instance {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] : LawfulValue (Array α) where
   fromValue_iff xs w := by
-    rw [(codec_array xs).2 w, (codec_array xs).1]
+    rw [(codec_array xs).2.1 w, (codec_array xs).1]
     have := array_view_iff (α := α) w xs.toList
     rwa [← Array.toList_map, Array.toArray_toList] at this
   view_toValue xs := by
@@ -194,7 +194,7 @@ instance {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] : LawfulValu
 
 instance {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] : LawfulValue (List α) where
   fromValue_iff xs w := by
-    rw [(codec_list xs).2 w, (codec_list xs).1]
+    rw [(codec_list xs).2.1 w, (codec_list xs).1]
     exact array_view_iff w xs
   view_toValue xs := by
     rw [(codec_list xs).1]
@@ -211,7 +211,7 @@ instance {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] : LawfulValu
 instance {α β : Type u} [ToValue α] [FromValue α] [LawfulValue α] [ToValue β] [FromValue β] [LawfulValue β] :
     LawfulValue (α × β) where
   fromValue_iff p w := by
-    rw [(codec_prod p.1 p.2).2 w, (codec_prod p.1 p.2).1]
+    rw [(codec_prod p.1 p.2).2.1 w, (codec_prod p.1 p.2).1]
     constructor
     · rintro ⟨va, vb, rfl, ha, hb⟩
       show Value.array #[FromValue.view (α := α) va, FromValue.view (α := β) vb] = _
@@ -251,7 +251,7 @@ instance {α β : Type u} [ToValue α] [FromValue α] [LawfulValue α] [ToValue 
 
 instance {α : Type u} [ToValue α] [FromValue α] [NotNull α] [LawfulValue α] : LawfulValue (Option α) where
   fromValue_iff o w := by
-    rw [(codec_option o).2 w]
+    rw [(codec_option o).2.1 w]
     cases o with
     | none =>
       show w = .null ↔ FromValue.view (α := α) w = .null
@@ -310,7 +310,7 @@ private theorem member_lawful {α : Type u} [ToValue α] [FromValue α] [LawfulV
 
 instance {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] : LawfulValue (Std.ExtTreeMap String α) where
   fromValue_iff m w := by
-    rw [(codec_extTreeMap m).2 w, (codec_extTreeMap m).1]
+    rw [(codec_extTreeMap m).2.1 w, (codec_extTreeMap m).1]
     have hm := mapM_iff (member_lawful (α := α))
     constructor
     · rintro ⟨ms, rfl, hms⟩

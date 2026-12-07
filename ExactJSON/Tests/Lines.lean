@@ -11,10 +11,11 @@ def shownResult : Except ReadError Value → String
   | .error e => s!"error at {e.offset}: {e.message}"
 
 def streamBytes (sp : Spelling) (chunks : List ByteArray) : List String × Option String :=
+  let reader := (Value.reader sp 100).lines
   let fed := chunks.foldl (fun (acc : Lines Reader × Array (Except ReadError Value)) c =>
-      let r := Lines.feed Reader.step Reader.finish acc.1 c
-      (r.1, acc.2 ++ r.2)) (Value.readStream sp 100, #[])
-  (fed.2.toList.map shownResult, (Lines.finish Reader.step Reader.finish fed.1).map shownResult)
+      let r := reader.feed acc.1 c
+      (r.1, acc.2 ++ r.2)) (reader.start, #[])
+  (fed.2.toList.map shownResult, (reader.finish fed.1).map shownResult)
 
 def cutAt (b : ByteArray) : List Nat → List ByteArray
   | [] => [b]
@@ -62,15 +63,16 @@ def small : ByteArray := "1\n[2,\"é\"]\n{}x\n\n".toUTF8
 #guard streamBytes .canonical ["{\"a\":1}\n{\"a\": 1}\n".toUTF8] ==
   (["{\"a\":1}", "error at 5: no text of this spelling goes on with this character"], none)
 
-def decodedNats (b : ByteArray) : List (Except String Nat) :=
-  (Lines.feed Reader.stepText Reader.decode (Lines.start (Reader.start .canonical 10)) b).2.toList
+def decodedNats (b : ByteArray) : List (Except DecodeError Nat) :=
+  let reader := (decoder (α := Nat) 10).lines
+  (reader.feed reader.start b).2.toList
 
 #guard (decodedNats "1\n2\n\"x\"\n7\n".toUTF8).map (·.toOption) == [some 1, some 2, none, some 7]
 
 #guard (decodedNats "1\n2\n\"x\"\n7\n".toUTF8).map (·.toOption) ==
   ["1", "2", "\"x\"", "7"].map fun l => (decode (α := Nat) 10 l.toUTF8).toOption
 
-example (l : Lines Reader) (b : ByteArray) := Lines.feed_eq Reader.step Reader.finish l b
+example (l : Lines Reader) (b : ByteArray) := (Value.reader .canonical 10).lines.feed_eq l b
 
 example (sp : Spelling) (b : ByteArray) (vs : Array Value) (h : ∀ x ∈ b.data.toList.getLast?, x = 10) :=
   readLines_stream sp 100 b vs h
@@ -89,8 +91,8 @@ structure Box1 (α : Type 1) where
 derive_json FromValue for Box1
 
 def decodedBoxes (b : ByteArray) : List (Option Nat) :=
-  (Lines.feed Reader.stepText (Reader.decode (α := Box1 (ULift.{1} Nat))) (Lines.start (Reader.start .canonical 10))
-    b).2.toList.map fun r => r.toOption.map (·.x.down)
+  let reader := (decoder (α := Box1 (ULift.{1} Nat)) 10).lines
+  (reader.feed reader.start b).2.toList.map fun r => r.toOption.map (·.x.down)
 
 #guard decodedBoxes "{\"x\":1}\n{\"x\":\"y\"}\n{\"note\":0,\"x\":12}\n".toUTF8 == [some 1, none, some 12]
 

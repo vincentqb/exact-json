@@ -120,7 +120,7 @@ private theorem numberValue_sci (neg : Bool) (whole frac : List Char) (s : Int)
   rw [hspan3, hds]
   simp only [List.isEmpty_cons, Bool.false_eq_true, ite_false]
   rw [← hds, show Rfc8259.digitsValue (Nat.toDigits 10 s.natAbs) = s.natAbs from
-    Nat.ofDigitChars_ten_toDigits]
+    (Rfc8259.digitsValue_eq _).trans Nat.ofDigitChars_ten_toDigits]
   have hsv : (if decide (s < 0) = true then -(s.natAbs : Int) else (s.natAbs : Int)) = s := by
     by_cases h : s < 0 <;> simp [h] <;> omega
   simp only [hsv, Option.getD_some, decimalResult, List.length_cons]
@@ -128,7 +128,7 @@ private theorem numberValue_sci (neg : Bool) (whole frac : List Char) (s : Int)
 
 theorem digitsValue_append (l1 l2 : List Char) :
     Rfc8259.digitsValue (l1 ++ l2) = Nat.ofDigitChars 10 l2 (Rfc8259.digitsValue l1) := by
-  unfold Rfc8259.digitsValue
+  simp only [Rfc8259.digitsValue_eq]
   rw [Nat.ofDigitChars_append]
 
 private theorem digitsValue_zero_pad (ds : List Char) (z : Nat) :
@@ -142,7 +142,8 @@ private theorem digitsValue_leading_zeros (z : Nat) (ds : List Char) :
   have : '0' :: (Decimal.zeros z ++ ds) = Decimal.zeros (z + 1) ++ ds := by
     simp [Decimal.zeros, List.replicate_succ]
   rw [this, digitsValue_append]
-  unfold Decimal.zeros Rfc8259.digitsValue
+  unfold Decimal.zeros
+  simp only [Rfc8259.digitsValue_eq]
   rw [Nat.ofDigitChars_replicate_zero, Nat.mul_zero]
 
 private theorem zeros_digits (z : Nat) : ∀ c ∈ Decimal.zeros z, c.isDigit = true := by
@@ -159,7 +160,8 @@ private theorem numberValue_decimalText (d : Decimal) (hd : d.digits ≠ 0) :
   have hdig : ∀ c ∈ Nat.toDigits 10 d.digits, c.isDigit = true := fun c h =>
     Nat.isDigit_of_mem_toDigits (by decide) (by decide) h
   have hhead := toDigits_head?_ne_zero d.digits (Nat.pos_of_ne_zero hd)
-  have hval : Rfc8259.digitsValue (Nat.toDigits 10 d.digits) = d.digits := Nat.ofDigitChars_ten_toDigits
+  have hval : Rfc8259.digitsValue (Nat.toDigits 10 d.digits) = d.digits :=
+    (Rfc8259.digitsValue_eq _).trans Nat.ofDigitChars_ten_toDigits
   have hne := Nat.toDigits_ne_nil (n := d.digits) (b := 10)
   unfold Decimal.text
   simp only [hd, ite_false]
@@ -243,7 +245,7 @@ private theorem numberValue_decimalText (d : Decimal) (hd : d.digits ≠ 0) :
           [c0] ++ '.' :: (['0'] ++ 'e' :: (toString sci).toList) by simp, h]
       congr 1
       · rw [← hval]
-        simp [Rfc8259.digitsValue, Nat.ofDigitChars_cons]
+        simp [Rfc8259.digitsValue_eq, Nat.ofDigitChars_cons]
         omega
       · simp only [List.length_singleton]
         omega
@@ -270,7 +272,7 @@ theorem numberValue_text (d : Decimal) :
     have hread := numberValue_fixed d.negative ['0'] ['0'] (by simp) (by decide) (by decide) (by simp) (by decide)
     have h00 : Rfc8259.digitsValue (['0'] ++ ['0']) = 0 := by
       rw [show (['0'] ++ ['0'] : List Char) = List.replicate 2 '0' by simp [List.replicate]]
-      unfold Rfc8259.digitsValue
+      simp only [Rfc8259.digitsValue_eq]
       rw [Nat.ofDigitChars_replicate_zero]
     unfold Decimal.text
     simp only [hd, ite_true]

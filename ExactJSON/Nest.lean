@@ -157,7 +157,7 @@ private theorem items_iff {read : Value → Except String β} {see : Value → V
 theorem lawful_arr {f : Value → Except String β} {g : Value → Value} {e : β → Value} (h : Lawful f g e) :
     Lawful (arrRead f) (arrView g) (arrEnc e) := by
   intro xs w
-  have hr := (@codec_array β ⟨e⟩ ⟨f, id⟩ xs).2 w
+  have hr := (@codec_array β ⟨e⟩ ⟨f, id⟩ xs).2.1 w
   rw [show arrRead f w = @fromValue? (Array β) (@instFromValueArray β ⟨f, id⟩) w from rfl, hr]
   have := items_iff h w xs.toList
   rwa [← Array.toList_map, Array.toArray_toList] at this
@@ -165,7 +165,7 @@ theorem lawful_arr {f : Value → Except String β} {g : Value → Value} {e : �
 theorem lawful_list {f : Value → Except String β} {g : Value → Value} {e : β → Value} (h : Lawful f g e) :
     Lawful (listRead f) (arrView g) (listEnc e) := by
   intro xs w
-  have hr := (@codec_list β ⟨e⟩ ⟨f, id⟩ xs).2 w
+  have hr := (@codec_list β ⟨e⟩ ⟨f, id⟩ xs).2.1 w
   rw [show listRead f w = @fromValue? (List β) (@instFromValueList β ⟨f, id⟩) w from rfl, hr]
   rw [show listEnc e xs = .array (xs.map e).toArray from by simp [listEnc, arrEnc]]
   exact items_iff h w xs
@@ -202,7 +202,7 @@ theorem lawful_prod {f₁ : Value → Except String β} {g₁ : Value → Value}
     (h₁ : Lawful f₁ g₁ e₁) (h₂ : Lawful f₂ g₂ e₂) : Lawful (prodRead f₁ f₂) (prodView g₁ g₂) (prodEnc e₁ e₂) := by
   intro p w
   obtain ⟨a, b⟩ := p
-  have hr := (@codec_prod β γ ⟨e₁⟩ ⟨e₂⟩ ⟨f₁, id⟩ ⟨f₂, id⟩ a b).2 w
+  have hr := (@codec_prod β γ ⟨e₁⟩ ⟨e₂⟩ ⟨f₁, id⟩ ⟨f₂, id⟩ a b).2.1 w
   rw [show prodRead f₁ f₂ w = @fromValue? (β × γ) (@instFromValueProd β γ ⟨f₁, id⟩ ⟨f₂, id⟩) w from rfl, hr]
   constructor
   · rintro ⟨va, vb, rfl, ha, hb⟩
@@ -249,12 +249,12 @@ private theorem mapM_map_ok {f : Value → Except String β} {e : β → Value} 
 
 theorem arrRead_arrEnc {f : Value → Except String β} {e : β → Value} {xs : Array β}
     (h : ∀ y ∈ xs, f (e y) = .ok y) : arrRead f (arrEnc e xs) = .ok xs :=
-  ((@codec_array β ⟨e⟩ ⟨f, id⟩ xs).2 _).mpr
+  ((@codec_array β ⟨e⟩ ⟨f, id⟩ xs).2.1 _).mpr
     ⟨xs.map e, rfl, by rw [Array.toList_map]; exact mapM_map_ok fun y hy => h y (Array.mem_toList_iff.mp hy)⟩
 
 theorem listRead_listEnc {f : Value → Except String β} {e : β → Value} {xs : List β}
     (h : ∀ y ∈ xs, f (e y) = .ok y) : listRead f (listEnc e xs) = .ok xs :=
-  ((@codec_list β ⟨e⟩ ⟨f, id⟩ xs).2 _).mpr
+  ((@codec_list β ⟨e⟩ ⟨f, id⟩ xs).2.1 _).mpr
     ⟨(xs.map e).toArray, by simp [listEnc, arrEnc], by rw [List.toList_toArray]; exact mapM_map_ok h⟩
 
 theorem optRead_optEnc {f : Value → Except String β} {e : β → Value} {o : Option β}
@@ -272,7 +272,7 @@ theorem prodRead_prodEnc {f₁ : Value → Except String β} {e₁ : β → Valu
     {e₂ : γ → Value} {p : β × γ} (h₁ : f₁ (e₁ p.1) = .ok p.1) (h₂ : f₂ (e₂ p.2) = .ok p.2) :
     prodRead f₁ f₂ (prodEnc e₁ e₂ p) = .ok p := by
   obtain ⟨a, b⟩ := p
-  exact ((@codec_prod β γ ⟨e₁⟩ ⟨e₂⟩ ⟨f₁, id⟩ ⟨f₂, id⟩ a b).2 _).mpr ⟨e₁ a, e₂ b, rfl, h₁, h₂⟩
+  exact ((@codec_prod β γ ⟨e₁⟩ ⟨e₂⟩ ⟨f₁, id⟩ ⟨f₂, id⟩ a b).2.1 _).mpr ⟨e₁ a, e₂ b, rfl, h₁, h₂⟩
 
 private theorem itemsValid_map {e : β → Value} :
     ∀ {xs : List β}, (∀ y ∈ xs, (e y).Valid) → itemsValid (xs.map e) = true

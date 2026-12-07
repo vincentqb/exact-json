@@ -131,7 +131,7 @@ private theorem numberValue_digits (negative : Bool) {ds : List Char} (digits : 
   rw [span_of_forall digits]
   dsimp only
   rw [ite_eq_right (by simp), ite_eq_right (by simpa using leading)]
-  simp [Rfc8259.digitsValue]
+  simp [Rfc8259.digitsValue_eq]
 
 theorem numberValue_toString (n : Int) : Rfc8259.numberValue (toString n).toList = .ok (.integer n) := by
   rw [Int.toString_eq_repr, Int.repr_eq_ite]

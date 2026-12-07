@@ -11,7 +11,6 @@ public import ExactJSON.ShapesCodec
 public import ExactJSON.LinesLaws
 public import ExactJSON.TypedLaws
 public import ExactJSON.FramingLaws
-public import ExactJSON.Native
 meta import ExactJSON.Kill
 
 public section
@@ -23,8 +22,14 @@ universe u
 theorem render_no_control (v : Value) : ∀ c ∈ v.render.toList, mustEscape c = false :=
   printable_render v
 
-theorem read_render_sorted (v w : Value) : Rfc8259.Text v.render.toList w ↔ v.Distinct ∧ w = v.sorted := by
-  rw [← Rfc8259.read?_iff_text, spec_read_render_sorted]
+theorem read_render_sorted (v w : Value) :
+    (∃ a b c t, v.render.toList = a ++ b ++ c ∧ Rfc8259.Ws a ∧ Rfc8259.Node b t ∧ Rfc8259.Ws c ∧ Rfc8259.Faithful t w) ↔
+      v.Distinct ∧ w = v.sorted := by
+  have text : (∃ a b c t, v.render.toList = a ++ b ++ c ∧ Rfc8259.Ws a ∧ Rfc8259.Node b t ∧ Rfc8259.Ws c ∧
+      Rfc8259.Faithful t w) ↔ Rfc8259.Text v.render.toList w :=
+    ⟨fun ⟨a, b, c, t, h, ha, hb, hc, hf⟩ => ⟨t, ⟨a, b, c, h, ha, hb, hc⟩, hf⟩,
+      fun ⟨t, ⟨a, b, c, h, ha, hb, hc⟩, hf⟩ => ⟨a, b, c, t, h, ha, hb, hc, hf⟩⟩
+  rw [text, ← Rfc8259.read?_iff_text, spec_read_render_sorted]
   cases h : v.isDistinct <;> simp [Value.Distinct, h, eq_comm]
 
 theorem render_composes (v : Value) : v.render = write v :=
@@ -41,25 +46,13 @@ theorem render_no_control_rejects_newline : kill% render_no_control (Value.rende
 
 theorem read_render_sorted_rejects_null : kill% read_render_sorted (Value.render := fun _ => "null") := by
   intro h
+  obtain ⟨a, b, c, t, he, ha, hb, hc, hf⟩ := (h (.boolean true) (.boolean true)).mpr ⟨rfl, rfl⟩
   have hn : Rfc8259.read? "null" = some .null := by rfl
-  have := (Rfc8259.read?_iff_text _ _).mpr ((h (.boolean true) (.boolean true)).mpr ⟨rfl, rfl⟩)
-  change Rfc8259.read? "null" = _ at this
+  have := (Rfc8259.read?_iff_text "null" (.boolean true)).mpr ⟨t, ⟨a, b, c, he, ha, hb, hc⟩, hf⟩
   rw [hn] at this
   cases this
 
 theorem render_no_control_applies : witness% render_no_control :=
   ⟨.null, 'n', by decide +kernel⟩
-
-theorem world_consistent :
-    ∃ (readNanos : Spelling → Nat → ByteArray → Nat) (readInstructions : Spelling → Nat → ByteArray → Nat)
-      (renderInstructions : Value → Nat) (streamInstructions : Spelling → Nat → ByteArray → Nat),
-      (∀ (sp : Spelling) (maxDepth : Nat) (b : ByteArray), readNanos sp maxDepth b ≤ Native.timeBound b.size) ∧
-      (∀ (sp : Spelling) (maxDepth : Nat) (b : ByteArray),
-        readInstructions sp maxDepth b ≤ Native.workBound (Native.work b)) ∧
-      (∀ (v : Value), renderInstructions v ≤ Native.workBound (Native.work (write v).toUTF8)) ∧
-      (∀ (sp : Spelling) (maxDepth : Nat) (b : ByteArray),
-        streamInstructions sp maxDepth b ≤ Native.workBound (Native.lineWork b)) :=
-  ⟨fun _ _ _ => 0, fun _ _ _ => 0, fun _ => 0, fun _ _ _ => 0, fun _ _ _ => Nat.zero_le _,
-    fun _ _ _ => Nat.zero_le _, fun _ => Nat.zero_le _, fun _ _ _ => Nat.zero_le _⟩
 
 end ExactJSON
