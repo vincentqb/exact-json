@@ -76,7 +76,7 @@ instance : ToValue FiniteFloat := ⟨fun x => .decimal ((FloatText.shortest x.va
 instance : FromValue FiniteFloat where
   fromValue?
     | .decimal d =>
-      match floatOf? d.negative d.digits d.exponent with
+      match floatOfFast? d.negative d.digits d.exponent with
       | some x =>
         if h : x.isFinite = true then
           match FloatText.shortest x with

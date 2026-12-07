@@ -50,7 +50,7 @@ theorem codec_finiteFloat (x : FiniteFloat) :
       · cases h
     | _ => cases h
   · rintro rfl
-    simp only [fromValue?]
+    simp only [fromValue?, floatOfFast?_eq]
     rw [floatsReadBack x.val hx D hs]
     simp only [x.finite, dite_true, hs, ite_true, pure_eq_ok]
 
