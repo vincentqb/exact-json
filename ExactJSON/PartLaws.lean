@@ -51,6 +51,36 @@ theorem MembersPart.trans : ∀ {ms ns ps : List (String × Value)},
 
 end
 
+theorem MembersPart.length_le : ∀ {ms ns : List (String × Value)}, MembersPart ms ns → ms.length ≤ ns.length
+  | _, _, .nil => Nat.le_refl 0
+  | _, _, .keep _ t => Nat.succ_le_succ t.length_le
+  | _, _, .drop t => Nat.le_succ_of_le t.length_le
+
+mutual
+
+/-- A part of a value that the value is a part of is the value: a part keeps or drops members, and only dropping
+none gives a part back. -/
+theorem Value.Part.antisymm : ∀ {v w : Value}, v.Part w → w.Part v → v = w
+  | _, _, .null, _ => rfl
+  | _, _, .string _, _ => rfl
+  | _, _, .integer _, _ => rfl
+  | _, _, .decimal _, _ => rfl
+  | _, _, .boolean _, _ => rfl
+  | _, _, .array h, .array h' => by rw [ItemsPart.antisymm h h']
+  | _, _, .table h, .table h' => by rw [MembersPart.antisymm h h']
+
+theorem ItemsPart.antisymm : ∀ {xs ys : List Value}, ItemsPart xs ys → ItemsPart ys xs → xs = ys
+  | _, _, .nil, _ => rfl
+  | _, _, .cons h t, .cons h' t' => by rw [Value.Part.antisymm h h', ItemsPart.antisymm t t']
+
+theorem MembersPart.antisymm : ∀ {ms ns : List (String × Value)}, MembersPart ms ns → MembersPart ns ms → ms = ns
+  | _, _, .nil, _ => rfl
+  | _, _, .keep h t, .keep h' t' => by rw [Value.Part.antisymm h h', MembersPart.antisymm t t']
+  | _, _, .keep _ t, .drop t' => absurd (Nat.le_trans t'.length_le t.length_le) (by simp)
+  | _, _, .drop t, h' => absurd (Nat.le_trans h'.length_le t.length_le) (by simp)
+
+end
+
 theorem Value.Part.null_iff {v w : Value} (h : v.Part w) : v = .null ↔ w = .null := by
   cases h <;> simp
 

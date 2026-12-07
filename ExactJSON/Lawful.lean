@@ -14,6 +14,26 @@ theorem LawfulValue.exactCodec {α : Type u} [ToValue α] [FromValue α] [Lawful
     (h : ∀ w, FromValue.view (α := α) w = w) : ExactCodec (toValue : α → Value) :=
   fun a => ⟨rfl, fun w => by rw [LawfulValue.fromValue_iff, h], h⟩
 
+/-- A lawful writer is one to one: its reader reads each value's text back as that value alone. -/
+theorem LawfulValue.toValue_inj {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] {a b : α}
+    (h : toValue a = toValue b) : a = b := by
+  have := LawfulValue.fromValue_toValue (α := α) a
+  rw [h, LawfulValue.fromValue_toValue] at this
+  exact (Except.ok.inj this).symm
+
+/-- Readers are forced by writers: two readers lawful for one writer read each value that both accept as the same
+thing, since each finds in it the greatest part that the writer writes. -/
+theorem LawfulValue.agree {α : Type u} [ToValue α] (r₁ r₂ : FromValue α) [@LawfulValue α _ r₁]
+    [@LawfulValue α _ r₂] {w : Value} {a b : α} (ha : r₁.fromValue? w = .ok a) (hb : r₂.fromValue? w = .ok b) :
+    a = b := by
+  have va := (@LawfulValue.fromValue_iff α _ r₁ _ a w).mp ha
+  have vb := (@LawfulValue.fromValue_iff α _ r₂ _ b w).mp hb
+  have pa : (toValue a).Part w := va ▸ @LawfulValue.view_part α _ r₁ _ w
+  have pb : (toValue b).Part w := vb ▸ @LawfulValue.view_part α _ r₂ _ w
+  have hab : (toValue a).Part (toValue b) := vb ▸ @LawfulValue.view_max α _ r₂ _ a w pa
+  have hba : (toValue b).Part (toValue a) := va ▸ @LawfulValue.view_max α _ r₁ _ b w pb
+  exact @LawfulValue.toValue_inj α _ r₁ _ a b (Value.Part.antisymm hab hba)
+
 private theorem lawful_of_codec {α : Type u} [ToValue α] [FromValue α] {f : α → Value}
     (h : ExactCodec f) (hv : ∀ a, (f a).Valid) (hview : ∀ w, FromValue.view (α := α) w = w) : LawfulValue α where
   fromValue_iff a w := by rw [hview, (h a).1]; exact (h a).2.1 w
