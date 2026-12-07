@@ -228,17 +228,21 @@ derive_json ToValue, FromValue for Leaf
 inductive Shape where
   | circle (radius : FiniteFloat)
   | rect (w h : FiniteFloat)
-  | pair : Nat → String → Shape
+  | pair (n : Nat) (s : String)
   | dot
 
 derive_json ToValue, FromValue for Shape
 
 #guard [Shape.circle (ff 1), .rect (ff 2) (ff 0.5), .pair 7 "s", .dot].map encode ==
-  ["{\"circle\":{\"radius\":1.0}}", "{\"rect\":{\"h\":0.5,\"w\":2.0}}", "{\"pair\":[7,\"s\"]}", "\"dot\""]
+  ["{\"circle\":{\"radius\":1.0}}", "{\"rect\":{\"h\":0.5,\"w\":2.0}}", "{\"pair\":{\"n\":7,\"s\":\"s\"}}",
+    "{\"dot\":{}}"]
+#guard gives ((decodeText "{\"dot\":{\"x\":1}}" : Except String Shape).map encode) "{\"dot\":{}}"
+#guard errorOf (decodeText "\"dot\"" : Except String Shape) ==
+  "expected a table of one key, a constructor's name, found string \"dot\""
 #guard errorOf (decodeText "{\"rect\":{\"w\":1.0}}" : Except String Shape) == "rect: missing key \"h\""
 #guard gives ((decodeText "{\"circle\":{\"r\":1.0,\"radius\":1.0}}" : Except String Shape).map encode)
   "{\"circle\":{\"radius\":1.0}}"
-#guard errorOf (decodeText "\"square\"" : Except String Shape) == "unknown constructor \"square\""
+#guard errorOf (decodeText "{\"square\":{}}" : Except String Shape) == "unknown constructor \"square\""
 
 inductive Cmd where
   | run (verbose? : Option Bool) (level? : Option Nat)

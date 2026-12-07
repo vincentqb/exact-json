@@ -143,23 +143,23 @@ error: ExactJSON instances are derived for an inductive type, not for `notAType`
 #guard_msgs in
 derive_json notAType
 
-/--
-error: an ExactJSON style is set on an inductive type, not on `notAType`
--/
-#guard_msgs in
-derive_json (untagged) notAType
+inductive Unnamed where
+  | pair : Nat → String → Unnamed
 
 /--
-error: a structure is written as a table of its fields; a style applies to an inductive type with constructors
+error: argument 1 of constructor `Unnamed.pair` has no name, and JSON writes a constructor's arguments under their names
 -/
 #guard_msgs in
-derive_json (internal "kind") Kept
+derive_json Unnamed
 
 /--
-error: an ExactJSON style is `(internal "tag")`, `(adjacent "tag" "content")` or `(untagged)`
+error: failed to synthesize
+  ToValue Unnamed
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command.
 -/
 #guard_msgs in
-derive_json (internal) Twin
+#synth ToValue Unnamed
 
 /--
 error: derive_json derives `ExactJSON.ToValue`, `ExactJSON.FromValue` and `ExactJSON.LawfulValue`, not `Repr`

@@ -40,10 +40,10 @@ structure UBox (α : Type u) where
 derive_json UBox
 
 inductive Op where
-  | lit : Nat → Op
-  | neg : Op → Op
+  | lit (n : Nat)
+  | neg (arg : Op)
   | add (lhs rhs : Op)
-  | call : String → Array Nat → Option Bool → Op
+  | call (name : String) (args : Array Nat) (flag : Option Bool)
   | nop
 
 derive_json Op
@@ -105,17 +105,19 @@ example : labels ["a", "b", "c", "d"] = labels ["c", "a", "d", "b"] := by decide
 #guard encode ({} : Empty0) == "{}"
 #guard encode ({ fst := 1, snd? := some "s" } : Pair Nat String) == "{\"fst\":1,\"snd\":\"s\"}"
 #guard encode ({ fst := 1, snd? := none } : Pair Nat String) == "{\"fst\":1}"
-#guard encode (Chain.link 1 (.link 2 .done)) == "{\"link\":{\"head\":1,\"rest\":{\"link\":{\"head\":2,\"rest\":\"done\"}}}}"
+#guard encode (Chain.link 1 (.link 2 .done)) ==
+  "{\"link\":{\"head\":1,\"rest\":{\"link\":{\"head\":2,\"rest\":{\"done\":{}}}}}}"
 #guard encode ({ fst := 1, snd? := none, z := -3 } : Triple) == "{\"fst\":1,\"z\":-3}"
-#guard encode (Op.call "f" #[1, 2] none) == "{\"call\":[\"f\",[1,2],null]}"
-#guard encode (Op.neg (.lit 4)) == "{\"neg\":{\"lit\":4}}"
-#guard encode wide == "{\"a01\":1,\"a02\":\"two\",\"a04\":true,\"a05\":[5,null],\"a06\":[\"x\"],\"a07\":\"é\",\"a08\":255,\"a09\":-9,\"a10\":0.1,\"a11\":[11,\"eleven\"],\"a12\":{\"add\":{\"lhs\":{\"lit\":1},\"rhs\":{\"neg\":{\"lit\":2}}}}}"
+#guard encode (Op.call "f" #[1, 2] none) == "{\"call\":{\"args\":[1,2],\"name\":\"f\"}}"
+#guard encode (Op.neg (.lit 4)) == "{\"neg\":{\"arg\":{\"lit\":{\"n\":4}}}}"
+#guard encode Op.nop == "{\"nop\":{}}"
+#guard encode wide == "{\"a01\":1,\"a02\":\"two\",\"a04\":true,\"a05\":[5,null],\"a06\":[\"x\"],\"a07\":\"é\",\"a08\":255,\"a09\":-9,\"a10\":0.1,\"a11\":[11,\"eleven\"],\"a12\":{\"add\":{\"lhs\":{\"lit\":{\"n\":1}},\"rhs\":{\"neg\":{\"arg\":{\"lit\":{\"n\":2}}}}}}}"
 #guard ((decodeText (encode wide) : Except String Wide).map encode).toOption == some (encode wide)
 #guard !(decodeText "{\"fst\":1,\"snd\":null}" : Except String (Pair Nat String)).isOk
 #guard !(decodeText "{\"snd\":\"s\"}" : Except String (Pair Nat String)).isOk
 #guard ((decodeText "{\"fst\":1,\"zz\":0}" : Except String (Pair Nat String)).map encode).toOption == some "{\"fst\":1}"
-#guard !(decodeText "{\"lit\":1,\"neg\":2}" : Except String Op).isOk
-#guard !(decodeText "{\"call\":[\"f\",[1]]}" : Except String Op).isOk
+#guard !(decodeText "{\"lit\":{\"n\":1},\"nop\":{}}" : Except String Op).isOk
+#guard !(decodeText "{\"call\":{\"name\":\"f\"}}" : Except String Op).isOk
 
 def rejects (α : Type) [FromValue α] (v : Value) : Bool := !(fromValue? v : Except String α).isOk
 
@@ -142,22 +144,28 @@ example (x : Wide) (w : Value) : fromValue? w = .ok x ↔ FromValue.view (α := 
 #guard keeps (Pair Nat String) (.table #[("a", .null), ("fst", .integer 1), ("snd", .string "s"), ("zz", .integer 0)])
   (.table #[("fst", .integer 1), ("snd", .string "s")])
 #guard keeps Empty0 (.table #[("x", .null)]) (.table #[])
-#guard keeps Op (.table #[("add", .table #[("lhs", .string "nop"), ("rhs", .string "nop"), ("zz", .null)])])
-  (.table #[("add", .table #[("lhs", .string "nop"), ("rhs", .string "nop")])])
-#guard keeps Op (.table #[("lit", .integer 1), ("zz", .null)]) (.table #[("lit", .integer 1)])
-#guard keeps (Chain Nat) (.table #[("link", .table #[("head", .integer 1), ("rest", .string "done"), ("z", .null)])])
+#guard keeps Op (.table #[("add", .table #[("lhs", .table #[("nop", .table #[])]), ("rhs", .table #[("nop", .table #[])]),
+    ("zz", .null)])])
+  (.table #[("add", .table #[("lhs", .table #[("nop", .table #[])]), ("rhs", .table #[("nop", .table #[])])])])
+#guard keeps Op (.table #[("lit", .table #[("n", .integer 1), ("m", .null)]), ("zz", .null)])
+  (.table #[("lit", .table #[("n", .integer 1)])])
+#guard keeps Op (.table #[("nop", .table #[("x", .null)])]) (toValue Op.nop)
+#guard keeps (Chain Nat) (.table #[("link", .table #[("head", .integer 1), ("rest", .table #[("done", .table #[])]),
+    ("z", .null)])])
   (toValue (Chain.link 1 .done))
 #guard rejects (Pair Nat String) (.table #[("snd", .string "s")])
 #guard rejects (Pair Nat String) (.table #[("fst", .integer 1), ("snd", .null)])
 #guard rejects (Pair Nat String) (.table #[("snd", .string "s"), ("fst", .integer 1)])
 #guard rejects (Pair Nat String) (.table #[("fst", .integer 1), ("fst", .integer 1)])
 #guard rejects Op (.table #[("nop", .null)])
+#guard rejects Op (.string "nop")
 #guard rejects Op (.string "lit")
-#guard rejects Op (.table #[("lit", .string "1")])
+#guard rejects Op (.table #[("lit", .integer 1)])
+#guard rejects Op (.table #[("lit", .table #[("n", .string "1")])])
 #guard rejects Op (.table #[("call", .array #[.string "f", .array #[]])])
-#guard rejects Op (.table #[("call", .array #[.string "f", .array #[], .null, .null])])
-#guard rejects Op (.table #[("lit", .integer 1), ("neg", .string "nop")])
-#guard rejects Op (.string "other")
+#guard rejects Op (.table #[("call", .table #[("args", .array #[]), ("flag", .null), ("name", .string "f")])])
+#guard rejects Op (.table #[("lit", .table #[("n", .integer 1)]), ("neg", .table #[("arg", .table #[("nop", .table #[])])])])
+#guard rejects Op (.table #[("other", .table #[])])
 #guard rejects (Chain Nat) (.table #[("link", .table #[("head", .integer 1), ("rest", .table #[("done", .null)])])])
 #guard !rejects (Chain Nat) (toValue (Chain.link 1 .done))
 
@@ -212,8 +220,6 @@ derive_json ReqParam
 
 inductive Shapes where
   | none0
-  | single : Nat → Shapes
-  | positional : Nat → String → Shapes
   | named1 (a : Nat)
   | named2 (a : Nat) (b : String)
   | namedOpt (a? : Option Nat)
@@ -223,8 +229,8 @@ derive_json Shapes
 
 inductive Tree where
   | leaf
-  | wrap : Tree → Tree
-  | pairOf : Tree → Tree → Tree
+  | wrap (inner : Tree)
+  | pairOf (left right : Tree)
   | node (left : Tree) (value : Nat) (right : Tree)
   | only (child : Tree)
   | maybe (label? : Option String) (rest : Tree)
@@ -245,11 +251,10 @@ example (x : Tree) (h : (toValue x).depth ≤ 64) : decode 64 (encode x).toUTF8 
 #guard encode ({ a := 1 } : Req1) == "{\"a\":1}"
 #guard encode ({ a := 1 } : ReqDefault) == "{\"a\":1,\"b\":0}"
 #guard encode ({ a? := some none, b := true } : OptOpt) == "{\"a\":null,\"b\":true}"
-#guard encode [Shapes.none0, .single 1, .positional 2 "p", .named1 3, .named2 4 "q", .namedOpt none,
-    .namedMixed 5 (some "r")] ==
-  "[\"none0\",{\"single\":1},{\"positional\":[2,\"p\"]},{\"named1\":{\"a\":3}},{\"named2\":{\"a\":4,\"b\":\"q\"}},{\"namedOpt\":{}},{\"namedMixed\":{\"a\":5,\"b\":\"r\"}}]"
+#guard encode [Shapes.none0, .named1 3, .named2 4 "q", .namedOpt none, .namedMixed 5 (some "r")] ==
+  "[{\"none0\":{}},{\"named1\":{\"a\":3}},{\"named2\":{\"a\":4,\"b\":\"q\"}},{\"namedOpt\":{}},{\"namedMixed\":{\"a\":5,\"b\":\"r\"}}]"
 #guard encode (Tree.node (.wrap .leaf) 7 (.maybe (some "m") (.only .leaf))) ==
-  "{\"node\":{\"left\":{\"wrap\":\"leaf\"},\"right\":{\"maybe\":{\"label\":\"m\",\"rest\":{\"only\":{\"child\":\"leaf\"}}}},\"value\":7}}"
+  "{\"node\":{\"left\":{\"wrap\":{\"inner\":{\"leaf\":{}}}},\"right\":{\"maybe\":{\"label\":\"m\",\"rest\":{\"only\":{\"child\":{\"leaf\":{}}}}}},\"value\":7}}"
 #guard !(decodeText "{\"a\":1,\"b\":null}" : Except String Req2).isOk
 #guard !(decodeText "{\"b\":\"x\"}" : Except String Req2).isOk
 
@@ -266,23 +271,25 @@ example (x : OptOpt) (w : Value) : fromValue? w = .ok x ↔ FromValue.view (α :
 #guard ((decodeText "{\"inner\":{\"a\":1,\"b\":\"s\",\"c\":2},\"items\":[{\"a\":2,\"d\":[]}],\"map\":{\"k\":{\"a\":3,\"e\":1}},\"pair\":[{\"a\":4,\"f\":0},0.5],\"z\":null}" :
     Except String ReqNested).map encode).toOption ==
   some "{\"inner\":{\"a\":1,\"b\":\"s\"},\"items\":[{\"a\":2}],\"map\":{\"k\":{\"a\":3}},\"pair\":[{\"a\":4},0.5]}"
-#guard keeps Tree (.table #[("node", .table #[("left", .string "leaf"), ("right", .table #[("wrap", .string "leaf"),
-    ("x", .null)]), ("value", .integer 3), ("w", .null)])])
+#guard keeps Tree (.table #[("node", .table #[("left", .table #[("leaf", .table #[])]), ("right", .table #[("wrap",
+    .table #[("inner", .table #[("leaf", .table #[("y", .null)])])]), ("x", .null)]), ("value", .integer 3), ("w", .null)])])
   (toValue (Tree.node .leaf 3 (.wrap .leaf)))
 #guard keeps Shapes (.table #[("namedMixed", .table #[("a", .integer 5), ("c", .null)]), ("other", .null)])
   (toValue (Shapes.namedMixed 5 none))
-#guard rejects Shapes (.table #[("named1", .table #[("a", .integer 1)]), ("single", .integer 2)])
+#guard rejects Shapes (.table #[("named1", .table #[("a", .integer 1)]), ("named2", .table #[("a", .integer 2),
+  ("b", .string "q")])])
 
 #guard rejects Opt1 (.table #[("a", .null)])
 #guard !rejects OptOpt (.table #[("a", .null), ("b", .boolean true)])
 #guard rejects OptOpt (.table #[("a", .null), ("b", .null)])
 #guard rejects ReqDefault (.table #[("a", .integer 1)])
 #guard rejects Shapes (.table #[("namedOpt", .table #[("a", .null)])])
-#guard rejects Shapes (.table #[("none0", .table #[])])
-#guard rejects Shapes (.table #[("single", .array #[.integer 1])])
-#guard rejects Shapes (.table #[("positional", .table #[("a", .integer 2)])])
-#guard rejects Tree (.table #[("wrap", .table #[("leaf", .null)])])
-#guard rejects Tree (.table #[("maybe", .table #[("label", .null), ("rest", .string "leaf")])])
+#guard !rejects Shapes (.table #[("none0", .table #[])])
+#guard rejects Shapes (.string "none0")
+#guard rejects Shapes (.table #[("named1", .array #[.integer 1])])
+#guard rejects Tree (.table #[("wrap", .table #[("inner", .table #[("leaf", .null)])])])
+#guard rejects Tree (.table #[("wrap", .table #[("leaf", .table #[])])])
+#guard rejects Tree (.table #[("maybe", .table #[("label", .null), ("rest", .table #[("leaf", .table #[])])])])
 
 structure Price where
   amount : Decimal
