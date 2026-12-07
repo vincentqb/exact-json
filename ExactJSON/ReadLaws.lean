@@ -18,7 +18,7 @@ theorem Rfc8259.read?_iff_text (s : String) (v : Value) : Rfc8259.read? s = some
 
 universe u v w
 
-private theorem splitLines_sound : ∀ xs : List UInt8,
+theorem splitLines_sound : ∀ xs : List UInt8,
     xs = ((splitLines xs).1.map (· ++ [10])).flatten ++ (splitLines xs).2 ∧
       (∀ l ∈ (splitLines xs).1, 10 ∉ l) ∧ 10 ∉ (splitLines xs).2
   | [] => by simp [splitLines]

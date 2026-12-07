@@ -527,7 +527,8 @@ private theorem holds_one : Holds ⟨#[49]⟩ (.integer 1) := by
 private theorem begins_one (d : Nat) : Begins d ⟨#[49]⟩ :=
   ⟨.empty, .integer 1, by simpa using holds_one, by simp [Value.depth]⟩
 
-private theorem read_one (d : Nat) : Value.read d ⟨#[49]⟩ = .ok (.integer 1) :=
+/-- The text `1` reads as the integer 1 under any bound, an example for the kills of what reads it. -/
+theorem read_one (d : Nat) : Value.read d ⟨#[49]⟩ = .ok (.integer 1) :=
   (read_text d _ _).mpr ⟨holds_one, by simp [Value.depth]⟩
 
 theorem read_text_rejects_null : kill% read_text (Value.read := fun _ _ => .ok .null) := by
