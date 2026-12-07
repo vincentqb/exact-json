@@ -19,14 +19,14 @@ def usage : String :=
 def readValue (sp : Spelling) (maxDepth : Nat) : IO (Except String Value) := do
   let stdin ← IO.getStdin
   let reader := Value.reader sp maxDepth
-  let mut state : Reader := reader.start
+  let mut state : Except ReadError Reader := .ok reader.start
   repeat
     let chunk ← stdin.read 65536
     if chunk.isEmpty then break
-    match reader.feed state chunk with
-    | .ok r => state := r
-    | .error e => return .error e.text
-  return (reader.finish state).mapError ReadError.text
+    match state with
+    | .ok r => state := reader.feed r chunk
+    | .error _ => break
+  return (state.bind reader.finish).mapError ReadError.text
 
 def readLinesStream (sp : Spelling) (maxDepth : Nat) (emit : Value → IO Unit) : IO (Except String Nat) := do
   let stdin ← IO.getStdin
