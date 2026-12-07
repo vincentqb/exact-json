@@ -39,12 +39,10 @@ is finite (FiniteFloat) and written as the shortest decimal that reads back as i
 an even last digit, while NaN and the infinities are not JSON numbers, so no codec writes them; derived \
 instances, also of types that hold themselves directly, in a structure's field, or inside arrays, lists, options \
 and pairs, write the shapes their examples state, see the keys their examples state and no others, and are \
-lawful; a derived sum is written in one of four styles, externally tagged (a constructor's name, or a table of \
-one key, its name, holding its arguments), internally tagged (a table holding its name under a key, beside its \
-named arguments, Value.keepTagged), adjacently tagged (a table holding its name under one key and its arguments \
-under another, Value.keepAdjacent), or untagged (its arguments alone, told apart by their kind or by a key no \
-other constructor writes, a value that two of them could be read as neither, Value.keepUnique), and the examples \
-state one of each; and dates and times are written in one RFC 3339 form each and read in that form only."""
+lawful; a derived sum writes a constructor as a table of one key, its name, holding the table of its \
+arguments, each under its name, so a constructor without arguments is a table of its name holding an empty \
+table, and a derived sum is read as a record of records; and dates and times are written in one RFC 3339 form \
+each and read in that form only."""
 authors = ["Vincent Quenneville-Bélair"]
 license = "none yet: the repository has no LICENSE file"
 responsible_maintainers = ["Vincent Quenneville-Bélair"]
@@ -373,70 +371,6 @@ status = "defined"
 note = """
 How Example.Thread is read from a value, and which part of a value it sees, which view_thread and \
 lawful_thread states."""
-
-[[alignment.statements]]
-source = "hole"
-lean = "ExactJSON.Example.instToValueEvent"
-module = "Challenge"
-status = "defined"
-note = "How Example.Event is written as a value, which codec_event states."
-
-[[alignment.statements]]
-source = "hole"
-lean = "ExactJSON.Example.instFromValueEvent"
-module = "Challenge"
-status = "defined"
-note = """
-How Example.Event is read from a value, and which part of a value it sees, which view_event and lawful_event \
-states."""
-
-[[alignment.statements]]
-source = "hole"
-lean = "ExactJSON.Example.instToValueCall"
-module = "Challenge"
-status = "defined"
-note = "How Example.Call is written as a value, which codec_call states."
-
-[[alignment.statements]]
-source = "hole"
-lean = "ExactJSON.Example.instFromValueCall"
-module = "Challenge"
-status = "defined"
-note = """
-How Example.Call is read from a value, and which part of a value it sees, which view_call and lawful_call \
-states."""
-
-[[alignment.statements]]
-source = "hole"
-lean = "ExactJSON.Example.instToValueRef"
-module = "Challenge"
-status = "defined"
-note = "How Example.Ref is written as a value, which codec_ref states."
-
-[[alignment.statements]]
-source = "hole"
-lean = "ExactJSON.Example.instFromValueRef"
-module = "Challenge"
-status = "defined"
-note = """
-How Example.Ref is read from a value, and which part of a value it sees, which view_ref and lawful_ref \
-states."""
-
-[[alignment.statements]]
-source = "hole"
-lean = "ExactJSON.Example.instToValueOutcome"
-module = "Challenge"
-status = "defined"
-note = "How Example.Outcome is written as a value, which codec_outcome states."
-
-[[alignment.statements]]
-source = "hole"
-lean = "ExactJSON.Example.instFromValueOutcome"
-module = "Challenge"
-status = "defined"
-note = """
-How Example.Outcome is read from a value, and which part of a value it sees, which view_outcome and \
-lawful_outcome states."""
 
 [[alignment.statements]]
 source = "hole"
@@ -1107,8 +1041,8 @@ lean = "ExactJSON.codec_shape"
 module = "Challenge"
 status = "proved"
 note = """
-Derived Example.Shape, externally tagged, writes a constructor without arguments as its name and any other as a \
-table of one key, its name, holding its arguments."""
+Derived Example.Shape writes a constructor as a table of one key, its name, holding the table of its named \
+arguments, so dot, which has none, as a table of dot holding an empty table."""
 
 [[alignment.statements]]
 source = "headline"
@@ -1204,8 +1138,8 @@ lean = "ExactJSON.view_shape"
 module = "Challenge"
 status = "proved"
 note = """
-The view of Example.Shape keeps each constructor's key and, inside it, the keys of its arguments, with the view \
-of Shape inside scaled."""
+The view of Example.Shape keeps each constructor's key and, inside it, the keys of its arguments, none for \
+dot, with the view of Shape inside scaled."""
 
 [[alignment.statements]]
 source = "headline"
@@ -1228,113 +1162,6 @@ lean = "ExactJSON.view_thread"
 module = "Challenge"
 status = "proved"
 note = "The view of Example.Thread keeps reply, with the view of Thread inside it, and text."
-
-[[alignment.statements]]
-source = "headline"
-lean = "ExactJSON.codec_event"
-module = "Challenge"
-status = "proved"
-note = "Derived Example.Event, internally tagged, writes its name under kind beside its named arguments."
-
-[[alignment.statements]]
-source = "headline"
-lean = "ExactJSON.codec_call"
-module = "Challenge"
-status = "proved"
-note = """
-Derived Example.Call, adjacently tagged, writes its name under method and its arguments under params."""
-
-[[alignment.statements]]
-source = "headline"
-lean = "ExactJSON.codec_ref"
-module = "Challenge"
-status = "proved"
-note = "Derived Example.Ref, untagged, writes its argument alone, a string or an integer."
-
-[[alignment.statements]]
-source = "headline"
-lean = "ExactJSON.codec_outcome"
-module = "Challenge"
-status = "proved"
-note = """
-Derived Example.Outcome, untagged, writes a table of one key, result or error, that no other constructor writes."""
-
-[[alignment.statements]]
-source = "headline"
-lean = "ExactJSON.lawful_event"
-module = "Challenge"
-status = "proved"
-note = """
-The derived instances of Example.Event are lawful: a value reads as a exactly when its view is what a \
-writes, a's value is its own view, a view is a part of its value that keeps whole every part that some value of \
-the type writes, and each value written is valid."""
-
-
-[[alignment.statements]]
-source = "headline"
-lean = "ExactJSON.lawful_call"
-module = "Challenge"
-status = "proved"
-note = """
-The derived instances of Example.Call are lawful: a value reads as a exactly when its view is what a \
-writes, a's value is its own view, a view is a part of its value that keeps whole every part that some value of \
-the type writes, and each value written is valid."""
-
-
-[[alignment.statements]]
-source = "headline"
-lean = "ExactJSON.lawful_ref"
-module = "Challenge"
-status = "proved"
-note = """
-The derived instances of Example.Ref are lawful: a value reads as a exactly when its view is what a \
-writes, a's value is its own view, a view is a part of its value that keeps whole every part that some value of \
-the type writes, and each value written is valid."""
-
-
-[[alignment.statements]]
-source = "headline"
-lean = "ExactJSON.lawful_outcome"
-module = "Challenge"
-status = "proved"
-note = """
-The derived instances of Example.Outcome are lawful: a value reads as a exactly when its view is what a \
-writes, a's value is its own view, a view is a part of its value that keeps whole every part that some value of \
-the type writes, and each value written is valid."""
-
-
-[[alignment.statements]]
-source = "headline"
-lean = "ExactJSON.view_event"
-module = "Challenge"
-status = "proved"
-note = "The view of Example.Event keeps, for the constructor named under kind, exactly the keys it writes."
-
-[[alignment.statements]]
-source = "headline"
-lean = "ExactJSON.view_call"
-module = "Challenge"
-status = "proved"
-note = """
-The view of Example.Call keeps method and params, and inside params the keys of the named constructor's \
-arguments."""
-
-[[alignment.statements]]
-source = "headline"
-lean = "ExactJSON.view_ref"
-module = "Challenge"
-status = "proved"
-note = """
-The view of Example.Ref keeps a string or an integer whole, the kinds that tell its constructors apart."""
-
-[[alignment.statements]]
-source = "headline"
-lean = "ExactJSON.view_outcome"
-module = "Challenge"
-status = "proved"
-note = """
-The view of Example.Outcome keeps the key of the one constructor that a table could be read as, and keeps whole \
-a value that two could be read as."""
 
 [[alignment.statements]]
 source = "kill"
@@ -1985,6 +1812,13 @@ note = "view_shape rejects a view of Example.Shape that keeps only circle."
 
 [[alignment.statements]]
 source = "kill"
+lean = "ExactJSON.view_shape_rejects_unfiltered"
+module = "Challenge"
+status = "proved"
+note = "view_shape rejects a view of Example.Shape that keeps whole what dot holds."
+
+[[alignment.statements]]
+source = "kill"
 lean = "ExactJSON.view_envelope_rejects_strict"
 module = "Challenge"
 status = "proved"
@@ -2024,124 +1858,6 @@ lean = "ExactJSON.view_thread_rejects_dropped"
 module = "Challenge"
 status = "proved"
 note = "view_thread rejects a view of Example.Thread that keeps only text."
-
-[[alignment.statements]]
-source = "kill"
-lean = "ExactJSON.codec_event_rejects_null"
-module = "Challenge"
-status = "proved"
-note = "codec_event rejects a ToValue instance of Example.Event that writes null."
-
-[[alignment.statements]]
-source = "kill"
-lean = "ExactJSON.codec_call_rejects_null"
-module = "Challenge"
-status = "proved"
-note = "codec_call rejects a ToValue instance of Example.Call that writes null."
-
-[[alignment.statements]]
-source = "kill"
-lean = "ExactJSON.codec_ref_rejects_null"
-module = "Challenge"
-status = "proved"
-note = "codec_ref rejects a ToValue instance of Example.Ref that writes null."
-
-[[alignment.statements]]
-source = "kill"
-lean = "ExactJSON.codec_outcome_rejects_null"
-module = "Challenge"
-status = "proved"
-note = "codec_outcome rejects a ToValue instance of Example.Outcome that writes null."
-
-[[alignment.statements]]
-source = "kill"
-lean = "ExactJSON.lawful_event_rejects_failure"
-module = "Challenge"
-status = "proved"
-note = "lawful_event rejects a FromValue instance of Example.Event that reads nothing."
-
-
-[[alignment.statements]]
-source = "kill"
-lean = "ExactJSON.lawful_call_rejects_failure"
-module = "Challenge"
-status = "proved"
-note = "lawful_call rejects a FromValue instance of Example.Call that reads nothing."
-
-
-[[alignment.statements]]
-source = "kill"
-lean = "ExactJSON.lawful_ref_rejects_failure"
-module = "Challenge"
-status = "proved"
-note = "lawful_ref rejects a FromValue instance of Example.Ref that reads nothing."
-
-
-[[alignment.statements]]
-source = "kill"
-lean = "ExactJSON.lawful_outcome_rejects_failure"
-module = "Challenge"
-status = "proved"
-note = "lawful_outcome rejects a FromValue instance of Example.Outcome that reads nothing."
-
-
-[[alignment.statements]]
-source = "kill"
-lean = "ExactJSON.view_event_rejects_strict"
-module = "Challenge"
-status = "proved"
-note = "view_event rejects a view of Example.Event that keeps the whole value."
-
-[[alignment.statements]]
-source = "kill"
-lean = "ExactJSON.view_event_rejects_dropped"
-module = "Challenge"
-status = "proved"
-note = "view_event rejects a view of Example.Event that leaves out the path of closed."
-
-[[alignment.statements]]
-source = "kill"
-lean = "ExactJSON.view_call_rejects_strict"
-module = "Challenge"
-status = "proved"
-note = "view_call rejects a view of Example.Call that keeps the whole value."
-
-[[alignment.statements]]
-source = "kill"
-lean = "ExactJSON.view_call_rejects_dropped"
-module = "Challenge"
-status = "proved"
-note = "view_call rejects a view of Example.Call that leaves out the target of move."
-
-[[alignment.statements]]
-source = "kill"
-lean = "ExactJSON.view_ref_rejects_emptied"
-module = "Challenge"
-status = "proved"
-note = "view_ref rejects a view of Example.Ref that keeps no key of a table."
-
-[[alignment.statements]]
-source = "kill"
-lean = "ExactJSON.view_outcome_rejects_strict"
-module = "Challenge"
-status = "proved"
-note = "view_outcome rejects a view of Example.Outcome that keeps the whole value."
-
-[[alignment.statements]]
-source = "kill"
-lean = "ExactJSON.view_outcome_rejects_dropped"
-module = "Challenge"
-status = "proved"
-note = "view_outcome rejects a view of Example.Outcome that leaves out result."
-
-[[alignment.statements]]
-source = "kill"
-lean = "ExactJSON.view_outcome_rejects_first"
-module = "Challenge"
-status = "proved"
-note = """
-view_outcome rejects a view of Example.Outcome that takes the first constructor a value could be read as, not \
-the only one."""
 
 [[alignment.statements]]
 source = "witness"

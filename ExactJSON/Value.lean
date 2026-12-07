@@ -174,55 +174,6 @@ class LawfulValue (α : Type u) [ToValue α] [FromValue α] : Prop where
   | .table ⟨ms⟩ => .table ⟨ms.filterMap fun (k, v) => (List.lookup k keys).map fun f => (k, f v)⟩
   | v => v
 
-inductive Value.Kind where
-  | null
-  | string
-  | integer
-  | decimal
-  | boolean
-  | array
-  | table
-  deriving DecidableEq, Repr
-
-@[expose] def Value.kind : Value → Value.Kind
-  | .null => .null
-  | .string _ => .string
-  | .integer _ => .integer
-  | .decimal _ => .decimal
-  | .boolean _ => .boolean
-  | .array _ => .array
-  | .table _ => .table
-
-@[expose] def Value.kindIs (k : Value.Kind) (w : Value) : Bool := w.kind == k
-
-@[expose] def Value.hasKey (key : String) : Value → Bool
-  | .table ⟨ms⟩ => (List.lookup key ms).isSome
-  | _ => false
-
-@[expose] def Value.tagOf (tag : String) : Value → Option String
-  | .table ⟨ms⟩ => match List.lookup tag ms with
-    | some (.string k) => some k
-    | _ => none
-  | _ => none
-
-@[expose] def Value.repeats (key : String) : Value → Bool
-  | .table ⟨ms⟩ => 1 < ms.countP (·.1 == key)
-  | _ => false
-
-@[expose] def Value.keepTagged (tag : String) (cases : List (String × List (String × (Value → Value)))) (w : Value) :
-    Value :=
-  if Value.repeats tag w then w
-  else Value.keepWith (((Value.tagOf tag w).bind fun k => List.lookup k cases).getD [(tag, id)]) w
-
-@[expose] def Value.keepAdjacent (tag content : String) (cases : List (String × (Value → Value))) (w : Value) : Value :=
-  if Value.repeats tag w then w
-  else Value.keepWith [(tag, id), (content, ((Value.tagOf tag w).bind fun k => List.lookup k cases).getD id)] w
-
-@[expose] def Value.keepUnique (cases : List ((Value → Bool) × (Value → Value))) (w : Value) : Value :=
-  match cases.filter (·.1 w) with
-  | [(_, f)] => f w
-  | _ => w
-
 @[expose] def ExactCodec {α : Type u} [ToValue α] [FromValue α] (f : α → Value) : Prop :=
   ∀ a, toValue a = f a ∧ (∀ w : Value, fromValue? w = .ok a ↔ w = f a) ∧ ∀ w : Value, FromValue.view (α := α) w = w
 

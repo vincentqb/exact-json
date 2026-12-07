@@ -75,22 +75,6 @@ instance Example.instToValueThread : ToValue Example.Thread := sorry
 
 instance Example.instFromValueThread : FromValue Example.Thread := sorry
 
-instance Example.instToValueEvent : ToValue Example.Event := sorry
-
-instance Example.instFromValueEvent : FromValue Example.Event := sorry
-
-instance Example.instToValueCall : ToValue Example.Call := sorry
-
-instance Example.instFromValueCall : FromValue Example.Call := sorry
-
-instance Example.instToValueRef : ToValue Example.Ref := sorry
-
-instance Example.instFromValueRef : FromValue Example.Ref := sorry
-
-instance Example.instToValueOutcome : ToValue Example.Outcome := sorry
-
-instance Example.instFromValueOutcome : FromValue Example.Outcome := sorry
-
 instance instToValueString : ToValue String := sorry
 
 instance instFromValueString : FromValue String := sorry
@@ -359,11 +343,9 @@ theorem codec_point (p : Example.Point) :
 
 theorem codec_shape (s : Example.Shape) :
     toValue s = (match s with
-      | .dot => .string "dot"
+      | .dot => .table #[("dot", .table #[])]
       | .circle r => .table #[("circle", .table #[("radius", toValue r)])]
       | .rect w h => .table #[("rect", .table #[("height", toValue h), ("width", toValue w)])]
-      | .tagged n => .table #[("tagged", toValue n)]
-      | .pair n t => .table #[("pair", .array #[toValue n, toValue t])]
       | .scaled f inner => .table #[("scaled", .table #[("factor", toValue f), ("inner", toValue inner)])]) := by
   sorry
 
@@ -435,9 +417,9 @@ theorem view_point (w : Value) :
   sorry
 
 theorem view_shape (w : Value) :
-    FromValue.view (α := Example.Shape) w = Value.keepWith [("circle", Value.keepWith [("radius", id)]), ("dot", id),
-      ("pair", id), ("rect", Value.keepWith [("height", id), ("width", id)]),
-      ("scaled", Value.keepWith [("factor", id), ("inner", FromValue.view (α := Example.Shape))]), ("tagged", id)] w := by
+    FromValue.view (α := Example.Shape) w = Value.keepWith [("circle", Value.keepWith [("radius", id)]),
+      ("dot", Value.keepWith []), ("rect", Value.keepWith [("height", id), ("width", id)]),
+      ("scaled", Value.keepWith [("factor", id), ("inner", FromValue.view (α := Example.Shape))])] w := by
   sorry
 
 theorem view_envelope (w : Value) :
@@ -453,86 +435,6 @@ theorem view_outline (w : Value) :
 theorem view_thread (w : Value) :
     FromValue.view (α := Example.Thread) w =
       Value.keepWith [("reply", FromValue.view (α := Example.Thread)), ("text", id)] w := by
-  sorry
-
-theorem codec_event (e : Example.Event) :
-    toValue e = (match e with
-      | .opened p => .table #[("kind", .string "opened"), ("path", toValue p)]
-      | .closed p c => .table #[("code", toValue c), ("kind", .string "closed"), ("path", toValue p)]
-      | .ping => .table #[("kind", .string "ping")]) := by
-  sorry
-
-theorem codec_call (c : Example.Call) :
-    toValue c = (match c with
-      | .move s t => .table #[("method", .string "move"), ("params", .table #[("source", toValue s), ("target", toValue t)])]
-      | .echo s => .table #[("method", .string "echo"), ("params", toValue s)]
-      | .exit => .table #[("method", .string "exit")]) := by
-  sorry
-
-theorem codec_ref (r : Example.Ref) :
-    toValue r = (match r with
-      | .name s => toValue s
-      | .number n => toValue n) := by
-  sorry
-
-theorem codec_outcome (o : Example.Outcome) :
-    toValue o = (match o with
-      | .ok n => .table #[("result", toValue n)]
-      | .fail e => .table #[("error", toValue e)]) := by
-  sorry
-
-theorem lawful_event :
-    (∀ (a : Example.Event) (w : Value), fromValue? w = .ok a ↔ FromValue.view (α := Example.Event) w = toValue a) ∧
-      (∀ a : Example.Event, FromValue.view (α := Example.Event) (toValue a) = toValue a) ∧
-      (∀ w : Value, (FromValue.view (α := Example.Event) w).Part w) ∧
-      (∀ (b : Example.Event) (w : Value),
-          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Event) w)) ∧
-      ∀ a : Example.Event, (toValue a).isValid = true := by
-  sorry
-
-theorem lawful_call :
-    (∀ (a : Example.Call) (w : Value), fromValue? w = .ok a ↔ FromValue.view (α := Example.Call) w = toValue a) ∧
-      (∀ a : Example.Call, FromValue.view (α := Example.Call) (toValue a) = toValue a) ∧
-      (∀ w : Value, (FromValue.view (α := Example.Call) w).Part w) ∧
-      (∀ (b : Example.Call) (w : Value), (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Call) w)) ∧
-      ∀ a : Example.Call, (toValue a).isValid = true := by
-  sorry
-
-theorem lawful_ref :
-    (∀ (a : Example.Ref) (w : Value), fromValue? w = .ok a ↔ FromValue.view (α := Example.Ref) w = toValue a) ∧
-      (∀ a : Example.Ref, FromValue.view (α := Example.Ref) (toValue a) = toValue a) ∧
-      (∀ w : Value, (FromValue.view (α := Example.Ref) w).Part w) ∧
-      (∀ (b : Example.Ref) (w : Value), (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Ref) w)) ∧
-      ∀ a : Example.Ref, (toValue a).isValid = true := by
-  sorry
-
-theorem lawful_outcome :
-    (∀ (a : Example.Outcome) (w : Value), fromValue? w = .ok a ↔ FromValue.view (α := Example.Outcome) w = toValue a) ∧
-      (∀ a : Example.Outcome, FromValue.view (α := Example.Outcome) (toValue a) = toValue a) ∧
-      (∀ w : Value, (FromValue.view (α := Example.Outcome) w).Part w) ∧
-      (∀ (b : Example.Outcome) (w : Value),
-          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Outcome) w)) ∧
-      ∀ a : Example.Outcome, (toValue a).isValid = true := by
-  sorry
-
-theorem view_event (w : Value) :
-    FromValue.view (α := Example.Event) w = Value.keepTagged "kind"
-      [("closed", [("code", id), ("kind", id), ("path", id)]), ("opened", [("kind", id), ("path", id)]),
-        ("ping", [("kind", id)])] w := by
-  sorry
-
-theorem view_call (w : Value) :
-    FromValue.view (α := Example.Call) w = Value.keepAdjacent "method" "params"
-      [("echo", id), ("exit", id), ("move", Value.keepWith [("source", id), ("target", id)])] w := by
-  sorry
-
-theorem view_ref (w : Value) :
-    FromValue.view (α := Example.Ref) w = Value.keepUnique [(Value.kindIs .string, id), (Value.kindIs .integer, id)] w := by
-  sorry
-
-theorem view_outcome (w : Value) :
-    FromValue.view (α := Example.Outcome) w = Value.keepUnique
-      [(Value.hasKey "error", Value.keepWith [("error", id)]), (Value.hasKey "result", Value.keepWith [("result", id)])] w := by
   sorry
 
 theorem read_spelling_rejects_null : kill read_spelling (Value.read := fun _ _ _ => .ok .null) := by
@@ -835,6 +737,12 @@ theorem view_shape_rejects_dropped :
     kill view_shape (Example.instFromValueShape := ⟨fun _ => .error "", Value.keepWith [("circle", id)]⟩) := by
   sorry
 
+theorem view_shape_rejects_unfiltered :
+    kill view_shape (Example.instFromValueShape := ⟨fun _ => .error "", Value.keepWith [("circle",
+      Value.keepWith [("radius", id)]), ("dot", id), ("rect", Value.keepWith [("height", id), ("width", id)]),
+      ("scaled", Value.keepWith [("factor", id), ("inner", id)])]⟩) := by
+  sorry
+
 theorem view_envelope_rejects_strict :
     kill view_envelope (Example.instFromValueEnvelope := ⟨fun _ => .error "", id⟩) := by
   sorry
@@ -857,67 +765,6 @@ theorem view_thread_rejects_strict : kill view_thread (Example.instFromValueThre
 
 theorem view_thread_rejects_dropped :
     kill view_thread (Example.instFromValueThread := ⟨fun _ => .error "", Value.keepWith [("text", id)]⟩) := by
-  sorry
-
-theorem codec_event_rejects_null : kill codec_event (Example.instToValueEvent := ⟨fun _ => .null⟩) := by
-  sorry
-
-theorem codec_call_rejects_null : kill codec_call (Example.instToValueCall := ⟨fun _ => .null⟩) := by
-  sorry
-
-theorem codec_ref_rejects_null : kill codec_ref (Example.instToValueRef := ⟨fun _ => .null⟩) := by
-  sorry
-
-theorem codec_outcome_rejects_null : kill codec_outcome (Example.instToValueOutcome := ⟨fun _ => .null⟩) := by
-  sorry
-
-theorem lawful_event_rejects_failure : kill lawful_event (Example.instFromValueEvent := ⟨fun _ => .error "", id⟩) := by
-  sorry
-
-theorem lawful_call_rejects_failure : kill lawful_call (Example.instFromValueCall := ⟨fun _ => .error "", id⟩) := by
-  sorry
-
-theorem lawful_ref_rejects_failure : kill lawful_ref (Example.instFromValueRef := ⟨fun _ => .error "", id⟩) := by
-  sorry
-
-theorem lawful_outcome_rejects_failure :
-    kill lawful_outcome (Example.instFromValueOutcome := ⟨fun _ => .error "", id⟩) := by
-  sorry
-
-theorem view_event_rejects_strict : kill view_event (Example.instFromValueEvent := ⟨fun _ => .error "", id⟩) := by
-  sorry
-
-theorem view_event_rejects_dropped :
-    kill view_event (Example.instFromValueEvent := ⟨fun _ => .error "", Value.keepTagged "kind"
-      [("closed", [("code", id), ("kind", id)]), ("opened", [("kind", id), ("path", id)]), ("ping", [("kind", id)])]⟩) := by
-  sorry
-
-theorem view_call_rejects_strict : kill view_call (Example.instFromValueCall := ⟨fun _ => .error "", id⟩) := by
-  sorry
-
-theorem view_call_rejects_dropped :
-    kill view_call (Example.instFromValueCall := ⟨fun _ => .error "", Value.keepAdjacent "method" "params"
-      [("echo", id), ("exit", id), ("move", Value.keepWith [("source", id)])]⟩) := by
-  sorry
-
-theorem view_ref_rejects_emptied : kill view_ref (Example.instFromValueRef := ⟨fun _ => .error "", Value.keepWith []⟩) := by
-  sorry
-
-theorem view_outcome_rejects_strict :
-    kill view_outcome (Example.instFromValueOutcome := ⟨fun _ => .error "", id⟩) := by
-  sorry
-
-theorem view_outcome_rejects_dropped :
-    kill view_outcome (Example.instFromValueOutcome := ⟨fun _ => .error "", Value.keepUnique
-      [(Value.hasKey "error", Value.keepWith [("error", id)]), (Value.hasKey "result", Value.keepWith [])]⟩) := by
-  sorry
-
-theorem view_outcome_rejects_first :
-    kill view_outcome (Example.instFromValueOutcome := ⟨fun _ => .error "", fun w =>
-      match [(Value.hasKey "error", Value.keepWith [("error", id)]),
-        (Value.hasKey "result", Value.keepWith [("result", id)])].find? (·.1 w) with
-      | some (_, f) => f w
-      | none => w⟩) := by
   sorry
 
 theorem read_refuses_applies : witness read_refuses := by
