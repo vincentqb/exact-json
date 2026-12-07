@@ -1,5 +1,6 @@
 {"theorem_names":
- ["ExactJSON.read_spelling",
+ ["ExactJSON.read_text",
+  "ExactJSON.read_canonical",
   "ExactJSON.read_streams",
   "ExactJSON.read_begins",
   "ExactJSON.read_refuses",
@@ -56,7 +57,8 @@
   "ExactJSON.view_envelope",
   "ExactJSON.view_outline",
   "ExactJSON.view_thread",
-  "ExactJSON.read_spelling_rejects_null",
+  "ExactJSON.read_text_rejects_null",
+  "ExactJSON.read_canonical_rejects_null",
   "ExactJSON.read_streams_rejects_failure",
   "ExactJSON.read_streams_rejects_constant",
   "ExactJSON.read_begins_rejects_constant",

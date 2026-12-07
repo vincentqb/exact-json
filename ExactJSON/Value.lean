@@ -122,11 +122,6 @@ mutual
 
 end
 
-inductive Spelling where
-  | canonical
-  | any
-  deriving DecidableEq, Repr
-
 class ToValue (α : Type u) where
   toValue : α → Value
 

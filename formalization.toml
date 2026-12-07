@@ -14,13 +14,14 @@ of Unicode's categories Cc, Zl and Zp (U+007F to U+009F, U+2028, U+2029), and no
 line of printable text; an integer in decimal, a decimal laid out by Decimal.text, keys as they come. That text \
 is JSON exactly when no table in the value repeats a key (Value.Distinct), and holds the value with every \
 table's members sorted by key (Value.sorted); no text holds a character that mustEscape names. Reading takes \
-bytes in a spelling (Spelling.Spells): .canonical takes exactly the UTF-8 encodings of canonical texts, and .any \
-those of JSON texts, each as the value it holds; either takes only values no deeper than a given bound, and \
-reads a byte at a time (Value.reader, a ByteReader: a state, its start, a step on each byte, a feed on a chunk \
-of bytes that is the steps on its bytes up to the first its step refuses, whose index it gives, and a finish), \
-so a text can arrive in pieces; in either spelling, reading fails at the first byte that no text of the spelling \
-within the bound goes on with (Spelling.Begins), and its error's offset is the length of the longest prefix of \
-the bytes that begins one. JSON Lines is texts each ended by a line feed, read line by line in either spelling. \
+the UTF-8 encoding of a JSON text as the value it holds (Holds), when that value is no deeper than a given \
+bound, and reads a byte at a time (Value.reader, a ByteReader: a state, its start, a step on each byte, a feed \
+on a chunk of bytes that is the steps on its bytes up to the first its step refuses, whose index it gives, and \
+a finish), so a text can arrive in pieces; reading fails at the first byte that no JSON text within the bound \
+goes on with (Begins), and its error's offset is the length of the longest prefix of the bytes that begins one. \
+There is one reader: a text is canonical exactly when rendering the value it reads gives the text back \
+(read_canonical), so whether a text is canonical is a check after reading, not a way of reading. JSON Lines is \
+texts each ended by a line feed, read line by line. \
 Any reader that reads a text a byte at a time also reads a stream of lines as they arrive (ByteReader.lines, a \
 FramedReader): one result per line feed, that reader's result on the line before it, so a failed line does not \
 end the stream, and at the end the result on the bytes after the last line feed, if any; after each line feed it \
@@ -29,7 +30,7 @@ sees a part of a value (Value.Part: the value with some of its tables' members l
 (FromValue.view), and reads that part exactly: for a type whose instances are lawful (the laws LawfulValue \
 names, which each example's lawful_ headline states), a value reads as a exactly when its view is what a writes, \
 a valid value that the view keeps whole; a view leaves out only what none of the type's values could be read \
-from, so what a type reads from a value is the most the value says about it. Typed decoding reads a canonical \
+from, so what a type reads from a value is the most the value says about it. Typed decoding reads a JSON \
 text and then the value it holds as the type, so it takes texts with keys that the type does not see, as a newer \
 writer adds them, and texts without its optional keys. Each of the library's instances writes the value its \
 codec law states, and reads and sees exactly what that law states: a scalar reads the value it writes and sees a \
@@ -114,8 +115,8 @@ a binary float. Reading takes a bound on depth. The canonical text is this libra
 members sorted by key in code points, the shortest decimal of a float, and escapes for exactly the characters \
 mustEscape names. JSON Lines lets the last line go without a line feed; this library refuses it \
 (LinesError.unended), so that bytes cut short after a whole line do not read as complete. JSON Lines reads a \
-line ended by a carriage return and a line feed by ignoring white space around a text; so does .any, while \
-.canonical refuses it, since a canonical text holds no white space."""
+line ended by a carriage return and a line feed by ignoring white space around a text, as reading does, while \
+such a line is not canonical, since a canonical text holds no white space."""
 
 [review]
 status = "self-assessed"
@@ -139,7 +140,7 @@ lean = "ExactJSON.Value.reader"
 module = "Challenge"
 status = "defined"
 note = """
-The reader of a spelling within a depth bound, which reads a text a byte at a time: its state, its start, its \
+The reader of JSON texts within a depth bound, which reads a text a byte at a time: its state, its start, its \
 step on each byte, its feed on a chunk of bytes, which is the steps on its bytes up to the first its step \
 refuses, and its finish."""
 
@@ -148,7 +149,7 @@ source = "hole"
 lean = "ExactJSON.Value.read"
 module = "Challenge"
 status = "defined"
-note = "Reads bytes in a spelling, within a depth bound, as the value they hold."
+note = "Reads the bytes of a JSON text, within a depth bound, as the value it holds."
 
 [[alignment.statements]]
 source = "hole"
@@ -163,7 +164,7 @@ lean = "ExactJSON.Value.readLines"
 module = "Challenge"
 status = "defined"
 note = """
-Reads JSON Lines in a spelling, within a depth bound, as their values, or says which line fails and why, or that \
+Reads JSON Lines, within a depth bound, as their values, or says which line fails and why, or that \
 the last line has no line feed."""
 
 [[alignment.statements]]
@@ -179,7 +180,7 @@ lean = "ExactJSON.decode"
 module = "Challenge"
 status = "defined"
 note = """
-Reads a canonical text, within a depth bound, as a value of a type with a FromValue instance, or says whether \
+Reads a JSON text, within a depth bound, as a value of a type with a FromValue instance, or says whether \
 reading the text or reading its value failed, and why."""
 
 [[alignment.statements]]
@@ -195,7 +196,7 @@ lean = "ExactJSON.decodeLines"
 module = "Challenge"
 status = "defined"
 note = """
-Reads canonical JSON Lines, within a depth bound, as values of a type with a FromValue instance, or says which \
+Reads JSON Lines, within a depth bound, as values of a type with a FromValue instance, or says which \
 line fails and why, or that the last line has no line feed."""
 
 [[alignment.statements]]
@@ -662,11 +663,21 @@ codec_extTreeMap states."""
 
 [[alignment.statements]]
 source = "headline"
-lean = "ExactJSON.read_spelling"
+lean = "ExactJSON.read_text"
 module = "Challenge"
 status = "proved"
 note = """
-Reading gives a value exactly when the bytes spell it in the spelling and it is no deeper than the bound."""
+Reading gives a value exactly when the bytes are the UTF-8 encoding of a JSON text that holds it and it is no \
+deeper than the bound."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.read_canonical"
+module = "Challenge"
+status = "proved"
+note = """
+The texts that read as a value which renders back to them are exactly the texts write gives of valid values \
+within the bound, so checking a text against the rendering of what it reads tells whether it is canonical."""
 
 [[alignment.statements]]
 source = "headline"
@@ -683,8 +694,8 @@ lean = "ExactJSON.read_begins"
 module = "Challenge"
 status = "proved"
 note = """
-The reader's step succeeds on every byte of a prefix exactly when the prefix begins a text of the spelling \
-within the bound."""
+The reader's step succeeds on every byte of a prefix exactly when the prefix begins a JSON text within the \
+bound."""
 
 [[alignment.statements]]
 source = "headline"
@@ -692,8 +703,8 @@ lean = "ExactJSON.read_refuses"
 module = "Challenge"
 status = "proved"
 note = """
-When reading fails, its error's offset is the length of the longest prefix of the bytes that begins a text of \
-the spelling within the bound."""
+When reading fails, its error's offset is the length of the longest prefix of the bytes that begins a JSON \
+text within the bound."""
 
 [[alignment.statements]]
 source = "headline"
@@ -725,7 +736,7 @@ lean = "ExactJSON.decode_eq"
 module = "Challenge"
 status = "proved"
 note = """
-Typed decoding reads the canonical text and then its value as the type, and fails with the first of the two that \
+Typed decoding reads the JSON text and then its value as the type, and fails with the first of the two that \
 fails."""
 
 [[alignment.statements]]
@@ -1165,10 +1176,17 @@ note = "The view of Example.Thread keeps reply, with the view of Thread inside i
 
 [[alignment.statements]]
 source = "kill"
-lean = "ExactJSON.read_spelling_rejects_null"
+lean = "ExactJSON.read_text_rejects_null"
 module = "Challenge"
 status = "proved"
-note = "read_spelling rejects reading every input as null."
+note = "read_text rejects reading every input as null."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.read_canonical_rejects_null"
+module = "Challenge"
+status = "proved"
+note = "read_canonical rejects reading every input as null."
 
 [[alignment.statements]]
 source = "kill"

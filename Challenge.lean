@@ -15,13 +15,13 @@ universe u v w
 
 def Value.render : Value → String := sorry
 
-def Value.reader : Spelling → Nat → ByteReader.{0} ReadError Value := sorry
+def Value.reader : Nat → ByteReader.{0} ReadError Value := sorry
 
-def Value.read : Spelling → Nat → ByteArray → Except ReadError Value := sorry
+def Value.read : Nat → ByteArray → Except ReadError Value := sorry
 
 def Value.renderLines : Array Value → String := sorry
 
-def Value.readLines : Spelling → Nat → ByteArray → Except (LinesError ReadError) (Array Value) := sorry
+def Value.readLines : Nat → ByteArray → Except (LinesError ReadError) (Array Value) := sorry
 
 def encode {α : Type u} [ToValue α] : α → String := sorry
 
@@ -155,23 +155,27 @@ instance instToValueExtTreeMapString {α : Type u} [ToValue α] : ToValue (Std.E
 
 instance instFromValueExtTreeMapString {α : Type u} [FromValue α] : FromValue (Std.ExtTreeMap String α) := sorry
 
-theorem read_spelling (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (v : Value) :
-    Value.read sp maxDepth b = .ok v ↔ sp.Spells b v ∧ v.depth ≤ maxDepth := by
+theorem read_text (maxDepth : Nat) (b : ByteArray) (v : Value) :
+    Value.read maxDepth b = .ok v ↔ Holds b v ∧ v.depth ≤ maxDepth := by
   sorry
 
-theorem read_streams (sp : Spelling) (maxDepth : Nat) (b : ByteArray) :
-    Value.read sp maxDepth b =
-      b.foldlM (Value.reader sp maxDepth).step (Value.reader sp maxDepth).start >>= (Value.reader sp maxDepth).finish := by
+theorem read_canonical (maxDepth : Nat) (b : ByteArray) :
+    (∃ v, Value.read maxDepth b = .ok v ∧ (Value.render v).toUTF8 = b) ↔
+      ∃ v, v.Valid ∧ v.depth ≤ maxDepth ∧ b = (write v).toUTF8 := by
   sorry
 
-theorem read_begins (sp : Spelling) (maxDepth : Nat) (p : ByteArray) :
-    (∃ r, p.foldlM (Value.reader sp maxDepth).step (Value.reader sp maxDepth).start = .ok r) ↔ sp.Begins maxDepth p := by
+theorem read_streams (maxDepth : Nat) (b : ByteArray) :
+    Value.read maxDepth b =
+      b.foldlM (Value.reader maxDepth).step (Value.reader maxDepth).start >>= (Value.reader maxDepth).finish := by
   sorry
 
-theorem read_refuses (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (e : ReadError)
-    (h : Value.read sp maxDepth b = .error e) :
-    e.offset ≤ b.size ∧ sp.Begins maxDepth (b.extract 0 e.offset) ∧
-      (e.offset < b.size → ¬ sp.Begins maxDepth (b.extract 0 (e.offset + 1))) := by
+theorem read_begins (maxDepth : Nat) (p : ByteArray) :
+    (∃ r, p.foldlM (Value.reader maxDepth).step (Value.reader maxDepth).start = .ok r) ↔ Begins maxDepth p := by
+  sorry
+
+theorem read_refuses (maxDepth : Nat) (b : ByteArray) (e : ReadError) (h : Value.read maxDepth b = .error e) :
+    e.offset ≤ b.size ∧ Begins maxDepth (b.extract 0 e.offset) ∧
+      (e.offset < b.size → ¬ Begins maxDepth (b.extract 0 (e.offset + 1))) := by
   sorry
 
 theorem read_render_sorted (v w : Value) :
@@ -186,7 +190,7 @@ theorem encode_eq {α : Type u} [ToValue α] (a : α) : encode a = (toValue a).r
   sorry
 
 theorem decode_eq {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) :
-    (decode maxDepth b : Except DecodeError α) = match Value.read .canonical maxDepth b with
+    (decode maxDepth b : Except DecodeError α) = match Value.read maxDepth b with
       | .error e => .error (.read e)
       | .ok v => (fromValue? v).mapError .value := by
   sorry
@@ -290,8 +294,8 @@ theorem renderLines_eq (vs : Array Value) :
     Value.renderLines vs = String.join (vs.toList.map fun v => v.render ++ "\n") := by
   sorry
 
-theorem readLines_eq (sp : Spelling) (maxDepth : Nat) (b : ByteArray) :
-    Value.readLines sp maxDepth b = readEachLine (Value.read sp maxDepth) b := by
+theorem readLines_eq (maxDepth : Nat) (b : ByteArray) :
+    Value.readLines maxDepth b = readEachLine (Value.read maxDepth) b := by
   sorry
 
 theorem encodeLines_eq {α : Type u} [ToValue α] (as : Array α) :
@@ -437,23 +441,26 @@ theorem view_thread (w : Value) :
       Value.keepWith [("reply", FromValue.view (α := Example.Thread)), ("text", id)] w := by
   sorry
 
-theorem read_spelling_rejects_null : kill read_spelling (Value.read := fun _ _ _ => .ok .null) := by
+theorem read_text_rejects_null : kill read_text (Value.read := fun _ _ => .ok .null) := by
   sorry
 
-theorem read_streams_rejects_failure : kill read_streams (Value.read := fun _ _ _ => .error ⟨0, ""⟩) := by
+theorem read_canonical_rejects_null : kill read_canonical (Value.read := fun _ _ => .ok .null) := by
+  sorry
+
+theorem read_streams_rejects_failure : kill read_streams (Value.read := fun _ _ => .error ⟨0, ""⟩) := by
   sorry
 
 theorem read_streams_rejects_constant :
-    kill read_streams (Value.reader := fun _ _ =>
+    kill read_streams (Value.reader := fun _ =>
       { State := Unit, start := (), step := fun r _ => .ok r, finish := fun _ => .ok .null }) := by
   sorry
 
 theorem read_begins_rejects_constant :
-    kill read_begins (Value.reader := fun _ _ =>
+    kill read_begins (Value.reader := fun _ =>
       { State := Unit, start := (), step := fun r _ => .ok r, finish := fun _ => .ok .null }) := by
   sorry
 
-theorem read_refuses_rejects_start : kill read_refuses (Value.read := fun _ _ _ => .error ⟨0, ""⟩) := by
+theorem read_refuses_rejects_start : kill read_refuses (Value.read := fun _ _ => .error ⟨0, ""⟩) := by
   sorry
 
 theorem encode_eq_rejects_empty : kill encode_eq (encode := fun _ => "") := by
@@ -462,7 +469,7 @@ theorem encode_eq_rejects_empty : kill encode_eq (encode := fun _ => "") := by
 theorem decode_eq_rejects_failure : kill decode_eq (decode := fun _ _ => .error (.value "")) := by
   sorry
 
-theorem readLines_eq_rejects_empty : kill readLines_eq (Value.readLines := fun _ _ _ => .ok #[]) := by
+theorem readLines_eq_rejects_empty : kill readLines_eq (Value.readLines := fun _ _ => .ok #[]) := by
   sorry
 
 theorem decodeLines_eq_rejects_failure : kill decodeLines_eq (decodeLines := fun _ _ => .error .unended) := by
