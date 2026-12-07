@@ -19,34 +19,32 @@ those of JSON texts, each as the value it holds; either takes only values no dee
 reads a byte at a time (Value.reader, a ByteReader: a state, its start, a step on each byte, a feed on a chunk \
 of bytes that is the steps on its bytes, and a finish), so a text can arrive in pieces; in either spelling, \
 reading fails at the first byte that no text of the spelling within the bound goes on with (Spelling.Begins), \
-and its error's offset is the length of the longest prefix of the bytes that begins one. Reading counts its \
-steps as it runs, at most readSteps n, 16·(n+1)·(log₂(n+1)+1)², for n bytes: one for each byte, and for each \
-key, table and number it closes the usual bound of the work done on it. JSON Lines is texts each ended by a line \
-feed, read line by line in either spelling. Any reader that reads a text a byte at a time also reads a stream of \
-lines as they arrive (ByteReader.lines, a FramedReader): one result per line feed, that reader's result on the \
-line before it, so a failed line does not end the stream, and at the end the result on the bytes after the last \
-line feed, if any; after each line feed it is back where it started (lines_reset), so its memory does not grow \
-with the lines it has read. A type's reader sees a part of a value (Value.Part: the value with some of its \
-tables' members left out), its view (FromValue.view), and reads that part exactly: for a type whose instances \
-are lawful (the laws LawfulValue names, which each example's lawful_ headline states), a value reads as a \
-exactly when its view is what a writes, a valid value that the view keeps whole; a view leaves out only what \
-none of the type's values could be read from, so what a type reads from a value is the most the value says about \
-it. Typed decoding reads a canonical text and then the value it holds as the type, so it takes texts with keys \
-that the type does not see, as a newer writer adds them, and texts without its optional keys. Each of the \
-library's instances writes the value its codec law states, and reads and sees exactly what that law states: a \
-scalar reads the value it writes and sees a value whole (ExactCodec), and a container (an array, a list, a pair, \
-an option, a dictionary Std.ExtTreeMap String with its keys increasing) reads the values whose parts its parts \
-read and sees its parts' views; a float is finite (FiniteFloat) and written as the shortest decimal that reads \
-back as it, the nearest of those, ties to an even last digit, while NaN and the infinities are not JSON numbers, \
-so no codec writes them; derived instances, also of types that hold themselves directly, in a structure's field, \
-or inside arrays, lists, options and pairs, write the shapes their examples state, see the keys their examples \
-state and no others, and are lawful; a derived sum is written in one of four styles, externally tagged (a \
-constructor's name, or a table of one key, its name, holding its arguments), internally tagged (a table holding \
-its name under a key, beside its named arguments, Value.keepTagged), adjacently tagged (a table holding its name \
-under one key and its arguments under another, Value.keepAdjacent), or untagged (its arguments alone, told apart \
-by their kind or by a key no other constructor writes, a value that two of them could be read as neither, \
-Value.keepUnique), and the examples state one of each; and dates and times are written in one RFC 3339 form each \
-and read in that form only."""
+and its error's offset is the length of the longest prefix of the bytes that begins one. JSON Lines is texts \
+each ended by a line feed, read line by line in either spelling. Any reader that reads a text a byte at a time \
+also reads a stream of lines as they arrive (ByteReader.lines, a FramedReader): one result per line feed, that \
+reader's result on the line before it, so a failed line does not end the stream, and at the end the result on \
+the bytes after the last line feed, if any; after each line feed it is back where it started (lines_reset), so \
+its memory does not grow with the lines it has read. A type's reader sees a part of a value (Value.Part: the \
+value with some of its tables' members left out), its view (FromValue.view), and reads that part exactly: for a \
+type whose instances are lawful (the laws LawfulValue names, which each example's lawful_ headline states), a \
+value reads as a exactly when its view is what a writes, a valid value that the view keeps whole; a view leaves \
+out only what none of the type's values could be read from, so what a type reads from a value is the most the \
+value says about it. Typed decoding reads a canonical text and then the value it holds as the type, so it takes \
+texts with keys that the type does not see, as a newer writer adds them, and texts without its optional keys. \
+Each of the library's instances writes the value its codec law states, and reads and sees exactly what that law \
+states: a scalar reads the value it writes and sees a value whole (ExactCodec), and a container (an array, a \
+list, a pair, an option, a dictionary Std.ExtTreeMap String with its keys increasing) reads the values whose \
+parts its parts read and sees its parts' views; a float is finite (FiniteFloat) and written as the shortest \
+decimal that reads back as it, the nearest of those, ties to an even last digit, while NaN and the infinities \
+are not JSON numbers, so no codec writes them; derived instances, also of types that hold themselves directly, \
+in a structure's field, or inside arrays, lists, options and pairs, write the shapes their examples state, see \
+the keys their examples state and no others, and are lawful; a derived sum is written in one of four styles, \
+externally tagged (a constructor's name, or a table of one key, its name, holding its arguments), internally \
+tagged (a table holding its name under a key, beside its named arguments, Value.keepTagged), adjacently tagged \
+(a table holding its name under one key and its arguments under another, Value.keepAdjacent), or untagged (its \
+arguments alone, told apart by their kind or by a key no other constructor writes, a value that two of them \
+could be read as neither, Value.keepUnique), and the examples state one of each; and dates and times are written \
+in one RFC 3339 form each and read in that form only."""
 authors = ["Vincent Quenneville-Bélair"]
 license = "none yet: the repository has no LICENSE file"
 responsible_maintainers = ["Vincent Quenneville-Bélair"]
@@ -82,12 +80,9 @@ note = "Texts each ended by a line feed, the last one too, read line by line."
 scope = """
 Proved of the library's definitions: the headlines of Challenge.lean, each with the kills that show it rejects a \
 wrong implementation. Each reader states its feed, the step it takes on a chunk of bytes at once, with the law \
-that it is the step on each byte in turn, as a field of its type. Reading counts its steps as it runs, and \
-read_steps bounds the steps it counts. Assumed: no world claims, since the library has no native code. Not \
-claimed: that the steps reading counts are all the work it does, or that its time grows with them, which is \
-assumed outside what is proved; anything about the time or instructions of the library's other functions; or \
-that a program uses the library's functions as intended, beyond the exactjson program computing through every \
-hole."""
+that it is the step on each byte in turn, as a field of its type. Assumed: no world claims, since the library \
+has no native code. Not claimed: anything about the time or instructions the library takes; or that a program \
+uses the library's functions as intended, beyond the exactjson program computing through every hole."""
 sorry_count = 0
 sorry_in_definitions = 0
 axioms = []
@@ -151,7 +146,7 @@ source = "hole"
 lean = "ExactJSON.Value.read"
 module = "Challenge"
 status = "defined"
-note = "Reads bytes in a spelling, within a depth bound, as the value they hold, with the steps it counted."
+note = "Reads bytes in a spelling, within a depth bound, as the value they hold."
 
 [[alignment.statements]]
 source = "hole"
@@ -764,17 +759,6 @@ the spelling within the bound."""
 
 [[alignment.statements]]
 source = "headline"
-lean = "ExactJSON.read_steps"
-module = "Challenge"
-status = "proved"
-note = """
-Reading n bytes counts at most readSteps n steps, 16·(n+1)·(log₂(n+1)+1)²: one for each byte it reads; \
-(|k|+1)·(log₂(m+1)+1) for looking up and adding a key of |k| bytes among m others, and as much for each member \
-when it sorts a table's members; (d+1)·(log₂(d+1)+1)² for the value of a number of d digits; and one for each \
-item of an array or table it closes."""
-
-[[alignment.statements]]
-source = "headline"
 lean = "ExactJSON.read_render_sorted"
 module = "Challenge"
 status = "proved"
@@ -1383,13 +1367,6 @@ lean = "ExactJSON.read_refuses_rejects_start"
 module = "Challenge"
 status = "proved"
 note = "read_refuses rejects reading that fails at offset 0 on every input."
-
-[[alignment.statements]]
-source = "kill"
-lean = "ExactJSON.read_steps_rejects_quadratic"
-module = "Challenge"
-status = "proved"
-note = "read_steps rejects reading that counts as many steps as the square of the number of bytes."
 
 [[alignment.statements]]
 source = "kill"
