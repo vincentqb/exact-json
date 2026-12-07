@@ -281,7 +281,7 @@ private theorem mapM_ok {α γ ε : Type} (f : α → Except ε γ) :
 
 private theorem read_list (sp : Spelling) (maxDepth : Nat) (l : List UInt8) :
     (l.foldlM Reader.step (Reader.start sp maxDepth)).bind Reader.finish = Value.read sp maxDepth ⟨l.toArray⟩ := by
-  rw [Value.read, Reader.feed_eq, byteArray_foldlM]
+  rw [Value.read_eq, byteArray_foldlM]
   rfl
 
 private theorem mapM_lines {ε : Type} {β : Type w} (g : List UInt8 → Except ε β) :
@@ -364,11 +364,10 @@ theorem readLines_stream (sp : Spelling) (maxDepth : Nat) (b : ByteArray) (vs : 
 theorem decode_stream {α : Type u} [FromValue α] (maxDepth : Nat) (l : List UInt8) :
     (l.foldlM (decoder (α := α) maxDepth).step (decoder maxDepth).start).bind (decoder maxDepth).finish =
       decode (α := α) maxDepth ⟨l.toArray⟩ := by
-  rw [← byteArray_foldlM (b := ⟨l.toArray⟩), ← (decoder maxDepth).feed_eq]
-  show ((Reader.feed (Reader.start .canonical maxDepth) ⟨l.toArray⟩).mapError DecodeError.read).bind
-    (decoder maxDepth).finish = _
-  rw [decode, Value.read]
-  cases Reader.feed (Reader.start .canonical maxDepth) ⟨l.toArray⟩ with
+  show ((l.foldlM (fun r x => (Reader.step r x).mapError DecodeError.read) (Reader.start .canonical maxDepth)).bind
+    fun r => decodeRead (Reader.finish r)) = _
+  rw [foldlM_mapError, decode, Value.read_eq, byteArray_foldlM]
+  cases l.foldlM Reader.step (Reader.start .canonical maxDepth) with
   | error e => rfl
   | ok r => rfl
 

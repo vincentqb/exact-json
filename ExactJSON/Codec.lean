@@ -181,23 +181,13 @@ def DecodeError.text : DecodeError → String
   | .read e => e.text
   | .value message => message
 
-private theorem foldlM_mapError {σ : Type} {ε ε' : Type} (step : σ → UInt8 → Except ε σ) (g : ε → ε') :
-    ∀ (l : List UInt8) (s : σ), l.foldlM (fun r x => (step r x).mapError g) s = (l.foldlM step s).mapError g
-  | [], _ => rfl
-  | x :: l, s => by
-    simp only [List.foldlM_cons]
-    cases step s x with
-    | error e => rfl
-    | ok s' => exact foldlM_mapError step g l s'
-
 def decoder {α : Type u} [FromValue α] (maxDepth : Nat) : ByteReader.{0} DecodeError α where
   State := Reader
   start := Reader.start .canonical maxDepth
   step r x := (Reader.step r x).mapError .read
-  feed r b := (Reader.feed r b).mapError .read
+  feed := Reader.feed
   finish r := decodeRead (Reader.finish r)
-  feed_eq r b := by
-    rw [Reader.feed_eq, byteArray_foldlM, byteArray_foldlM, foldlM_mapError]
+  feed_eq r b := by rw [Reader.feed_eq, ByteReader.reach_mapError]
 
 def encodeLines {α : Type u} [ToValue α] (as : Array α) : String :=
   as.foldl (fun out a => (Value.renderTo out (toValue a)).push '\n') ""

@@ -7,7 +7,7 @@ public import ExactJSON.Scanner
 
 namespace ExactJSON
 
-universe v w
+universe u v w
 
 @[inline] def Scan.State.allows (s : Scan.State) : Utf8.State → Bool
   | .idle => true
@@ -66,12 +66,107 @@ theorem byteArray_foldlM {β : Type v} {m : Type v → Type w} [Monad m] [Lawful
   rw [dite_eq_left (Nat.le_refl _)]
   exact foldlM_loopM f b _ b.size 0 init (by omega)
 
-def Lines.scan {σ : Type v} {ε : Type w} (step : σ → UInt8 → Except ε σ) : σ → List UInt8 → σ × Option UInt8
-  | s, [] => (s, none)
-  | s, x :: xs =>
-    match step s x with
-    | .ok s' => Lines.scan step s' xs
-    | .error _ => (s, some x)
+theorem ByteReader.reach_append {σ : Type v} {ε : Type w} {step : σ → UInt8 → Except ε σ} :
+    ∀ {xs : List UInt8} {s s' : σ}, xs.foldlM step s = .ok s' → ∀ ys,
+      ByteReader.reach step s (xs ++ ys) =
+        ((ByteReader.reach step s' ys).1, (ByteReader.reach step s' ys).2.map (· + xs.length))
+  | [], s, s', h, ys => by
+    cases h
+    simp
+  | x :: xs, s, s', h, ys => by
+    rw [List.foldlM_cons] at h
+    cases hs : step s x with
+    | error e => rw [hs] at h; cases h
+    | ok s1 =>
+      rw [hs] at h
+      have h' : xs.foldlM step s1 = .ok s' := h
+      simp only [List.cons_append, ByteReader.reach, hs, ByteReader.reach_append h' ys, List.length_cons]
+      cases ByteReader.reach step s' ys with
+      | mk c o => cases o <;> simp <;> omega
+
+theorem ByteReader.reach_lt {σ : Type v} {ε : Type w} {step : σ → UInt8 → Except ε σ} :
+    ∀ {xs : List UInt8} {s c : σ} {k : Nat}, ByteReader.reach step s xs = (c, some k) → k < xs.length
+  | [], s, c, k, h => by simp [ByteReader.reach] at h
+  | x :: xs, s, c, k, h => by
+    simp only [ByteReader.reach] at h
+    split at h
+    · next s1 _ =>
+      cases hr : ByteReader.reach step s1 xs with
+      | mk c' o =>
+        rw [hr] at h
+        cases o with
+        | none => simp at h
+        | some k' =>
+          simp only [Option.map_some, Prod.mk.injEq, Option.some.injEq] at h
+          have := ByteReader.reach_lt hr
+          simp only [List.length_cons]
+          omega
+    · simp only [Prod.mk.injEq, Option.some.injEq] at h
+      simp only [List.length_cons]
+      omega
+
+theorem ByteReader.reach_mapError {σ : Type v} {ε ε' : Type w} (step : σ → UInt8 → Except ε σ) (g : ε → ε') :
+    ∀ (s : σ) (xs : List UInt8),
+      ByteReader.reach (fun s x => (step s x).mapError g) s xs = ByteReader.reach step s xs
+  | _, [] => rfl
+  | s, x :: xs => by
+    simp only [ByteReader.reach]
+    cases step s x with
+    | error e =>
+      have : (Except.error e : Except ε σ).mapError g = .error (g e) := rfl
+      simp only [this]
+    | ok s' =>
+      have : (Except.ok s' : Except ε σ).mapError g = .ok s' := rfl
+      simp only [this, ByteReader.reach_mapError step g s' xs]
+
+theorem foldlM_mapError {σ : Type v} {ε ε' : Type w} (step : σ → UInt8 → Except ε σ) (g : ε → ε') :
+    ∀ (l : List UInt8) (s : σ), l.foldlM (fun r x => (step r x).mapError g) s = (l.foldlM step s).mapError g
+  | [], _ => rfl
+  | x :: l, s => by
+    simp only [List.foldlM_cons]
+    cases step s x with
+    | error e => rfl
+    | ok s' => exact foldlM_mapError step g l s'
+
+theorem ByteReader.foldlM_eq_reach {σ : Type v} {ε : Type w} (step : σ → UInt8 → Except ε σ) :
+    ∀ (s : σ) (xs : List UInt8), xs.foldlM step s =
+      match ByteReader.reach step s xs with
+      | (s', none) => .ok s'
+      | (c, some k) => match xs[k]? with
+        | some x => step c x
+        | none => .ok c
+  | s, [] => rfl
+  | s, x :: xs => by
+    rw [List.foldlM_cons]
+    simp only [ByteReader.reach]
+    cases hs : step s x with
+    | error e => simp [hs]; rfl
+    | ok s' =>
+      simp only
+      show xs.foldlM step s' = _
+      rw [ByteReader.foldlM_eq_reach step s' xs]
+      cases ByteReader.reach step s' xs with
+      | mk c o => cases o <;> rfl
+
+@[inline] def ByteReader.fold {ε : Type v} {β : Type w} (r : ByteReader.{u} ε β) (s : r.State) (b : ByteArray) :
+    Except ε r.State :=
+  match r.feed s b with
+  | (s', none) => .ok s'
+  | (c, some k) => if h : k < b.size then r.step c b[k] else .ok c
+
+theorem ByteReader.fold_eq {ε : Type v} {β : Type w} (r : ByteReader.{u} ε β) (s : r.State) (b : ByteArray) :
+    r.fold s b = b.foldlM r.step s := by
+  rw [ByteReader.fold, r.feed_eq, byteArray_foldlM, ByteReader.foldlM_eq_reach]
+  cases h : ByteReader.reach r.step s b.data.toList with
+  | mk c o =>
+    cases o with
+    | none => rfl
+    | some k =>
+      have hk := ByteReader.reach_lt h
+      have hk' : k < b.size := hk
+      simp only [dite_eq_left hk']
+      rw [List.getElem?_eq_getElem hk]
+      rfl
 
 end ExactJSON
 
@@ -157,7 +252,6 @@ private theorem strLoop_pos (b : ByteArray) (sp : Spelling) (i : Nat) (u : Utf8.
 private inductive Ran where
   | ok (j : Nat) (r : Reader)
   | stuck (j : Nat) (r : Reader) (x : UInt8)
-  | failed (e : ReadError)
 
 private abbrev Runner : Type := ByteArray → Nat → Reader → Ran
 
@@ -184,7 +278,7 @@ private def Reader.slowRun (b : ByteArray) (i : Nat) (r : Reader) : Ran :=
     else
       match Reader.step r b[i] with
       | .ok r' => Reader.slowRun b (i + 1) r'
-      | .error e => .failed e
+      | .error _ => .stuck i r b[i]
   else .ok i r
 termination_by b.size - i
 
@@ -192,14 +286,12 @@ private def Runs (b : ByteArray) (i : Nat) (r : Reader) : Ran → Prop
   | .ok j r' => i ≤ j ∧ j ≤ max i b.size ∧ ((b.data.toList.drop i).take (j - i)).foldlM Reader.step r = .ok r'
   | .stuck j r' x => i ≤ j ∧ (∃ h : j < b.size, b[j] = x) ∧
       ((b.data.toList.drop i).take (j - i)).foldlM Reader.step r = .ok r' ∧ ∃ e, Reader.step r' x = .error e
-  | .failed e => (b.data.toList.drop i).foldlM Reader.step r = .error e
 
 private def Sound (run : Runner) : Prop := ∀ b i r, Runs b i r (run b i r)
 
 private inductive Fed where
   | done (r : Reader)
-  | stuck (r : Reader) (x : UInt8)
-  | failed (e : ReadError)
+  | stuck (j : Nat) (r : Reader)
 
 @[specialize] private def Reader.fuse (run : Runner) (b : ByteArray) (i : Nat) (r : Reader) : Fed :=
   if h : i < b.size then
@@ -209,9 +301,8 @@ private inductive Fed where
       else
         match Reader.step r' b[i] with
         | .ok r'' => Reader.fuse run b (i + 1) r''
-        | .error _ => .stuck r' b[i]
-    | .stuck _ r' x => .stuck r' x
-    | .failed e => .failed e
+        | .error _ => .stuck i r'
+    | .stuck j r' _ => .stuck j r'
   else .done r
 termination_by b.size - i
 decreasing_by all_goals omega
@@ -220,7 +311,7 @@ decreasing_by all_goals omega
   if h : i < b.size then
     match Reader.step r b[i] with
     | .ok r' => Reader.runString b (i + 1) r'
-    | .error e => .failed e
+    | .error _ => .stuck i r b[i]
   else Reader.runString b i r
 
 @[inline] private def gapSkip : Runner := fun b i r =>
@@ -239,14 +330,12 @@ decreasing_by all_goals omega
 @[inline] private def Reader.fedFrom (r : Reader) (b : ByteArray) : Fed :=
   match Reader.runString b 0 r with
   | .ok j r' => Reader.fuse dispatch b j r'
-  | .stuck _ r' x => .stuck r' x
-  | .failed e => .failed e
+  | .stuck j r' _ => .stuck j r'
 
-def Reader.feed (r : Reader) (b : ByteArray) : Except ReadError Reader :=
+def Reader.feed (r : Reader) (b : ByteArray) : Reader × Option Nat :=
   match Reader.fedFrom r b with
-  | .done r' => .ok r'
-  | .stuck r' x => Reader.step r' x
-  | .failed e => .error e
+  | .done r' => (r', none)
+  | .stuck j r' => (r', some j)
 
 private theorem step_none {off : Nat} {u : Utf8.State} {S : Scan.State} {x : UInt8} (h : Utf8.step u x = none) :
     Reader.step ⟨off, u, S⟩ x = .error ⟨off, "not UTF-8"⟩ := by
@@ -379,22 +468,9 @@ private theorem strLoop_spec (b : ByteArray) (sp : Spelling) (i : Nat) (u : Utf8
 private theorem runs_stay (b : ByteArray) (i : Nat) (r : Reader) : Runs b i r (.ok i r) :=
   ⟨Nat.le_refl i, by omega, by simp; rfl⟩
 
-private theorem fold_step_error {b : ByteArray} {i : Nat} (h : i < b.size) {r : Reader} {e : ReadError}
-    (hs : Reader.step r b[i] = .error e) : (b.data.toList.drop i).foldlM Reader.step r = .error e := by
-  rw [drop_cons h, List.foldlM_cons, hs]
-  rfl
-
-private theorem scan_append : ∀ {xs : List UInt8} {s s' : Reader}, xs.foldlM Reader.step s = .ok s' →
-    ∀ ys, Lines.scan Reader.step s (xs ++ ys) = Lines.scan Reader.step s' ys
-  | [], s, s', h, ys => by cases h; rfl
-  | x :: xs, s, s', h, ys => by
-    rw [List.foldlM_cons] at h
-    cases hs : Reader.step s x with
-    | error e => rw [hs] at h; cases h
-    | ok s1 =>
-      rw [hs] at h
-      simp only [List.cons_append, Lines.scan, hs]
-      exact scan_append h ys
+private theorem runs_stuck {b : ByteArray} {i : Nat} (h : i < b.size) {r : Reader} {e : ReadError}
+    (hs : Reader.step r b[i] = .error e) : Runs b i r (.stuck i r b[i]) :=
+  ⟨Nat.le_refl i, ⟨h, rfl⟩, by simp; rfl, e, hs⟩
 
 private theorem take_drop (b : ByteArray) {i j : Nat} (hij : i ≤ j) :
     b.data.toList.drop i = (b.data.toList.drop i).take (j - i) ++ b.data.toList.drop j := by
@@ -402,35 +478,45 @@ private theorem take_drop (b : ByteArray) {i j : Nat} (hij : i ≤ j) :
   rw [List.drop_drop, show i + (j - i) = j by omega] at this
   exact this.symm
 
-private def FedOk (r : Reader) (xs : List UInt8) : Fed → Prop
-  | .done r' => xs.foldlM Reader.step r = .ok r'
-  | .stuck r' x => Lines.scan Reader.step r xs = (r', some x)
-  | .failed e => xs.foldlM Reader.step r = .error e
+private theorem length_take_drop (b : ByteArray) {i j : Nat} (hj : j ≤ b.size) :
+    ((b.data.toList.drop i).take (j - i)).length = j - i := by
+  simp only [List.length_take, List.length_drop, Array.length_toList]
+  show min (j - i) (b.size - i) = j - i
+  omega
+
+private def FedOk (r : Reader) (i : Nat) (xs : List UInt8) : Fed → Prop
+  | .done r' => ByteReader.reach Reader.step r xs = (r', none)
+  | .stuck j r' => i ≤ j ∧ ByteReader.reach Reader.step r xs = (r', some (j - i))
 
 private theorem fedOk_split (b : ByteArray) {i j : Nat} (hij : i ≤ j) {r r' : Reader}
-    (hf : ((b.data.toList.drop i).take (j - i)).foldlM Reader.step r = .ok r') :
-    ∀ (fd : Fed), FedOk r' (b.data.toList.drop j) fd → FedOk r (b.data.toList.drop i) fd
+    (hf : ((b.data.toList.drop i).take (j - i)).foldlM Reader.step r = .ok r') (hj : j ≤ b.size) :
+    ∀ (fd : Fed), FedOk r' j (b.data.toList.drop j) fd → FedOk r i (b.data.toList.drop i) fd
   | .done s, h => by
-    show (b.data.toList.drop i).foldlM Reader.step r = .ok s
-    rw [take_drop b hij, List.foldlM_append, hf]
-    exact h
-  | .stuck s x, h => by
-    show Lines.scan Reader.step r (b.data.toList.drop i) = (s, some x)
-    rw [take_drop b hij, scan_append hf]
-    exact h
-  | .failed e, h => by
-    show (b.data.toList.drop i).foldlM Reader.step r = .error e
-    rw [take_drop b hij, List.foldlM_append, hf]
-    exact h
+    show ByteReader.reach Reader.step r (b.data.toList.drop i) = (s, none)
+    rw [take_drop b hij, ByteReader.reach_append hf, h]
+    rfl
+  | .stuck k s, h => by
+    obtain ⟨hjk, h⟩ := h
+    refine ⟨by omega, ?_⟩
+    rw [take_drop b hij, ByteReader.reach_append hf, h, length_take_drop b hj]
+    show (s, some (k - j + (j - i))) = (s, some (k - i))
+    rw [show k - j + (j - i) = k - i by omega]
+
+private theorem stuck_ok {b : ByteArray} {i j : Nat} {r r' : Reader} {x : UInt8} (hs : Runs b i r (.stuck j r' x)) :
+    FedOk r i (b.data.toList.drop i) (.stuck j r') := by
+  obtain ⟨hij, ⟨hjb, hx⟩, hf, e, he⟩ := hs
+  refine ⟨hij, ?_⟩
+  rw [take_drop b hij, ByteReader.reach_append hf, drop_cons hjb, hx, length_take_drop b (Nat.le_of_lt hjb)]
+  simp [ByteReader.reach, he]
 
 private theorem fuse_ok {run : Runner} (hrun : Sound run) (b : ByteArray) (i : Nat) (r : Reader) :
-    FedOk r (b.data.toList.drop i) (Reader.fuse run b i r) := by
+    FedOk r i (b.data.toList.drop i) (Reader.fuse run b i r) := by
   fun_induction Reader.fuse run b i r with
   | case1 i r h j r' hr hj ih =>
     have hs := hrun b i r
     rw [hr] at hs
     obtain ⟨-, -, hf⟩ := hs
-    exact fedOk_split b (Nat.le_of_lt hj.1) hf _ ih
+    exact fedOk_split b (Nat.le_of_lt hj.1) hf hj.2 _ ih
   | case2 i r h j r' hr hj r'' hstep ih =>
     have hs := hrun b i r
     rw [hr] at hs
@@ -439,7 +525,7 @@ private theorem fuse_ok {run : Runner} (hrun : Sound run) (b : ByteArray) (i : N
     subst hji
     rw [Nat.sub_self, List.take_zero, List.foldlM_nil] at hf
     cases hf
-    refine fedOk_split b (Nat.le_succ j) ?_ _ ih
+    refine fedOk_split b (Nat.le_succ j) ?_ h _ ih
     rw [drop_cons h, show j + 1 - j = 1 by omega, List.take_succ_cons, List.take_zero, List.foldlM_cons, hstep]
     rfl
   | case3 i r h j r' hr hj e hstep =>
@@ -450,24 +536,14 @@ private theorem fuse_ok {run : Runner} (hrun : Sound run) (b : ByteArray) (i : N
     subst hji
     rw [Nat.sub_self, List.take_zero, List.foldlM_nil] at hf
     cases hf
-    show Lines.scan Reader.step r (b.data.toList.drop j) = (r, some b[j])
-    rw [drop_cons h]
-    simp only [Lines.scan, hstep]
+    exact stuck_ok (runs_stuck h hstep)
   | case4 i r h j r' x hr =>
     have hs := hrun b i r
     rw [hr] at hs
-    obtain ⟨hij, ⟨hjb, hx⟩, hf, e, he⟩ := hs
-    show Lines.scan Reader.step r (b.data.toList.drop i) = (r', some x)
-    rw [take_drop b hij, scan_append hf, drop_cons hjb, hx]
-    simp only [Lines.scan, he]
-  | case5 i r h e hr =>
-    have hs := hrun b i r
-    rw [hr] at hs
-    exact hs
-  | case6 i r h =>
-    have hsize : b.size = b.data.toList.length := (Array.length_toList (xs := b.data)).symm
-    show (b.data.toList.drop i).foldlM Reader.step r = .ok r
-    rw [List.drop_eq_nil_of_le (by omega)]
+    exact stuck_ok hs
+  | case5 i r h =>
+    show ByteReader.reach Reader.step r (b.data.toList.drop i) = (r, none)
+    rw [List.drop_eq_nil_of_le (by simp; omega)]
     rfl
 
 private theorem step_gap {off : Nat} {st : Scan.State} {x : UInt8} (hx : gapByte x = true) (hg : gapMode st = true) :
@@ -555,12 +631,7 @@ private theorem slowRun_sound : Sound Reader.slowRun := by
       refine ⟨by omega, hx, ?_, err, he⟩
       rw [drop_cons h, show j - i = (j - (i + 1)) + 1 by omega, List.take_succ_cons, List.foldlM_cons, hstep]
       exact hg
-    | failed e =>
-      intro ih
-      show (b.data.toList.drop i).foldlM Reader.step r = .error e
-      rw [drop_cons h, List.foldlM_cons, hstep]
-      exact ih
-  | case3 i r h hs e hstep => exact fold_step_error h hstep
+  | case3 i r h hs e hstep => exact runs_stuck h hstep
   | case4 i r h => exact runs_stay b i r
 
 private theorem quoteRun_sound : Sound quoteRun := by
@@ -569,7 +640,7 @@ private theorem quoteRun_sound : Sound quoteRun := by
   split
   · next h =>
     cases hs : Reader.step r b[i] with
-    | error e => exact fold_step_error h hs
+    | error e => exact runs_stuck h hs
     | ok r' =>
       show Runs b i r (Reader.runString b (i + 1) r')
       have h2 := runString_sound b (i + 1) r'
@@ -587,11 +658,6 @@ private theorem quoteRun_sound : Sound quoteRun := by
         refine ⟨by omega, hx, ?_, err, he⟩
         rw [drop_cons h, show j - i = (j - (i + 1)) + 1 by omega, List.take_succ_cons, List.foldlM_cons, hs]
         exact hg
-      | failed e =>
-        intro h2
-        show (b.data.toList.drop i).foldlM Reader.step r = .error e
-        rw [drop_cons h, List.foldlM_cons, hs]
-        exact h2
   · exact runString_sound b i r
 
 private theorem dispatch_sound : Sound dispatch := by
@@ -605,56 +671,31 @@ private theorem dispatch_sound : Sound dispatch := by
       · exact slowRun_sound b i r
   · exact runs_stay b i r
 
-private theorem fedFrom_ok (r : Reader) (b : ByteArray) : FedOk r b.data.toList (Reader.fedFrom r b) := by
+private theorem fedFrom_ok (r : Reader) (b : ByteArray) : FedOk r 0 b.data.toList (Reader.fedFrom r b) := by
   unfold Reader.fedFrom
   have hs := runString_sound b 0 r
   revert hs
   cases Reader.runString b 0 r with
   | ok j r' =>
     intro hs
-    obtain ⟨-, -, hg⟩ := hs
-    have := fedOk_split b (Nat.zero_le j) hg _ (fuse_ok dispatch_sound b j r')
+    obtain ⟨-, hj, hg⟩ := hs
+    have := fedOk_split b (Nat.zero_le j) hg (by omega) _ (fuse_ok dispatch_sound b j r')
     rw [List.drop_zero] at this
     exact this
   | stuck j r' x =>
     intro hs
-    obtain ⟨-, ⟨hjb, hx⟩, hg, e, he⟩ := hs
-    show Lines.scan Reader.step r b.data.toList = (r', some x)
-    have := take_drop b (Nat.zero_le j)
-    rw [List.drop_zero, Nat.sub_zero] at this hg
-    rw [this, scan_append hg, drop_cons hjb, hx]
-    simp only [Lines.scan, he]
-  | failed e =>
-    intro hs
-    show b.data.toList.foldlM Reader.step r = .error e
-    rw [← List.drop_zero (l := b.data.toList)]
-    exact hs
+    have := stuck_ok hs
+    rw [List.drop_zero] at this
+    exact this
 
-private theorem fold_of_stuck : ∀ {xs : List UInt8} {s s' : Reader} {x : UInt8},
-    Lines.scan Reader.step s xs = (s', some x) → xs.foldlM Reader.step s = Reader.step s' x
-  | [], s, s', x, h => by cases h
-  | y :: xs, s, s', x, h => by
-    rw [List.foldlM_cons]
-    simp only [Lines.scan] at h
-    cases hs : Reader.step s y with
-    | error e =>
-      rw [hs] at h
-      cases h
-      rw [hs]
-      rfl
-    | ok s1 =>
-      rw [hs] at h
-      exact fold_of_stuck h
-
-theorem Reader.feed_eq (r : Reader) (b : ByteArray) : Reader.feed r b = b.foldlM Reader.step r := by
+theorem Reader.feed_eq (r : Reader) (b : ByteArray) :
+    Reader.feed r b = ByteReader.reach Reader.step r b.data.toList := by
   unfold Reader.feed
-  rw [byteArray_foldlM]
   have h := fedFrom_ok r b
   revert h
   cases Reader.fedFrom r b with
   | done r' => intro h; exact h.symm
-  | stuck r' x => intro h; exact (fold_of_stuck h).symm
-  | failed e => intro h; exact h.symm
+  | stuck j r' => intro h; rw [h.2, Nat.sub_zero]
 
 end ExactJSON
 
@@ -673,7 +714,11 @@ namespace ExactJSON
   feed_eq := Reader.feed_eq
 
 def Value.read (sp : Spelling) (maxDepth : Nat) (b : ByteArray) : Except ReadError Value :=
-  Reader.feed (Reader.start sp maxDepth) b >>= Reader.finish
+  (Value.reader sp maxDepth).fold (Reader.start sp maxDepth) b >>= Reader.finish
+
+theorem Value.read_eq (sp : Spelling) (maxDepth : Nat) (b : ByteArray) :
+    Value.read sp maxDepth b = b.foldlM Reader.step (Reader.start sp maxDepth) >>= Reader.finish :=
+  congrArg (· >>= Reader.finish) (ByteReader.fold_eq (Value.reader sp maxDepth) (Reader.start sp maxDepth) b)
 
 def ReadError.text (e : ReadError) : String := s!"at byte {e.offset}: {e.message}"
 

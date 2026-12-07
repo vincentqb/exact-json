@@ -24,7 +24,7 @@ def readValue (sp : Spelling) (maxDepth : Nat) : IO (Except String Value) := do
     let chunk ← stdin.read 65536
     if chunk.isEmpty then break
     match state with
-    | .ok r => state := reader.feed r chunk
+    | .ok r => state := reader.fold r chunk
     | .error _ => break
   return (state.bind reader.finish).mapError ReadError.text
 
