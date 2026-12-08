@@ -61,7 +61,7 @@ def flowNode (n : Int) (inFlow : Bool) (d : Nat) (s₀ s : List Char) (hs : s.le
       | some (t, r) => some (.string (String.ofList t), ⟨r, by have := quotedF?_length hq; omega⟩)
       | none => none : Option (Value × Rest s₀))).orElse fun _ =>
     match hp : plainF? inFlow s with
-    | some (t, r) => (resolve t).map fun v => (v, ⟨r, by have := plainF?_length hp; omega⟩)
+    | some (t, r) => (resolveF t).map fun v => (v, ⟨r, by have := plainF?_length hp; omega⟩)
     | none => none
 termination_by (s.length, 0)
 decreasing_by all_goals exact lex_left hw
@@ -129,7 +129,7 @@ def flowPair (n : Int) (d : Nat) (s₀ s : List Char) (hs : s.length ≤ s₀.le
     | none => none : Option ((String × Value) × Rest s₀))).orElse fun _ =>
   match hp : plainF? true s with
   | some (t, u) =>
-    match resolve t with
+    match resolveF t with
     | some (.string k) =>
       match h : sepF n u with
       | ':' :: w =>

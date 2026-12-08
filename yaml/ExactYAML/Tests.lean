@@ -258,7 +258,7 @@ def upTo (n : Nat) : String := "[" ++ ",".intercalate ((List.range n).map toStri
   let seqs ← readText (String.join ((List.range n).map fun i => s!"k{i}:\n- {i}\n- x\n"))
   expect (seqs.startsWith "{\"k0\":[0,\"x\"],\"k1\":[1,\"x\"],\"k10\":[10,\"x\"]") "the sequences under keys"
 
-/-- Large scalars, of 10⁶ characters, and a literal scalar of 10⁵ lines are read. -/
+/-- Large scalars, of 10⁶ characters, a literal scalar of 10⁵ lines and integers of 10⁵ digits are read. -/
 @[tests] def largeScalars : IO Unit := do
   let a := copies 1000000 "a"
   let quoted := "\"" ++ a ++ "\""
@@ -269,6 +269,10 @@ def upTo (n : Nat) : String := "[" ++ ",".intercalate ((List.range n).map toStri
     "the literal scalar"
   expect ((← readText (copies 100000 "# comment\n" ++ "a: 1\n")) == "{\"a\":1}") "the comment lines"
   expect ((← readText (copies 100000 "1" ++ "\n")) == copies 100000 "1") "the integer"
+  expect ((← readText ("0x" ++ copies 100000 "f" ++ "\n")) == (Value.integer (16 ^ 100000 - 1)).render)
+    "the hexadecimal integer"
+  expect ((← readText ("0o" ++ copies 100000 "7" ++ "\n")) == (Value.integer (8 ^ 100000 - 1)).render)
+    "the octal integer"
 
 /-- Nesting exactly 1000 deep is read, in block and flow, and 1001 deep is refused. -/
 @[tests] def deepNesting : IO Unit := do

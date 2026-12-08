@@ -254,6 +254,7 @@ theorem flowNode_sound {n : Int} {inFlow : Bool} {d : Nat} {s₀ s : List Char} 
         obtain ⟨v', hres, hv⟩ := Option.map_eq_some_iff.mp h
         simp only [Prod.mk.injEq] at hv
         obtain ⟨rfl, rfl⟩ := hv
+        rw [resolveF_eq] at hres
         exact ⟨.plain (by rw [← plainF?_eq]; exact hp) hres, by rw [resolve_depth hres]; exact Nat.zero_le _⟩
       · cases h
 termination_by (s.length, 0)
@@ -381,8 +382,8 @@ theorem flowPair_sound {n : Int} {d : Nat} {s₀ s : List Char} {hs : s.length �
               simp only [Prod.mk.injEq] at hm
               obtain ⟨rfl, rfl⟩ := hm
               obtain ⟨hN, hd⟩ := flowNode_sound hv
-              exact ⟨.plain (by rw [← plainF?_eq]; exact hp) hres (by rw [← sepF_eq]; exact hsep)
-                (by simpa using hsafe) (by rw [← separateF?_eq]; exact hx) hN, hd⟩
+              exact ⟨.plain (by rw [← plainF?_eq]; exact hp) (by rw [← resolveF_eq]; exact hres)
+                (by rw [← sepF_eq]; exact hsep) (by simpa using hsafe) (by rw [← separateF?_eq]; exact hx) hN, hd⟩
             · cases h
         · cases h
       · cases h
@@ -725,7 +726,7 @@ theorem flowNode_complete {n : Int} {inFlow : Bool} {s r : List Char} {v : Value
       · rename_i t' r' hp'
         rw [plainF?_eq, hp] at hp'
         cases hp'
-        simp [hres]
+        simp [resolveF_eq, hres]
       · rename_i hp'
         rw [plainF?_eq, hp] at hp'
         cases hp'
@@ -940,7 +941,7 @@ theorem flowPair_complete {n : Int} {s r : List Char} {m : String × Value} (h :
     · rename_i t' u' hp'
       rw [plainF?_eq, hp] at hp'
       cases hp'
-      rw [hres]
+      rw [resolveF_eq, hres]
       dsimp only
       rw [← sepF_eq] at hsep
       split

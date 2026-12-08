@@ -3,8 +3,9 @@ module
 public import ExactYAML.Grammar
 
 /-!
-The lexical functions that the reader runs: each in time linear in what it reads and without deep recursion, and
-each equal to a function of `ExactYAML.Grammar`, which measures its input at each line or recurses once a character.
+The lexical functions that the reader runs: each in time linear in what it reads, or about so for the digits of a
+number, and without deep recursion, and each equal to a function of `ExactYAML.Grammar`, which measures its input at
+each line, recurses once a character, or multiplies once a digit.
 -/
 
 @[expose] public section
@@ -157,6 +158,31 @@ def quotedN? : List Char → Option (List Char × List Char × Nat)
 /-- `quoted?`. -/
 def quotedF? (s : List Char) : Option (List Char × List Char) := (quotedN? s).map fun p => (p.1, p.2.1)
 
+/-- `digitsIn base ds`, by halves: in time quasi-linear in the number of digits. -/
+def digitsInF (base : Nat) (ds : List Char) : Option Nat :=
+  if ds.length ≤ 64 then digitsIn base ds
+  else
+    let k := ds.length / 2
+    (digitsInF base (ds.take (ds.length - k))).bind fun a =>
+      (digitsInF base (ds.drop (ds.length - k))).map fun b => a * base ^ k + b
+termination_by ds.length
+decreasing_by all_goals (simp only [List.length_take, List.length_drop]; omega)
+
+/-- `based? t`, with `digitsInF`. -/
+def basedF? : List Char → Option Value
+  | '0' :: 'o' :: d :: ds => (digitsInF 8 (d :: ds)).map fun n => .integer n
+  | '0' :: 'x' :: d :: ds => (digitsInF 16 (d :: ds)).map fun n => .integer n
+  | _ => none
+
+/-- `resolve t`, with `basedF?`. -/
+def resolveF (t : List Char) : Option Value :=
+  if [['~'], ['n', 'u', 'l', 'l'], ['N', 'u', 'l', 'l'], ['N', 'U', 'L', 'L']].contains t then some .null
+  else if [['t', 'r', 'u', 'e'], ['T', 'r', 'u', 'e'], ['T', 'R', 'U', 'E']].contains t then some (.boolean true)
+  else if [['f', 'a', 'l', 's', 'e'], ['F', 'a', 'l', 's', 'e'], ['F', 'A', 'L', 'S', 'E']].contains t then
+    some (.boolean false)
+  else if special t then none
+  else some (((basedF? t).or (decimal? t)).getD (.string (String.ofList t)))
+
 /-- The `:` after the key of a block mapping entry, `k` characters of the entry read: the key and the rest after
 the `:`, if the key and the white space after it are at most 1024 characters. -/
 def keyColon? (key : String) (r : List Char) (k : Nat) : Option (String × List Char) :=
@@ -172,7 +198,7 @@ def mapKey? (s : List Char) : Option (String × List Char) :=
   | none =>
     match plainF? false s with
     | some (t, r) =>
-      match resolve t with
+      match resolveF t with
       | some (.string key) => keyColon? key r t.length
       | _ => none
     | none => none
@@ -480,11 +506,67 @@ private theorem colon_count {s r u : List Char} (hr : r.length ≤ s.length) (h 
   rw [List.length_append, h] at e
   omega
 
+/-- `digitsIn` on the digits `ds` after digits of value `x`. -/
+theorem digitsIn_from (base : Nat) (ds : List Char) (x : Nat) :
+    ds.foldlM (fun n c => (Rfc8259.hexValue? c).bind fun d => if d < base then some (n * base + d) else none) x =
+      (digitsIn base ds).map fun b => x * base ^ ds.length + b := by
+  induction ds generalizing x with
+  | nil => simp [digitsIn]
+  | cons c cs ih =>
+    simp only [digitsIn, List.foldlM_cons] at ih ⊢
+    cases hc : Rfc8259.hexValue? c with
+    | none => simp
+    | some d =>
+      by_cases hd : d < base
+      · simp only [Option.bind_some, hd, ite_true]
+        show (List.foldlM _ (x * base + d) cs) = Option.map _ (List.foldlM _ (0 * base + d) cs)
+        rw [ih (x * base + d), ih (0 * base + d), Option.map_map]
+        congr 1
+        funext b
+        simp only [Function.comp, List.length_cons, Nat.pow_succ, Nat.zero_mul, Nat.zero_add, Nat.add_mul]
+        rw [Nat.mul_assoc, Nat.mul_comm base, Nat.add_assoc]
+      · simp [hd]
+
+theorem digitsIn_append (base : Nat) (l₁ l₂ : List Char) :
+    digitsIn base (l₁ ++ l₂) =
+      (digitsIn base l₁).bind fun a => (digitsIn base l₂).map fun b => a * base ^ l₂.length + b := by
+  rw [digitsIn, List.foldlM_append]
+  show Option.bind _ _ = _
+  congr 1
+  funext a
+  exact digitsIn_from base l₂ a
+
+private theorem digitsInF_eq' (base : Nat) :
+    ∀ (n : Nat) (ds : List Char), ds.length = n → digitsInF base ds = digitsIn base ds := by
+  intro n
+  induction n using Nat.strongRecOn with
+  | _ n ih =>
+    intro ds hn
+    rw [digitsInF]
+    split
+    · rfl
+    · rename_i h
+      dsimp only
+      rw [ih _ (by simp only [List.length_take]; omega) _ rfl, ih _ (by simp only [List.length_drop]; omega) _ rfl]
+      conv => rhs; rw [← List.take_append_drop (ds.length - ds.length / 2) ds]
+      rw [digitsIn_append, List.length_drop, show ds.length - (ds.length - ds.length / 2) = ds.length / 2 by omega]
+
+theorem digitsInF_eq (base : Nat) (ds : List Char) : digitsInF base ds = digitsIn base ds :=
+  digitsInF_eq' base _ ds rfl
+
+theorem basedF?_eq (t : List Char) : basedF? t = based? t := by
+  unfold basedF? based?
+  split <;> simp only [digitsInF_eq]
+
+theorem resolveF_eq (t : List Char) : resolveF t = resolve t := by
+  simp only [resolveF, resolve, basedF?_eq]
+
 /-- What `mapKey?` reads, as MapEntry states it. -/
 theorem mapKey?_some {s u : List Char} {key : String} :
     mapKey? s = some (key, u) ↔
       ∃ t, blockKey? s = some (key, t) ∧ t.dropWhile white = ':' :: u ∧ s.length - (':' :: u).length ≤ 1024 := by
   unfold mapKey? blockKey?
+  simp only [resolveF_eq]
   rw [quotedN?_eq, plainF?_eq]
   cases hq : quoted? s with
   | some p =>
