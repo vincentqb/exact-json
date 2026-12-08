@@ -1,0 +1,10 @@
+{"theorem_names":
+ ["ExactJSON.YAML.read_text",
+  "ExactJSON.YAML.read_json",
+  "ExactJSON.YAML.read_text_rejects_null",
+  "ExactJSON.YAML.read_text_rejects_json",
+  "ExactJSON.YAML.read_json_rejects_failure"],
+ "solution_module": "ExactYAML.Solution",
+ "permitted_axioms": ["propext", "Classical.choice", "Quot.sound"],
+ "definition_names": ["ExactJSON.YAML.read"],
+ "challenge_module": "YAML.Challenge"}

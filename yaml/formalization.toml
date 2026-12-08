@@ -1,0 +1,137 @@
+version = "v0.4"
+
+[project]
+name = "ExactJSON YAML"
+description = """
+A reader of YAML on ExactJSON: the bytes of a YAML text, within a bound on depth, read as the ExactJSON value \
+they hold (read). A YAML text (YAML.Text) is a text of a subset of YAML 1.2.2 whose nodes are values: one \
+document, with or without `---` before it and `...` after it, after a byte order mark, blank lines and comments; \
+block mappings and sequences, compact ones (`- a: 1`) among them, where an entry with nothing after its \
+indicator holds null; flow sequences and mappings, across lines, with a comma after their last entry allowed; \
+plain and quoted scalars on one line; and literal block scalars (`|`) with their chomping and indentation \
+indicators. The core schema resolves a plain scalar: null, a boolean, an integer in base 8, 10 or 16, a number \
+in base 10 as the exact decimal it spells, as ExactJSON reads a JSON number, and any other plain scalar a \
+string; a quoted scalar is a string. A key is a string on one line, of at most 1024 characters in a block \
+mapping, and no mapping repeats a key, so a mapping is a table, with its members in key order. The relations \
+follow YAML 1.2.2's productions on the subset, whose alternatives are ordered and whose repetitions are \
+greedy, so a text holds at most one value; where the subset leaves an alternative out, the text is refused, \
+not read by another. Refused: directives, more documents, anchors, aliases, tags, `?` keys, keys that are not \
+strings, keys that repeat, empty keys and empty flow values, flow pairs in a flow sequence (`[a: b]`), scalars \
+over more than one line, folded block scalars (`>`), the infinities and not-a-number, an indentation \
+indicator at the top, and a literal scalar whose last line ends the text without a line break. Every JSON text \
+that ExactJSON reads is a YAML text that holds the same value (read_json), as YAML 1.2 intends."""
+authors = ["Vincent Quenneville-Bélair"]
+license = "none yet: the repository has no LICENSE file"
+responsible_maintainers = ["Vincent Quenneville-Bélair"]
+
+[classification]
+arxiv = ["cs.PL", "cs.LO"]
+
+[[sources]]
+title = "YAML Ain't Markup Language (YAML) Version 1.2.2"
+type = "standard"
+location = "https://yaml.org/spec/1.2.2/"
+relationship = "formalizes"
+note = """
+Chapters 5 to 9 on the subset, whose productions ExactYAML/Grammar.lean cites by number, and the core schema \
+(section 10.3.2), which resolves plain scalars."""
+
+[status]
+scope = """
+Proved of the package's definitions: the headlines of YAML/Challenge.lean, each with the kills that show it \
+rejects a wrong implementation, on top of ExactJSON's proved reader. Assumed: no world claims, since the \
+package has no native code. Not claimed: that the relations transcribe YAML 1.2.2 beyond what the review \
+checks; writing YAML; YAML outside the subset; or the time and memory reading takes."""
+sorry_count = 0
+sorry_in_definitions = 0
+axioms = []
+
+[automation]
+spend_usd = "not tracked"
+notes = """
+A person directs; agents write the package, its proofs and its tests; each change passes lake build, lake lint, \
+lake test and lake comparator."""
+
+[[automation.methods]]
+method = "agent"
+models = ["Claude"]
+framework = "Claude Code"
+tool_setup = "Lean 4 and Lake, with Lean Software Challenge"
+prompting_notes = "n/a"
+
+[automation.methods.cost]
+wall_time = "not tracked"
+spend_usd = "not tracked"
+hardware = "local machine"
+
+[fidelity]
+divergences = """
+The subset refuses what the project's description lists, where YAML reads it. A pair of `\\u` escapes of \
+surrogates in a double-quoted scalar is the character they encode, as in JSON, where YAML 1.2.2 makes each a \
+code point of its own, which no Unicode text holds; a lone surrogate is refused. An indentation indicator at the \
+top is refused, where processors differ on what it indents from. A literal scalar whose last line ends the text \
+without a line break is refused, where YAML 1.2.2 reads its text without a final line feed and the \
+yaml-test-suite with one. Where processors differ from YAML 1.2.2, it is followed: a carriage return alone is a \
+line break, a line of tabs alone is blank, a tab may come before a node at the top, and a byte order mark may \
+start the text. The core schema resolves plain scalars, so `yes`, `no`, `on` and `off`, booleans in YAML 1.1, are \
+strings. A number in base 10 is the exact decimal it spells, not a binary float. Reading takes a bound on \
+depth."""
+
+[review]
+status = "self-assessed"
+reviewers = ["Vincent Quenneville-Bélair"]
+notes = """
+Each statement of alignment is reviewed against YAML/Challenge.lean when it changes. Before the grammar was \
+stated in Lean, a model of it in Python was checked against the yaml-test-suite \
+(https://github.com/yaml/yaml-test-suite), reading every case the suite marks an error as refused and every \
+case it reads as the value of the suite's JSON, and against the JavaScript library yaml on 120,000 generated \
+texts, differing only where that library departs from YAML 1.2.2; the suite's cases are tests of the reader."""
+
+[alignment]
+namespace = "ExactJSON.YAML"
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.YAML.read"
+module = "YAML.Challenge"
+status = "defined"
+note = "Reads the bytes of a YAML text, within a depth bound, as the value it holds."
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.YAML.read_text"
+module = "YAML.Challenge"
+status = "proved"
+note = """
+Bytes read as a value exactly when they are the UTF-8 encoding of a YAML text that holds it (Holds), no deeper \
+than the bound: YAML 1.2.2's chapters 5 to 9 and the core schema on the subset, as YAML.Text transcribes them."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.YAML.read_json"
+module = "YAML.Challenge"
+status = "proved"
+note = """
+Bytes that ExactJSON reads as a value within the bound read as that value: every JSON text is a YAML text that \
+holds what it holds as JSON."""
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.YAML.read_text_rejects_null"
+module = "YAML.Challenge"
+status = "proved"
+note = "read_text rejects a reader that reads everything as null."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.YAML.read_text_rejects_json"
+module = "YAML.Challenge"
+status = "proved"
+note = "read_text rejects ExactJSON's reader of JSON, which refuses YAML that is not JSON."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.YAML.read_json_rejects_failure"
+module = "YAML.Challenge"
+status = "proved"
+note = "read_json rejects a reader that refuses everything."
