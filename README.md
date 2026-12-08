@@ -32,3 +32,15 @@ message (`serve`) and for JSON Lines as their bytes arrive (`serveLines`). The m
 `{"jsonrpc":"2.0","method":"subtract","params":{"minuend":42,"subtrahend":23},"id":1}` reads as
 `subtract 42 23`. Run the commands above in `rpc/`; `lake exe exactjson-rpc` serves the methods of the
 specification's examples.
+
+## YAML
+
+[`yaml/`](yaml) is a third package, `exactjson_yaml`, with its own challenge,
+[`yaml/YAML/Challenge.lean`](yaml/YAML/Challenge.lean): a reader of YAML into ExactJSON values (`read`) that reads a
+text exactly when, by the relations of [`yaml/ExactYAML/Grammar.lean`](yaml/ExactYAML/Grammar.lean), it holds a
+value within the bound on depth, and reads every JSON text as ExactJSON does. The relations are a subset of
+YAML 1.2.2: one document of block mappings and sequences, flow collections, literal block scalars and scalars on one
+line, which the core schema resolves; anchors, aliases, tags, `?` keys, keys that are not strings or that repeat,
+and scalars over more than one line are refused. Run the commands above in `yaml/`;
+`lake exe exactyaml < input.yaml` writes the JSON text of the value, and `python3 python/crosscheck.py SUITE`
+compares it with the YAML test suite.
