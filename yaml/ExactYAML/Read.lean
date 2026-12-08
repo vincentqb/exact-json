@@ -283,7 +283,7 @@ decreasing_by
 
 end
 
-/-- A document's value and what it leaves, if only blank and comment lines. -/
+/-- The value that `o` reads, if it leaves only blank and comment lines. -/
 def finish {s₀ : List Char} (o : Option (Value × Rest s₀)) : Option Value :=
   o.bind fun p => if skipLines p.2.1 = [] then some p.1 else none
 
