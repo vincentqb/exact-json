@@ -633,7 +633,7 @@ private theorem lead_of_val {b : List Char} {v : Value} : Rfc8259.Val b v → Le
   | .number h => lead_number h
   | .string h => lead_str h
   | .emptyArray _ | .array _ _ _ => lead_cons (.inr (.inl rfl))
-  | .emptyTable _ | .table _ _ _ _ _ => lead_cons (.inr (.inr (.inl rfl)))
+  | .emptyTable _ | .table _ _ _ _ => lead_cons (.inr (.inr (.inl rfl)))
 
 private theorem lead_of_elements {cs : List Char} {vs : List Value} : Rfc8259.Elements cs vs → Lead cs
   | .last h => lead_of_val h
@@ -641,7 +641,7 @@ private theorem lead_of_elements {cs : List Char} {vs : List Value} : Rfc8259.El
     simp only [List.append_assoc]
     exact (lead_of_val h).append _
 
-private theorem lead_of_members {cs : List Char} {ms : List (String × Value)} : Rfc8259.Members cs ms → Lead cs
+private theorem lead_of_pairs {cs : List Char} {ms : List (String × Value)} : Rfc8259.Pairs cs ms → Lead cs
   | .last h _ _ _ => by
     simp only [List.append_assoc]
     exact (lead_str h).append _
@@ -769,10 +769,10 @@ private theorem inner_of_val : ∀ {b : List Char} {v : Value}, Rfc8259.Val b v 
   | _, _, .emptyTable hw => by
     rw [List.cons_append]
     exact inner_cons rfl (inner_ws_closer (.inr (.inl rfl)) inner_nil hw)
-  | _, _, .table ha hm hb _ _ => by
+  | _, _, .table ha hm hb _ => by
     simp only [List.cons_append, List.append_assoc]
-    exact inner_cons rfl (inner_ws_lead ((lead_of_members hm).append _)
-      (inner_append (inner_ws_closer (.inr (.inl rfl)) inner_nil hb) (inner_of_members hm)) ha)
+    exact inner_cons rfl (inner_ws_lead ((lead_of_pairs hm).append _)
+      (inner_append (inner_ws_closer (.inr (.inl rfl)) inner_nil hb) (inner_of_pairs hm)) ha)
 
 private theorem inner_of_elements : ∀ {cs : List Char} {vs : List Value}, Rfc8259.Elements cs vs → Inner cs
   | _, _, .last h => inner_of_val h
@@ -781,7 +781,7 @@ private theorem inner_of_elements : ∀ {cs : List Char} {vs : List Value}, Rfc8
     exact inner_append (inner_ws_closer (.inr (.inr (.inl rfl)))
       (inner_ws_lead (lead_of_elements hr) (inner_of_elements hr) hb) ha) (inner_of_val hv)
 
-private theorem inner_of_members : ∀ {cs : List Char} {ms : List (String × Value)}, Rfc8259.Members cs ms →
+private theorem inner_of_pairs : ∀ {cs : List Char} {ms : List (String × Value)}, Rfc8259.Pairs cs ms →
     Inner cs
   | _, _, .last hk ha hb hv => by
     simp only [List.append_assoc, List.cons_append]
@@ -791,7 +791,7 @@ private theorem inner_of_members : ∀ {cs : List Char} {ms : List (String × Va
     simp only [List.append_assoc, List.cons_append]
     exact inner_append (inner_ws_closer (.inr (.inr (.inr rfl)))
       (inner_ws_lead ((lead_of_val hv).append _) (inner_append
-        (inner_ws_closer (.inr (.inr (.inl rfl))) (inner_ws_lead (lead_of_members hr) (inner_of_members hr) hd) hc)
+        (inner_ws_closer (.inr (.inr (.inl rfl))) (inner_ws_lead (lead_of_pairs hr) (inner_of_pairs hr) hd) hc)
         (inner_of_val hv)) hb) ha)
       (inner_str hk)
 
@@ -884,11 +884,11 @@ private theorem flow_of_val : ∀ {b : List Char} {v : Value}, Rfc8259.Val b v �
   | _, _, .emptyTable hw, _, _, _ => by
     simp only [List.cons_append, List.append_assoc]
     exact .emptyMapping (sep_ws_closer (.inr (.inl rfl)) hw)
-  | _, _, .table ha hm hb hp hs, _, f, _ => by
+  | _, _, .table ha hm hb hp, _, f, _ => by
     simp only [List.cons_append, List.append_assoc]
-    refine .mapping ?_ hp hs
-    rw [sep_ws_lead ha ((lead_of_members hm).append _)]
-    exact pairs_of_members hm _ f hb
+    refine .mapping ?_ hp
+    rw [sep_ws_lead ha ((lead_of_pairs hm).append _)]
+    exact flowPairs_of_pairs hm _ f hb
 
 /-- The elements of a JSON array are the entries of a flow sequence, before its `]`. -/
 private theorem entries_of_elements : ∀ {cs : List Char} {vs : List Value}, Rfc8259.Elements cs vs →
@@ -903,7 +903,7 @@ private theorem entries_of_elements : ∀ {cs : List Char} {vs : List Value}, Rf
     exact entries_of_elements hr w f hw
 
 /-- The members of a JSON object are the entries of a flow mapping, before its `}`. -/
-private theorem pairs_of_members : ∀ {cs : List Char} {ms : List (String × Value)}, Rfc8259.Members cs ms →
+private theorem flowPairs_of_pairs : ∀ {cs : List Char} {ms : List (String × Value)}, Rfc8259.Pairs cs ms →
     ∀ (w f : List Char), Rfc8259.Ws w → FlowPairs 0 (cs ++ (w ++ '}' :: f)) ms f
   | _, _, .last hk ha hb hv, w, f, hw => by
     simp only [List.append_assoc, List.cons_append]
@@ -912,15 +912,15 @@ private theorem pairs_of_members : ∀ {cs : List Char} {ms : List (String × Va
       (sep_ws_closer (.inr (.inl rfl)) hw)
     rw [sep_ws_lead hb ((lead_of_val hv).append _)]
     exact flow_of_val hv true _ (plainRest_closer (.inr (.inr rfl)) hw)
-  | _, _, @Rfc8259.Members.cons _ _ _ _ _ d rest _ _ _ hk ha hb hv hc hd hr, w, f, hw => by
+  | _, _, @Rfc8259.Pairs.cons _ _ _ _ _ d rest _ _ _ hk ha hb hv hc hd hr, w, f, hw => by
     simp only [List.append_assoc, List.cons_append]
     obtain ⟨t, hq, rfl⟩ := quoted?_str (rest := _) hk
     refine .cons (.quoted hq (sep_ws_closer (.inr (.inr (.inr rfl))) ha) ?_)
       (sep_ws_closer (g := d ++ (rest ++ (w ++ '}' :: f))) (.inr (.inr (.inl rfl))) hc) ?_
     · rw [sep_ws_lead hb ((lead_of_val hv).append _)]
       exact flow_of_val hv true _ (plainRest_closer (.inl rfl) hc)
-    · rw [sep_ws_lead hd ((lead_of_members hr).append _)]
-      exact pairs_of_members hr w f hw
+    · rw [sep_ws_lead hd ((lead_of_pairs hr).append _)]
+      exact flowPairs_of_pairs hr w f hw
 
 end
 

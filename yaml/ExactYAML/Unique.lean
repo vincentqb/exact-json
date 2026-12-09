@@ -1,6 +1,7 @@
 module
 
 public import ExactYAML.Grammar
+public import ExactJSON.ValueLaws
 
 /-!
 The relations of `ExactYAML.Grammar` are functional: from a given input, each holds at most one value and leaves at
@@ -11,12 +12,13 @@ public section
 
 namespace ExactJSON.YAML
 
-/-- Two permutations of the same members, each with strictly increasing keys, are equal. -/
-theorem sorted_unique {ms s₁ s₂ : List (String × Value)} (h₁ : s₁.Perm ms) (h₂ : s₂.Perm ms)
-    (k₁ : (s₁.map (·.1)).Pairwise (· < ·)) (k₂ : (s₂.map (·.1)).Pairwise (· < ·)) : s₁ = s₂ :=
-  List.Perm.eq_of_pairwise (le := fun a b => a.1 < b.1)
+/-- Two tables that hold permutations of the same members are equal: each holds them in key order. -/
+theorem members_unique {ms : List (String × Value)} {t₁ t₂ : Members none} (h₁ : t₁.toList.Perm ms)
+    (h₂ : t₂.toList.Perm ms) : t₁ = t₂ :=
+  Members.toList_inj (List.Perm.eq_of_pairwise (le := fun a b => a.1 < b.1)
     (fun _ _ _ _ hab hba => absurd (Std.lt_trans hab hba) Std.lt_irrefl)
-    (List.pairwise_map.mp k₁) (List.pairwise_map.mp k₂) (h₁.trans h₂.symm)
+    (List.pairwise_map.mp (Members.toList_sorted t₁)) (List.pairwise_map.mp (Members.toList_sorted t₂))
+    (h₁.trans h₂.symm))
 
 /-! ### First characters -/
 
@@ -440,10 +442,10 @@ private theorem flowNode_unique : ∀ {n : Int} {f : Bool} {s : List Char} {v : 
       rw [he] at he'
       cases he'
       exact ⟨rfl, rfl⟩
-    | mapping hs' _ _ =>
+    | mapping hs' _ =>
       rw [he] at hs'
       exact (flowPairs_close hs').elim
-  | _, _, _, _, _, .mapping hs hperm hsort => fun h' => by
+  | _, _, _, _, _, .mapping hs hperm => fun h' => by
     have ih := @flowPairs_unique _ _ _ _ hs
     cases h' with
     | plain hp' _ => simp [plain?, plainFirst, indicator] at hp'
@@ -451,9 +453,9 @@ private theorem flowNode_unique : ∀ {n : Int} {f : Bool} {s : List Char} {v : 
     | emptyMapping he' =>
       rw [he'] at hs
       exact (flowPairs_close hs).elim
-    | mapping hs' hperm' hsort' =>
+    | mapping hs' hperm' =>
       obtain ⟨rfl, rfl⟩ := ih hs'
-      rw [sorted_unique hperm hperm' hsort hsort']
+      rw [members_unique hperm hperm']
       exact ⟨rfl, rfl⟩
 
 private theorem flowEntries_unique : ∀ {n : Int} {s : List Char} {xs : List Value} {r : List Char},
@@ -650,7 +652,7 @@ private theorem blockLines_unique : ∀ {n : Int} {out : Bool} {s : List Char} {
       cases hl'
       exact ⟨rfl, rfl⟩
     | sequence hs' _ _ => exact (literal_sequence hp hs').elim
-    | mapping _ hm' _ _ => exact (literal_mapping hp hm').elim
+    | mapping _ hm' _ => exact (literal_mapping hp hm').elim
     | flow hp' hf' _ =>
       rw [hp] at hp'
       cases hp'
@@ -663,17 +665,17 @@ private theorem blockLines_unique : ∀ {n : Int} {out : Bool} {s : List Char} {
     | sequence _ _ hf' =>
       obtain ⟨rfl, rfl⟩ := ih hf'
       exact ⟨rfl, rfl⟩
-    | mapping _ hm' _ _ => exact (sequence_mapping hs hm').elim
+    | mapping _ hm' _ => exact (sequence_mapping hs hm').elim
     | flow hp' hf' _ => exact (sequence_flow hs hp' hf').elim
     | empty he' => exact (sequence_empty hs hi he').elim
-  | _, _, _, _, _, .mapping hi hm hperm hsort => fun h' => by
+  | _, _, _, _, _, .mapping hi hm hperm => fun h' => by
     have ih := @mapFrom_unique _ _ _ _ hm
     cases h' with
     | literal hp' _ => exact (literal_mapping hp' hm).elim
     | sequence hs' _ _ => exact (sequence_mapping hs' hm).elim
-    | mapping _ hm' hperm' hsort' =>
+    | mapping _ hm' hperm' =>
       obtain ⟨rfl, rfl⟩ := ih hm'
-      rw [sorted_unique hperm hperm' hsort hsort']
+      rw [members_unique hperm hperm']
       exact ⟨rfl, rfl⟩
     | flow hp' hf' hr' => exact (mapping_flow hm hp' hf' hr').elim
     | empty he' => exact (mapping_empty hi hm he').elim
@@ -685,7 +687,7 @@ private theorem blockLines_unique : ∀ {n : Int} {out : Bool} {s : List Char} {
       cases hp
       exact (flowNode_bar hf).elim
     | sequence hs' _ _ => exact (sequence_flow hs' hp hf).elim
-    | mapping _ hm' _ _ => exact (mapping_flow hm' hp hf hr).elim
+    | mapping _ hm' _ => exact (mapping_flow hm' hp hf hr).elim
     | flow hp' hf' hr' =>
       rw [hp] at hp'
       cases hp'
@@ -698,7 +700,7 @@ private theorem blockLines_unique : ∀ {n : Int} {out : Bool} {s : List Char} {
     cases h' with
     | literal hp' _ => exact (literal_empty hp' he).elim
     | sequence hs' hi' _ => exact (sequence_empty hs' hi' he).elim
-    | mapping hi' hm' _ _ => exact (mapping_empty hi' hm' he).elim
+    | mapping hi' hm' _ => exact (mapping_empty hi' hm' he).elim
     | flow hp' hf' _ => exact (flow_empty hp' hf' he).elim
     | empty _ => exact ⟨rfl, rfl⟩
 
@@ -733,22 +735,22 @@ private theorem seqEntry_unique : ∀ {k : Nat} {s : List Char} {v : Value} {r :
     | sequence _ _ hf' =>
       obtain ⟨rfl, rfl⟩ := ih hf'
       exact ⟨rfl, rfl⟩
-    | mapping _ hm' _ _ => exact (sequence_mapping hs hm').elim
+    | mapping _ hm' _ => exact (sequence_mapping hs hm').elim
     | node hb' => exact (sequence_node hs hb').elim
-  | _, _, _, _, .mapping _ hm hperm hsort => fun h' => by
+  | _, _, _, _, .mapping _ hm hperm => fun h' => by
     have ih := @mapFrom_unique _ _ _ _ hm
     cases h' with
     | sequence _ hs' _ => exact (sequence_mapping hs' hm).elim
-    | mapping _ hm' hperm' hsort' =>
+    | mapping _ hm' hperm' =>
       obtain ⟨rfl, rfl⟩ := ih hm'
-      rw [sorted_unique hperm hperm' hsort hsort']
+      rw [members_unique hperm hperm']
       exact ⟨rfl, rfl⟩
     | node hb' => exact (mapping_node hm hb').elim
   | _, _, _, _, .node hb => fun h' => by
     have ih := @blockAfter_unique _ _ _ _ _ hb
     cases h' with
     | sequence _ hs' _ => exact (sequence_node hs' hb).elim
-    | mapping _ hm' _ _ => exact (mapping_node hm' hb).elim
+    | mapping _ hm' _ => exact (mapping_node hm' hb).elim
     | node hb' => exact ih hb'
 
 private theorem mapFrom_unique : ∀ {k : Nat} {s : List Char} {ms : List (String × Value)} {r : List Char},

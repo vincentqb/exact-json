@@ -1,7 +1,7 @@
 module
 
 public import ExactYAML.Lex
-public import ExactJSON.Scanner
+public import ExactJSON.Rfc8259Reader
 public import ExactJSON.TextReader
 
 /-!
@@ -14,9 +14,9 @@ called on, and `s`, no longer, where it reads, so that what it leaves is no long
 
 namespace ExactJSON.YAML
 
-/-- The table of the members `ms`, in key order, unless a key repeats. -/
+/-- The table of the members `ms`, as RFC 8259's reader builds it: in key order, unless a key repeats. -/
 def table? (ms : List (String × Value)) : Option Value :=
-  if keysIncrease ((Scan.sortMembers ms).map (·.1)) then some (.table (Scan.sortMembers ms).toArray) else none
+  (Rfc8259.table ms).toOption
 
 mutual
 
@@ -39,7 +39,7 @@ def flowNode (n : Int) (inFlow : Bool) (d : Nat) (s₀ s : List Char) (hs : s.le
     if d = 0 then none
     else
       match h : sep n t with
-      | '}' :: r => some (.table #[], ⟨r, by have := sep_lt h; simp only [List.length_cons] at hs; omega⟩)
+      | '}' :: r => some (.table .nil, ⟨r, by have := sep_lt h; simp only [List.length_cons] at hs; omega⟩)
       | _ =>
         have hw : (sep n t).length < ('{' :: t).length := by
           have := sep_length n t

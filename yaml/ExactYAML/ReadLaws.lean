@@ -36,44 +36,20 @@ theorem isSome_orElse_right {α : Type} {a : Option α} {f : Unit → Option α}
   | none => exact h
   | some => rfl
 
-private theorem pairwise_sortMembers (ms : List (String × Value)) :
-    (Scan.sortMembers ms).Pairwise (fun a b => a.1 ≤ b.1) := by
-  rw [Scan.sortMembers_eq_mergeSort]
-  exact (List.pairwise_mergeSort (le := fun a b : String × Value => decide (a.1 ≤ b.1))
-    (fun _ _ _ hab hbc => decide_eq_true (Std.le_trans (of_decide_eq_true hab) (of_decide_eq_true hbc)))
-    (fun a b => by
-      rcases (Std.le_total : a.1 ≤ b.1 ∨ b.1 ≤ a.1) with h | h
-      · simp [h]
-      · simp [h]) ms).imp of_decide_eq_true
-
-theorem sortMembers_perm (ms : List (String × Value)) : (Scan.sortMembers ms).Perm ms := by
-  rw [Scan.sortMembers_eq_mergeSort]
-  exact List.mergeSort_perm ms _
-
-/-- The members in key order, with no key twice, are those that `sortMembers` gives. -/
-theorem sortMembers_eq_of {ms sorted : List (String × Value)} (hperm : sorted.Perm ms)
-    (hs : (sorted.map (·.1)).Pairwise (· < ·)) : Scan.sortMembers ms = sorted := by
-  have hlt : sorted.Pairwise (fun a b => a.1 < b.1) := List.pairwise_map.mp hs
-  have hnd : (sorted.map (·.1)).Nodup := hs.imp Std.ne_of_lt
-  refine List.Perm.eq_of_pairwise (le := fun a b : String × Value => a.1 ≤ b.1) (fun a b ha hb hab hba => ?_)
-    (pairwise_sortMembers ms) (hlt.imp Std.le_of_lt) ((sortMembers_perm ms).trans hperm.symm)
-  have ha' : a ∈ sorted := hperm.symm.subset ((sortMembers_perm ms).subset ha)
-  exact eq_of_mem_of_key hnd ha' hb (Std.le_antisymm hab hba)
-
 theorem table?_some {ms : List (String × Value)} {v : Value} (h : table? ms = some v) :
-    ∃ sorted : List (String × Value), v = .table sorted.toArray ∧ sorted.Perm ms ∧
-      (sorted.map (·.1)).Pairwise (· < ·) := by
+    ∃ t : Members none, v = .table t ∧ t.toList.Perm ms := by
   unfold table? at h
-  split at h
-  · rename_i hk
-    simp only [Option.some.injEq] at h
-    exact ⟨Scan.sortMembers ms, h.symm, sortMembers_perm ms, (keysIncrease_iff _).mp hk⟩
-  · cases h
+  cases ht : Rfc8259.table ms with
+  | error => simp [ht, Except.toOption] at h
+  | ok w =>
+    simp only [ht, Except.toOption, Option.some.injEq] at h
+    subst h
+    exact table_sound ht
 
-theorem table?_of {ms sorted : List (String × Value)} (hperm : sorted.Perm ms)
-    (hs : (sorted.map (·.1)).Pairwise (· < ·)) : table? ms = some (.table sorted.toArray) := by
-  unfold table?
-  rw [sortMembers_eq_of hperm hs, ite_eq_left ((keysIncrease_iff _).mpr hs)]
+theorem table?_of {ms : List (String × Value)} {t : Members none} (hperm : t.toList.Perm ms) :
+    table? ms = some (.table t) := by
+  rw [table?, table_perm hperm]
+  rfl
 
 theorem depth_array_le {xs : List Value} {d : Nat} (h : ∀ x ∈ xs, x.depth ≤ d) :
     (Value.array xs.toArray).depth ≤ d + 1 := by
@@ -81,10 +57,10 @@ theorem depth_array_le {xs : List Value} {d : Nat} (h : ∀ x ∈ xs, x.depth �
   have := itemsDepth_le h
   omega
 
-theorem depth_table_le {ms sorted : List (String × Value)} {d : Nat} (hp : sorted.Perm ms)
-    (h : ∀ m ∈ ms, m.2.depth ≤ d) : (Value.table sorted.toArray).depth ≤ d + 1 := by
-  show membersDepth sorted + 1 ≤ d + 1
-  have := membersDepth_le (d := d) (ms := sorted) fun m hm => h m (hp.subset hm)
+theorem depth_table_le {ms : List (String × Value)} {t : Members none} {d : Nat} (hp : t.toList.Perm ms)
+    (h : ∀ m ∈ ms, m.2.depth ≤ d) : (Value.table t).depth ≤ d + 1 := by
+  show membersDepth t + 1 ≤ d + 1
+  have := Members.depth_le t fun m hm => h m (hp.subset hm)
   omega
 
 theorem depth_array_items {xs : List Value} {d : Nat} (h : (Value.array xs.toArray).depth ≤ d) :
@@ -92,10 +68,10 @@ theorem depth_array_items {xs : List Value} {d : Nat} (h : (Value.array xs.toArr
   change itemsDepth xs + 1 ≤ d at h
   exact ⟨by omega, fun x hx => by have := le_itemsDepth hx; omega⟩
 
-theorem depth_table_members {ms sorted : List (String × Value)} {d : Nat} (hp : sorted.Perm ms)
-    (h : (Value.table sorted.toArray).depth ≤ d) : d ≠ 0 ∧ ∀ m ∈ ms, m.2.depth ≤ d - 1 := by
-  change membersDepth sorted + 1 ≤ d at h
-  exact ⟨by omega, fun m hm => by have := le_membersDepth (hp.symm.subset hm); omega⟩
+theorem depth_table_members {ms : List (String × Value)} {t : Members none} {d : Nat} (hp : t.toList.Perm ms)
+    (h : (Value.table t).depth ≤ d) : d ≠ 0 ∧ ∀ m ∈ ms, m.2.depth ≤ d - 1 := by
+  change membersDepth t + 1 ≤ d at h
+  exact ⟨by omega, fun m hm => by have := Members.le_depth t m (hp.symm.subset hm); omega⟩
 
 theorem numberOf_depth (negative : Bool) (whole : List Char) (fraction : Option (List Char)) (exponent : Option Int) :
     (Rfc8259.numberOf negative whole fraction exponent).depth = 0 := by
@@ -199,9 +175,8 @@ theorem flowNode_sound {n : Int} {inFlow : Bool} {d : Nat} {s₀ s : List Char} 
         obtain ⟨ms, hys, hP, hdm⟩ := flowPairs_sound he
         simp only [List.reverse_nil, List.nil_append] at hys
         subst hys
-        obtain ⟨sorted, rfl, hperm, hkeys⟩ := table?_some ht
-        exact ⟨.mapping hP hperm hkeys,
-          by have := depth_table_le hperm hdm; omega⟩
+        obtain ⟨t, rfl, hperm⟩ := table?_some ht
+        exact ⟨.mapping hP hperm, by have := depth_table_le hperm hdm; omega⟩
   · rcases orElse_eq_some h with h | ⟨-, h⟩
     · split at h
       · rename_i t r' hq
@@ -445,8 +420,8 @@ theorem blockLines_sound {n : Int} {out : Bool} {d : Nat} {s₀ s : List Char} {
       obtain ⟨ms, hys, hM, hdm⟩ := mapFrom_sound he
       simp only [List.reverse_nil, List.nil_append] at hys
       subst hys
-      obtain ⟨sorted, rfl, hperm, hkeys⟩ := table?_some ht
-      exact ⟨.mapping hc.1 hM hperm hkeys, by have := depth_table_le hperm hdm; omega⟩
+      obtain ⟨t, rfl, hperm⟩ := table?_some ht
+      exact ⟨.mapping hc.1 hM hperm, by have := depth_table_le hperm hdm; omega⟩
     · cases h
   rcases orElse_eq_some h with h | ⟨-, h⟩
   · split at h
@@ -542,8 +517,8 @@ theorem seqEntry_sound {k d : Nat} {s₀ s : List Char} {hs : s.length ≤ s₀.
       obtain ⟨ms, hys, hM, hdm⟩ := mapFrom_sound he
       simp only [List.reverse_nil, List.nil_append] at hys
       subst hys
-      obtain ⟨sorted, rfl, hperm, hkeys⟩ := table?_some ht
-      exact ⟨.mapping hc.1 hM hperm hkeys, by have := depth_table_le hperm hdm; omega⟩
+      obtain ⟨t, rfl, hperm⟩ := table?_some ht
+      exact ⟨.mapping hc.1 hM hperm, by have := depth_table_le hperm hdm; omega⟩
     · cases h
   · obtain ⟨hB, hd⟩ := blockAfter_sound h
     exact ⟨.node hB, hd⟩
@@ -726,8 +701,8 @@ theorem flowNode_complete {n : Int} {inFlow : Bool} {s r : List Char} {v : Value
     · rfl
     · rename_i hne
       exact absurd hsep (hne _)
-  | mapping hP hperm hkeys =>
-    rename_i t ms sorted
+  | mapping hP hperm =>
+    rename_i t ms _
     obtain ⟨hd0, hms⟩ := depth_table_members hperm hd
     rw [flowNode.eq_2, ite_eq_right hd0]
     split
@@ -740,7 +715,7 @@ theorem flowNode_complete {n : Int} {inFlow : Bool} {s r : List Char} {v : Value
       have hP' : FlowPairs n (sep n t) ms r := hP
       obtain ⟨hr, he⟩ := flowPairs_eq hP' (flowPairs_complete hP' hms s₀ _ [])
       rw [he]
-      simp [table?_of hperm hkeys]
+      simp [table?_of hperm]
 termination_by (s.length, 0)
 decreasing_by
   all_goals
@@ -1043,8 +1018,8 @@ theorem blockLines_complete {n : Int} {out : Bool} {s r : List Char} {v : Value}
     have hlt : (s.drop (indentOf s)).length ≤ s.length := drop_indentOf_le s
     rw [Option.isSome_map]
     exact seqFrom_complete hS hxs s₀ _ []
-  | mapping hind hM hperm hkeys =>
-    rename_i ms sorted
+  | mapping hind hM hperm =>
+    rename_i ms _
     apply isSome_orElse_right
     dsimp only
     apply isSome_orElse_right
@@ -1054,7 +1029,7 @@ theorem blockLines_complete {n : Int} {out : Bool} {s r : List Char} {v : Value}
     have hlt : (s.drop (indentOf s)).length ≤ s.length := drop_indentOf_le s
     obtain ⟨hr, he⟩ := mapFrom_eq hM (mapFrom_complete hM hms s₀ _ [])
     rw [he]
-    simp [table?_of hperm hkeys]
+    simp [table?_of hperm]
   | flow hp hN hr =>
     rename_i t u w
     apply isSome_orElse_right
@@ -1144,8 +1119,8 @@ theorem seqEntry_complete {k : Nat} {s r : List Char} {v : Value} (h : SeqEntry 
     dsimp only
     rw [Option.isSome_map]
     exact seqFrom_complete hS hxs s₀ _ []
-  | mapping hm hM hperm hkeys =>
-    rename_i ms sorted
+  | mapping hm hM hperm =>
+    rename_i ms _
     apply isSome_orElse_right
     dsimp only
     apply isSome_orElse_left
@@ -1154,7 +1129,7 @@ theorem seqEntry_complete {k : Nat} {s r : List Char} {v : Value} (h : SeqEntry 
     have hlt : (s.drop (indentOf s)).length < s.length := drop_indentOf_length hm
     obtain ⟨hr, he⟩ := mapFrom_eq hM (mapFrom_complete hM hms s₀ _ [])
     rw [he]
-    simp [table?_of hperm hkeys]
+    simp [table?_of hperm]
   | node hB =>
     apply isSome_orElse_right
     dsimp only
