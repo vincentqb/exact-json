@@ -114,7 +114,8 @@ def rfc6901 : String :=
 #guard applies "{\"foo\": [\"bar\", \"qux\", \"baz\"]}" "[{\"op\": \"remove\", \"path\": \"/foo/1\"}]" ==
   canonical "{\"foo\": [\"bar\", \"baz\"]}"
 -- A.5. Replacing a Value
-#guard applies "{\"baz\": \"qux\", \"foo\": \"bar\"}" "[{\"op\": \"replace\", \"path\": \"/baz\", \"value\": \"boo\"}]" ==
+#guard applies "{\"baz\": \"qux\", \"foo\": \"bar\"}"
+    "[{\"op\": \"replace\", \"path\": \"/baz\", \"value\": \"boo\"}]" ==
   canonical "{\"baz\": \"boo\", \"foo\": \"bar\"}"
 -- A.6. Moving a Value
 #guard applies "{\"foo\": {\"bar\": \"baz\", \"waldo\": \"fred\"}, \"qux\": {\"corge\": \"grault\"}}"
@@ -126,7 +127,8 @@ def rfc6901 : String :=
   canonical "{\"foo\": [\"all\", \"cows\", \"eat\", \"grass\"]}"
 -- A.8. Testing a Value: Success
 #guard applies "{\"baz\": \"qux\", \"foo\": [\"a\", 2, \"c\"]}"
-    "[{\"op\": \"test\", \"path\": \"/baz\", \"value\": \"qux\"}, {\"op\": \"test\", \"path\": \"/foo/1\", \"value\": 2}]" ==
+    "[{\"op\": \"test\", \"path\": \"/baz\", \"value\": \"qux\"},\
+      {\"op\": \"test\", \"path\": \"/foo/1\", \"value\": 2}]" ==
   canonical "{\"baz\": \"qux\", \"foo\": [\"a\", 2, \"c\"]}"
 -- A.9. Testing a Value: Error
 #guard applies "{\"baz\": \"qux\"}" "[{\"op\": \"test\", \"path\": \"/baz\", \"value\": \"bar\"}]" == none
@@ -140,7 +142,8 @@ def rfc6901 : String :=
 #guard applies "{\"foo\": \"bar\"}" "[{\"op\": \"add\", \"path\": \"/baz/bat\", \"value\": \"qux\"}]" == none
 -- A.13. Invalid JSON Patch Document: the member `op` twice, which the JSON reader refuses.
 #guard (whyPatch "[{\"op\": \"add\", \"path\": \"/baz\", \"value\": \"qux\", \"op\": \"remove\"}]").isSome
-#guard applies "{\"foo\": \"bar\"}" "[{\"op\": \"add\", \"path\": \"/baz\", \"value\": \"qux\", \"op\": \"remove\"}]" == none
+#guard applies "{\"foo\": \"bar\"}"
+    "[{\"op\": \"add\", \"path\": \"/baz\", \"value\": \"qux\", \"op\": \"remove\"}]" == none
 -- A.14. ~ Escape Ordering
 #guard applies "{\"/\": 9, \"~1\": 10}" "[{\"op\": \"test\", \"path\": \"/~01\", \"value\": 10}]" ==
   canonical "{\"/\": 9, \"~1\": 10}"
@@ -150,8 +153,9 @@ def rfc6901 : String :=
 #guard applies "{\"foo\": [\"bar\"]}" "[{\"op\": \"add\", \"path\": \"/foo/-\", \"value\": [\"abc\", \"def\"]}]" ==
   canonical "{\"foo\": [\"bar\", [\"abc\", \"def\"]]}"
 
--- Each operation at the root: `add` and `replace` give their value, `remove` fails, `move` and `copy` to the root give
--- the part at their source, and `test` compares the whole document. A failure anywhere fails the patch whole.
+-- Operations at the root: `add` and `replace` give their value, `remove` fails, `move` and `copy` to the root give the
+-- part at their source, and `test` compares the whole document. `move` fails from the root elsewhere and from a part
+-- into its own child, and leaves the document as it is to the place it is from. A failure fails the patch whole.
 #guard applies "{\"a\": 1}" "[{\"op\": \"add\", \"path\": \"\", \"value\": [1]}]" == some "[1]"
 #guard applies "{\"a\": 1}" "[{\"op\": \"replace\", \"path\": \"\", \"value\": null}]" == some "null"
 #guard applies "{\"a\": 1}" "[{\"op\": \"remove\", \"path\": \"\"}]" == none
@@ -159,13 +163,16 @@ def rfc6901 : String :=
 #guard applies "{\"a\": {\"b\": 2}}" "[{\"op\": \"move\", \"from\": \"/a\", \"path\": \"\"}]" == some "{\"b\":2}"
 #guard applies "{\"a\": {\"b\": 2}}" "[{\"op\": \"move\", \"from\": \"\", \"path\": \"/a\"}]" == none
 #guard applies "{\"a\": {\"b\": 2}}" "[{\"op\": \"move\", \"from\": \"\", \"path\": \"\"}]" == some "{\"a\":{\"b\":2}}"
-#guard applies "{\"a\": {\"b\": 2}}" "[{\"op\": \"move\", \"from\": \"/a\", \"path\": \"/a\"}]" == some "{\"a\":{\"b\":2}}"
+#guard applies "{\"a\": {\"b\": 2}}"
+    "[{\"op\": \"move\", \"from\": \"/a\", \"path\": \"/a\"}]" == some "{\"a\":{\"b\":2}}"
 #guard applies "{\"a\": {\"b\": 2}}" "[{\"op\": \"move\", \"from\": \"/a\", \"path\": \"/a/c\"}]" == none
 #guard applies "{\"a\": {\"b\": 2}}" "[{\"op\": \"test\", \"path\": \"\", \"value\": {\"a\": {\"b\": 2}}}]" ==
   some "{\"a\":{\"b\":2}}"
-#guard applies "{\"a\": 1}" "[{\"op\": \"add\", \"path\": \"/b\", \"value\": 2}, {\"op\": \"remove\", \"path\": \"/c\"}]" ==
+#guard applies "{\"a\": 1}"
+    "[{\"op\": \"add\", \"path\": \"/b\", \"value\": 2}, {\"op\": \"remove\", \"path\": \"/c\"}]" ==
   none
-#guard applies "[1, 2]" "[{\"op\": \"add\", \"path\": \"/2\", \"value\": 3}, {\"op\": \"add\", \"path\": \"/0\", \"value\": 0}]" ==
+#guard applies "[1, 2]"
+    "[{\"op\": \"add\", \"path\": \"/2\", \"value\": 3}, {\"op\": \"add\", \"path\": \"/0\", \"value\": 0}]" ==
   some "[0,1,2,3]"
 #guard applies "[1, 2]" "[{\"op\": \"add\", \"path\": \"/3\", \"value\": 3}]" == none
 #guard applies "[1, 2]" "[{\"op\": \"replace\", \"path\": \"/2\", \"value\": 3}]" == none
@@ -188,7 +195,8 @@ def rfc6901 : String :=
   some "[0]: from: expected a JSON Pointer, found string \"/~2\", in which a ~ is followed by neither 0 nor 1"
 #guard whyPatch "[{\"op\": \"add\", \"path\": 3, \"value\": 1}]" ==
   some "[0]: path: expected a JSON Pointer, found integer 3"
-#guard whyPatch "[{\"op\": \"remove\", \"path\": \"/a\"}, 1]" == some "[1]: expected a table (Operation), found integer 1"
+#guard whyPatch "[{\"op\": \"remove\", \"path\": \"/a\"}, 1]" ==
+  some "[1]: expected a table (Operation), found integer 1"
 #guard whyPatch "{\"op\": \"remove\", \"path\": \"/a\"}" ==
   some "expected an array, found table {\"op\":\"remove\",\"path\":\"/a\"}"
 #guard (readPatch "[{\"op\": \"remove\", \"path\": \"/a\", \"value\": 1, \"from\": 2}]").toOption ==
@@ -231,7 +239,8 @@ def rfc6901 : String :=
   some "[{\"op\":\"replace\",\"path\":\"/a~1b/m~0n\",\"value\":2}]"
 #guard diffs "{}" "{\"b\":2,\"a\":1}" ==
   some "[{\"op\":\"add\",\"path\":\"/a\",\"value\":1},{\"op\":\"add\",\"path\":\"/b\",\"value\":2}]"
-#guard diffs "{\"b\":2,\"a\":1}" "{}" == some "[{\"op\":\"remove\",\"path\":\"/a\"},{\"op\":\"remove\",\"path\":\"/b\"}]"
+#guard diffs "{\"b\":2,\"a\":1}" "{}" ==
+  some "[{\"op\":\"remove\",\"path\":\"/a\"},{\"op\":\"remove\",\"path\":\"/b\"}]"
 -- Arrays: the diff below each index up to the shorter length, then a `remove` of each further item of the first,
 -- from the highest index down, or an `add` of each further item of the second, in increasing order.
 #guard diffs "[1,2,3,4]" "[1]" ==
