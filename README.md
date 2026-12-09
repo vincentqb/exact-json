@@ -102,7 +102,7 @@ compares it with toml-test.
 
 ## JSON Patch
 
-[`patch/`](patch) is a fifth package, `exactjson_patch`, with its own challenge,
+[`patch/`](patch) is a sixth package, `exactjson_patch`, with its own challenge,
 [`patch/Patch/Challenge.lean`](patch/Patch/Challenge.lean), and no program. Its spec states JSON Pointer (RFC 6901,
 `Value.at?`), JSON Patch (RFC 6902, `Value.patch`) and JSON Merge Patch (RFC 7396, `Value.mergePatch`) on ExactJSON
 values. A pointer's text parses as the pointer it is the text of (`Pointer.parse?`), and an operation reads from the
