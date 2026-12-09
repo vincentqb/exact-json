@@ -15,7 +15,11 @@ array at an index or at its end (-), remove and replace need the part they name,
 it elsewhere, copy adds a copy, and test succeeds when the part is its value. A merge patch (Value.mergePatch) is \
 RFC 7396's MergePatch. The diff of two values (Value.diff) is a patch that makes the first the second; it is empty \
 for a value and itself, and the diff of values that differ in one place is the diff of what that place holds in \
-each, below it."""
+each, below it. It is the canonical diff (Value.diffSpec): two tables give, for each key of the first in key order, \
+the diff of what the key holds in each, below it, or its removal, then the addition of each member of the second \
+whose key the first lacks; two arrays give the diff of the items at each index both have, then the removal of the \
+first's further items from the last down, or the addition of the second's further items in order; any other two \
+values give the second in place of the first, or nothing when they are equal."""
 authors = ["Vincent Quenneville-Bélair"]
 license = "none yet: the repository has no LICENSE file"
 responsible_maintainers = ["Vincent Quenneville-Bélair"]
@@ -50,8 +54,8 @@ Proved of the package's definitions: the headlines of Patch/Challenge.lean, each
 rejects a wrong implementation, on top of ExactJSON's values and their equality. The meaning of pointers, \
 operations, patches and merge patches is the definitions of ExactJSONPatch/Spec.lean, which transcribe the RFCs; \
 the tests check them against the RFCs' examples. Assumed: no world claims, since the package has no native code. \
-Not claimed: how large a diff is beyond the laws it states; a pointer as a URI fragment (RFC 6901, section 6); \
-or the time and memory anything takes."""
+Not claimed: that the canonical diff is the smallest patch by any measure; a pointer as a URI fragment (RFC 6901, \
+section 6); or the time and memory anything takes."""
 sorry_count = 0
 sorry_in_definitions = 0
 axioms = []
@@ -160,6 +164,13 @@ note = "The diff from a value to itself has no operations."
 
 [[alignment.statements]]
 source = "headline"
+lean = "ExactJSON.diff_eq"
+module = "Patch.Challenge"
+status = "proved"
+note = "The diff is the canonical diff that Value.diffSpec spells out, by the two values' structure."
+
+[[alignment.statements]]
+source = "headline"
 lean = "ExactJSON.diff_local"
 module = "Patch.Challenge"
 status = "proved"
@@ -201,6 +212,13 @@ lean = "ExactJSON.diff_self_rejects_root"
 module = "Patch.Challenge"
 status = "proved"
 note = "diff_self rejects a diff that always replaces the whole value."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.diff_eq_rejects_root"
+module = "Patch.Challenge"
+status = "proved"
+note = "diff_eq rejects a diff that always replaces the whole value."
 
 [[alignment.statements]]
 source = "kill"

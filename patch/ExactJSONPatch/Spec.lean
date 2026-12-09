@@ -172,6 +172,38 @@ def Value.patch (v : Value) (ops : Array Operation) : Option Value := ops.foldlM
 
 mutual
 
+/-- The canonical diff from `a` to `b`, which `Value.diff` is: for two tables, for each member of the first in key
+order, the diff of what its key holds in each, below the key, or its removal when the second lacks the key, then the
+addition of each member of the second whose key the first lacks, in key order; for two arrays, the diff of the items
+at each index that both have, below the index, then the removal of each further item of the first, from the highest
+index down, or the addition of each further item of the second at its index, in increasing order; for any other two
+values, nothing when they are equal, and else the second in place of the whole first. -/
+def Value.diffSpec : Value → Value → Array Operation
+  | .table ms, .table ns =>
+    membersDiff ms ns ++
+      ((ns.toList.filter fun m => ((Value.table ms).get? m.1).isNone).map fun m => Operation.add ⟨[m.1]⟩ m.2).toArray
+  | .array ⟨xs⟩, .array ⟨ys⟩ => itemsDiff 0 xs ys
+  | a, b => if a = b then #[] else #[.replace ⟨[]⟩ b]
+
+/-- For each member of the first table, from `ms` on, the diff of what its key holds in the first and in the second,
+whose members are `ns`, below the key; or its removal when the second lacks the key. -/
+def membersDiff {lo : Option String} : Members lo → Members none → Array Operation
+  | .nil, _ => #[]
+  | .cons k _ x rest, ns =>
+    (match (Value.table ns).get? k with
+      | some y => (Value.diffSpec x y).map (·.under ⟨[k]⟩)
+      | none => #[.remove ⟨[k]⟩]) ++ membersDiff rest ns
+
+/-- The diff of the items `xs` of one array and `ys` of another, the first of each at the index `i`. -/
+def itemsDiff (i : Nat) : List Value → List Value → Array Operation
+  | x :: xs, y :: ys => (Value.diffSpec x y).map (·.under ⟨[toString i]⟩) ++ itemsDiff (i + 1) xs ys
+  | xs, [] => ((List.range xs.length).reverse.map fun j => Operation.remove ⟨[toString (i + j)]⟩).toArray
+  | [], ys => (((List.range ys.length).zip ys).map fun (j, y) => Operation.add ⟨[toString (i + j)]⟩ y).toArray
+
+end
+
+mutual
+
 /-- RFC 7396's MergePatch of `target` by `patch` (section 2): a patch that is a table makes a table of the target's
 members, none when the target is not a table, with each of its own members merged in turn; any other patch is the
 result whole. -/

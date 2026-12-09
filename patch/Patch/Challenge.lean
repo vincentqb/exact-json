@@ -33,6 +33,9 @@ theorem diff_patch (a b : Value) : a.patch (a.diff b) = some b := by
 theorem diff_self (a : Value) : a.diff a = #[] := by
   sorry
 
+theorem diff_eq (a b : Value) : a.diff b = a.diffSpec b := by
+  sorry
+
 theorem diff_local (a b x y : Value) (p : Pointer) (hx : a.at? p = some x) (hb : a.replace? p y = some b) :
     a.diff b = (x.diff y).map (·.under p) := by
   sorry
@@ -51,6 +54,9 @@ theorem diff_patch_rejects_empty : kill diff_patch (Value.diff := fun _ _ => #[]
   sorry
 
 theorem diff_self_rejects_root : kill diff_self (Value.diff := fun _ b => #[.replace ⟨[]⟩ b]) := by
+  sorry
+
+theorem diff_eq_rejects_root : kill diff_eq (Value.diff := fun _ b => #[.replace ⟨[]⟩ b]) := by
   sorry
 
 theorem diff_local_rejects_root :
