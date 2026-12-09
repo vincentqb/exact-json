@@ -4,9 +4,9 @@ public import ExactJSON.Rfc8259
 
 /-!
 The value of digits read one at a time, as the readers read a number's digits: a `DigitAcc` holds them in chunks, in a
-list, so that pushing a digit takes constant time even where the accumulator is shared, as it is in the state of a
-reader that is kept while the reader steps; and `value` combines the chunks at powers of the base that it computes once
-each, by squaring, in time about linear in the number of digits and in memory about that of the value. Pushing digits
+list, so that pushing a digit takes constant time whether or not the accumulator is shared, with no reader relying on
+holding it alone; and `value` combines the chunks at powers of the base that it computes once each, by squaring, in
+time about linear in the number of digits and in memory about that of the value. Pushing digits
 computes what folding `n * b + d` over them computes (`value_foldl`), and so what `Rfc8259.digitsValue` gives decimal
 digits (`value_digits`) and `Rfc8259.numberOf` a number (`numberOf_acc`).
 -/
