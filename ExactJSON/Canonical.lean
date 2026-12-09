@@ -8,23 +8,16 @@ namespace ExactJSON
 
 namespace Decimal
 
-def zeros (n : Nat) : List Char := List.replicate n '0'
-
+/-- The text of a decimal: the digits of its mantissa, each once and none added, with a point among them or at
+their edge when its exponent puts one there, and the `0` that JSON then needs on a side with no digit (`0.5`,
+`1.0`, `37.7749`); otherwise the digits, `e` and the exponent (`1e1`, `5e-2`, `625e-4`). -/
 def text (d : Decimal) : String :=
-  if d.digits = 0 then "0.0"
-  else
-    let sign : List Char := if d.negative then ['-'] else []
-    let ds := Nat.toDigits 10 d.digits
-    let n := ds.length
-    let sci : Int := d.exponent + n - 1
-    let body : List Char :=
-      if -4 ≤ sci ∧ sci < 16 then
-        if sci ≥ n - 1 then ds ++ zeros (sci - (n - 1) : Int).toNat ++ ['.', '0']
-        else if 0 ≤ sci then ds.take (sci.toNat + 1) ++ ['.'] ++ ds.drop (sci.toNat + 1)
-        else ['0', '.'] ++ zeros ((-sci).toNat - 1) ++ ds
-      else
-        ds.take 1 ++ ['.'] ++ (if n = 1 then ['0'] else ds.drop 1) ++ ['e'] ++ (toString sci).toList
-    String.ofList (sign ++ body)
+  let ds := Nat.toDigits 10 d.digits
+  let point : Int := ds.length + d.exponent
+  let orZero (cs : List Char) : List Char := if cs = [] then ['0'] else cs
+  String.ofList <| (if d.negative then ['-'] else []) ++
+    if 0 ≤ point ∧ d.exponent ≤ 0 then orZero (ds.take point.toNat) ++ '.' :: orZero (ds.drop point.toNat)
+    else ds ++ 'e' :: (toString d.exponent).toList
 
 end Decimal
 

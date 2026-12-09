@@ -12,7 +12,9 @@ so that a zero has no sign. A canonical text is a JSON text that \
 writing what it holds gives back. A value's text is write of its parts: in strings, escapes for the quotation \
 mark, the backslash and the characters mustEscape names, those JSON requires escaped (below U+0020) and the rest \
 of Unicode's categories Cc, Zl and Zp (U+007F to U+009F, U+2028, U+2029), and no others, so that a text is one \
-line of printable text; an integer in decimal, a decimal laid out by Decimal.text, keys as they come. That text \
+line of printable text; an integer in decimal, a decimal as the digits of its mantissa, each once, with a point \
+among them or at their edge where its exponent puts it and a 0 on a side with no digit, and otherwise followed \
+by e and its exponent (Decimal.text), keys as they come. That text \
 is JSON exactly when no table in the value repeats a key (Value.Distinct), and holds the value with every \
 table's members sorted by key (Value.sorted); no text holds a character that mustEscape names. Reading takes \
 the UTF-8 encoding of a JSON text as the value it holds (Holds), when that value is no deeper than a given \
