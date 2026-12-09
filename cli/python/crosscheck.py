@@ -1,19 +1,22 @@
 """Cross-check the Lean reader against an independent Python writer.
 
-    lake build exactjson && python3 python/crosscheck.py [--count N] [--seed S]
+    lake build exactjson-cli && python3 python/crosscheck.py [--count N] [--seed S]
     python3 python/crosscheck.py --floats N
 
-1. Random Python values, written by ``exactjson.dumps``, are canonical to ``exactjson check``, which
-   accepts a line only if it is exactly how Lean writes that value: so the two writers agree byte
-   for byte.
+Each check writes JSON Lines to ``exactjson``, which writes the canonical text of each line's value
+and a line feed; a text is canonical when ``exactjson`` writes it back byte for byte.
+
+1. Random Python values, written by ``exactjson.dumps``, are canonical to ``exactjson``: so the two
+   writers agree byte for byte.
 2. ``json.loads`` reads every such line back as the same value, with integers from tokens without
    a point or an exponent and floats and decimals (``decimal.Decimal``, exactly) from tokens with
    one.
-3. Other spellings of the same values (``json.dumps``'s spaces and ASCII escapes) are rejected.
-4. ``exactjson canon`` reads any JSON spelling of them (``json.dumps`` with spaces, ASCII escapes
-   and keys in any order) and writes each one's canonical text, byte for byte as Python's writer.
-5. ``exactjson canon`` reads other spellings of decimals (trailing zeros, a moved point, any
-   exponent) as the same exact decimal.
+3. Other spellings of the same values (``json.dumps``'s spaces and ASCII escapes) are rejected:
+   ``exactjson`` writes them otherwise.
+4. ``exactjson`` reads any JSON spelling of them (``json.dumps`` with spaces, ASCII escapes and keys
+   in any order) and writes each one's canonical text, byte for byte as Python's writer.
+5. ``exactjson`` reads other spellings of decimals (trailing zeros, a moved point, any exponent) as
+   the same exact decimal.
 
 With ``--floats N``: every power of two and of ten, their neighbours, the smallest subnormals and N
 random doubles, and their negations, written with CPython's ``repr`` digits, are canonical to Lean;
@@ -97,14 +100,15 @@ def rand_value(r, depth):
 
 
 def check(text):
-    """Whether ``exactjson check`` accepts the JSON Lines ``text``, and its message."""
-    p = subprocess.run([str(EXE), "check"], input=text.encode(), capture_output=True)
-    return p.returncode == 0, p.stderr.decode().strip()
+    """Whether the JSON Lines ``text`` is canonical, as ``exactjson`` writes it back byte for byte, and
+    ``exactjson``'s message."""
+    p = subprocess.run([str(EXE)], input=text.encode(), capture_output=True)
+    return p.returncode == 0 and p.stdout == text.encode(), p.stderr.decode().strip()
 
 
 def canon_lines(text):
-    """``exactjson canon --lines`` of the JSON Lines ``text``: its exit code, output and message."""
-    p = subprocess.run([str(EXE), "canon", "--lines"], input=text.encode(), capture_output=True)
+    """``exactjson`` of the JSON Lines ``text``: its exit code, output and message."""
+    p = subprocess.run([str(EXE)], input=text.encode(), capture_output=True)
     return p.returncode, p.stdout.decode(), p.stderr.decode().strip()
 
 
