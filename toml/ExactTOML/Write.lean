@@ -1,13 +1,14 @@
 module
 
 public import ExactTOML.ReadLaws
+public import ExactJSON.DecimalText
 meta import ExactJSON.Kill
 
 /-!
 A writer of TOML, for the tables that TOML texts hold: a line `"key" = value` for each member, each value an inline
-table `{"key" = value, ...}`, an array `[value, ...]`, a basic string, a boolean, an integer in decimal, or a decimal
-`m * 10 ^ q` as the integers `m` and `q` with `e` between them, `{m}e{q}`. A basic string escapes `"` and `\` with a
-backslash, and the control characters but tab, and U+007F, as `\u00XX`.
+table `{"key" = value, ...}`, an array `[value, ...]`, a basic string, a boolean, or a number as ExactJSON writes it,
+an integer in decimal and a decimal by `Decimal.text`, which TOML reads as the same number. A basic string escapes `"`
+and `\` with a backslash, and the control characters but tab, and U+007F, as `\u00XX`.
 
 The text of a valid table with no null in it holds the table (`holds_write`). So the values that bytes read as, within
 the bound, are exactly the valid tables with no null in them, no deeper than the bound (`read_values`).
@@ -30,15 +31,6 @@ def escapeChar (c : Char) : List Char :=
 /-- The basic string of `s`, between quotation marks. -/
 def basicText (s : String) : List Char := '"' :: (s.toList.flatMap escapeChar ++ ['"'])
 
-/-- A minus sign when negative, else nothing. -/
-def minusText (negative : Bool) : List Char := if negative then ['-'] else []
-
-/-- An integer in decimal. -/
-def integerText (n : Int) : List Char := minusText (decide (n < 0)) ++ Nat.toDigits 10 n.natAbs
-
-/-- A decimal `m * 10 ^ q`: the integer `m`, `e`, and the integer `q`. -/
-def decimalText (d : Decimal) : List Char := integerText d.mantissa ++ 'e' :: integerText d.exponent
-
 mutual
 
 /-- The TOML text of a value. A null, which TOML has none of, as `null`, which no TOML text reads. -/
@@ -46,8 +38,8 @@ def valueText : Value → List Char
   | .null => ['n', 'u', 'l', 'l']
   | .boolean true => ['t', 'r', 'u', 'e']
   | .boolean false => ['f', 'a', 'l', 's', 'e']
-  | .integer n => integerText n
-  | .decimal d => decimalText d
+  | .integer n => (toString n).toList
+  | .decimal d => d.text.toList
   | .string s => basicText s
   | .array ⟨items⟩ => '[' :: itemsText items
   | .table ⟨members⟩ => '{' :: membersText members
@@ -190,14 +182,22 @@ theorem moreDigits_cons {ok : Char → Bool} {c : Char} (hc : c ≠ '_') (r : Li
   rw [moreDigits.eq_def]
   split <;> simp_all
 
-/-- A character that ends the digits of a number that the writer writes. -/
-def EndsDigits (c : Char) : Prop := c = '\n' ∨ c = ',' ∨ c = ']' ∨ c = '}' ∨ c = 'e'
+/-- A character that ends the digits of a number that the writer writes: a point, an `e` or an `E` after them, or what
+follows the number. -/
+def EndsDigits (c : Char) : Prop := c = '\n' ∨ c = ',' ∨ c = ']' ∨ c = '}' ∨ c = '.' ∨ c = 'e' ∨ c = 'E'
 
 theorem EndsDigits.not_digit {c : Char} (h : EndsDigits c) : c.isDigit = false := by
-  rcases h with rfl | rfl | rfl | rfl | rfl <;> decide
+  rcases h with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+
+theorem EndsDigits.of_follows {c : Char} (hc : c = '\n' ∨ c = ',' ∨ c = ']' ∨ c = '}') : EndsDigits c := by
+  rcases hc with h | h | h | h <;> simp [EndsDigits, h]
 
 theorem EndsDigits.ne_underscore {c : Char} (h : EndsDigits c) : c ≠ '_' := by
-  rcases h with rfl | rfl | rfl | rfl | rfl <;> decide
+  rcases h with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+
+theorem EndsDigits.ne {c : Char} (h : EndsDigits c) {x : Char}
+    (hx : x = '-' ∨ x = ':' ∨ x = 'x' ∨ x = 'o' ∨ x = 'b') : c ≠ x := by
+  rcases h with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rcases hx with rfl | rfl | rfl | rfl | rfl <;> decide
 
 theorem moreDigits_digits {c : Char} (hc : EndsDigits c) (t : List Char) :
     ∀ ds : List Char, (∀ x ∈ ds, x.isDigit = true) → moreDigits Char.isDigit (ds ++ c :: t) = (ds, c :: t)
@@ -213,16 +213,11 @@ theorem moreDigits_digits {c : Char} (hc : EndsDigits c) (t : List Char) :
       moreDigits_digits hc t ds fun y hy => h y (List.mem_cons_of_mem _ hy)]
     rfl
 
-theorem isDigit_toDigits (m : Nat) : ∀ x ∈ Nat.toDigits 10 m, x.isDigit = true :=
-  fun _ h => Nat.isDigit_of_mem_toDigits (by decide) (by decide) h
-
-theorem digits?_toDigits {c : Char} (hc : EndsDigits c) (t : List Char) (m : Nat) :
-    digits? Char.isDigit (Nat.toDigits 10 m ++ c :: t) = some (Nat.toDigits 10 m, c :: t) := by
-  obtain ⟨x, ds, hx⟩ := List.exists_cons_of_ne_nil (Nat.toDigits_ne_nil (n := m) (b := 10))
-  have hd := isDigit_toDigits m
-  rw [hx] at hd ⊢
-  rw [List.cons_append, digits?, ite_eq_left (hd x List.mem_cons_self),
-    moreDigits_digits hc t ds fun y hy => hd y (List.mem_cons_of_mem _ hy)]
+theorem digits?_digits {c : Char} (hc : EndsDigits c) (t : List Char) {ds : List Char} (hd : Rfc8259.Digits ds) :
+    digits? Char.isDigit (ds ++ c :: t) = some (ds, c :: t) := by
+  obtain ⟨x, xs, rfl⟩ := List.exists_cons_of_ne_nil hd.1
+  rw [List.cons_append, digits?, ite_eq_left (hd.2 x List.mem_cons_self),
+    moreDigits_digits hc t xs fun y hy => hd.2 y (List.mem_cons_of_mem _ hy)]
 
 theorem unsignedDec?_cons {c : Char} (hc : c ≠ '0') (r : List Char) :
     unsignedDec? (c :: r) =
@@ -231,17 +226,14 @@ theorem unsignedDec?_cons {c : Char} (hc : c ≠ '0') (r : List Char) :
   rw [unsignedDec?.eq_def]
   split <;> simp_all
 
-theorem unsignedDec?_toDigits {c : Char} (hc : EndsDigits c) (t : List Char) (m : Nat) :
-    unsignedDec? (Nat.toDigits 10 m ++ c :: t) = some (Nat.toDigits 10 m, c :: t) := by
-  rcases Nat.eq_zero_or_pos m with rfl | hm
-  · rw [Nat.toDigits_zero]
+theorem unsignedDec?_whole {c : Char} (hc : EndsDigits c) (t : List Char) {ws : List Char} (hw : Rfc8259.Whole ws) :
+    unsignedDec? (ws ++ c :: t) = some (ws, c :: t) := by
+  obtain ⟨x, xs, rfl⟩ := List.exists_cons_of_ne_nil hw.1.1
+  by_cases hx0 : x = '0'
+  · subst hx0
+    rw [hw.2 rfl]
     rfl
-  · obtain ⟨x, ds, hx⟩ := List.exists_cons_of_ne_nil (Nat.toDigits_ne_nil (n := m) (b := 10))
-    have hd := isDigit_toDigits m
-    have h0 := toDigits_head?_ne_zero m hm
-    rw [hx] at hd h0 ⊢
-    have hx0 : x ≠ '0' := fun e => h0 (by rw [e]; rfl)
-    have hxd : x.isDigit = true := hd x List.mem_cons_self
+  · have hxd : x.isDigit = true := hw.1.2 x List.mem_cons_self
     have h19 : ('1' ≤ x && x ≤ '9') = true := by
       have hn : x.toNat ≠ ('0' : Char).toNat := fun e => hx0 (Char.toNat_inj.mp e)
       have hr := Char.isDigit_iff_toNat.mp hxd
@@ -251,84 +243,56 @@ theorem unsignedDec?_toDigits {c : Char} (hc : EndsDigits c) (t : List Char) (m 
       simp only [Bool.and_eq_true, decide_eq_true_eq, Char.le_def, UInt32.le_iff_toNat_le, Char.toNat_val]
       constructor <;> omega
     rw [List.cons_append, unsignedDec?_cons hx0, ite_eq_left h19,
-      moreDigits_digits hc t ds fun y hy => hd y (List.mem_cons_of_mem _ hy)]
+      moreDigits_digits hc t xs fun y hy => hw.1.2 y (List.mem_cons_of_mem _ hy)]
 
-theorem sign_digits (t : List Char) (m : Nat) : sign (Nat.toDigits 10 m ++ t) = (false, Nat.toDigits 10 m ++ t) := by
-  obtain ⟨x, ds, hx⟩ := List.exists_cons_of_ne_nil (Nat.toDigits_ne_nil (n := m) (b := 10))
-  have hxd := isDigit_toDigits m x (by rw [hx]; exact List.mem_cons_self)
-  rw [hx, List.cons_append, sign.eq_def]
+theorem sign_digits {ds : List Char} (hd : Rfc8259.Digits ds) (r : List Char) : sign (ds ++ r) = (false, ds ++ r) := by
+  obtain ⟨x, xs, rfl⟩ := List.exists_cons_of_ne_nil hd.1
+  have hx : x.isDigit = true := hd.2 x List.mem_cons_self
+  rw [List.cons_append, sign.eq_def]
   split
-  · rename_i r heq
-    simp only [List.cons.injEq] at heq
-    rw [heq.1] at hxd
-    exact absurd hxd (by decide)
-  · rename_i r heq
-    simp only [List.cons.injEq] at heq
-    rw [heq.1] at hxd
-    exact absurd hxd (by decide)
+  · rename_i r' heq
+    rw [(List.cons.inj heq).1] at hx
+    exact absurd hx (by decide)
+  · rename_i r' heq
+    rw [(List.cons.inj heq).1] at hx
+    exact absurd hx (by decide)
   · rfl
 
-theorem sign_minus (b : Bool) (m : Nat) (X : List Char) :
-    sign (minusText b ++ (Nat.toDigits 10 m ++ X)) = (b, Nat.toDigits 10 m ++ X) := by
-  cases b
-  · exact sign_digits X m
+theorem sign_number (neg : Bool) {ds : List Char} (hd : Rfc8259.Digits ds) (r : List Char) :
+    sign ((if neg then ['-'] else []) ++ (ds ++ r)) = (neg, ds ++ r) := by
+  cases neg
+  · exact sign_digits hd r
   · rfl
 
-theorem decimal?_integer (n : Int) {c : Char} (hc : c = '\n' ∨ c = ',' ∨ c = ']' ∨ c = '}') (t : List Char) :
-    decimal? (integerText n ++ c :: t) = some (.integer n, c :: t) := by
-  have he : EndsDigits c := by rcases hc with h | h | h | h <;> simp [EndsDigits, h]
-  have hsign : sign (integerText n ++ c :: t) = (decide (n < 0), Nat.toDigits 10 n.natAbs ++ c :: t) := by
-    unfold integerText
-    rw [List.append_assoc]
-    exact sign_minus _ _ _
+/-- What comes after the whole part of a number of RFC 8259's grammar, before a newline, a comma, `]` or `}`, starts
+with a character that ends digits. -/
+theorem after_whole {f e : List Char} {fr : Option (List Char)} {ex : Option Int} (hf : Rfc8259.Fraction f fr)
+    (he : Rfc8259.Exponent e ex) {c : Char} (hc : c = '\n' ∨ c = ',' ∨ c = ']' ∨ c = '}') (t : List Char) :
+    ∃ x w, f ++ (e ++ c :: t) = x :: w ∧ EndsDigits x := by
+  cases hf with
+  | some _ => exact ⟨'.', _, rfl, by unfold EndsDigits; decide⟩
+  | none =>
+    cases he with
+    | none => exact ⟨c, t, rfl, .of_follows hc⟩
+    | plain hx _ | plus hx _ | minus hx _ =>
+      exact ⟨_, _, rfl, by rcases hx with rfl | rfl <;> (unfold EndsDigits; decide)⟩
+
+/-- A number of RFC 8259's grammar is a TOML number of the same value, before a newline, a comma, `]` or `}`. -/
+theorem decimal?_number {cs : List Char} {v : Value} (h : Rfc8259.Number cs v) {c : Char}
+    (hc : c = '\n' ∨ c = ',' ∨ c = ']' ∨ c = '}') (t : List Char) : decimal? (cs ++ c :: t) = some (v, c :: t) := by
+  obtain ⟨neg, whole, f, e, fr, ex, rfl, hw, hf, he, rfl⟩ := h
+  obtain ⟨x, w, hxw, hx⟩ := after_whole hf he hc t
+  have hwhole := unsignedDec?_whole hx w hw
+  rw [← hxw] at hwhole
   unfold decimal?
-  rw [hsign]
-  dsimp only
-  rw [unsignedDec?_toDigits he t]
-  simp only [Option.bind_eq_bind, Option.bind_some]
-  rcases hc with rfl | rfl | rfl | rfl
-  all_goals
-    simp only [pure, Rfc8259.numberOf, Option.getD_none, List.append_nil, Rfc8259.digitsValue_eq,
-      Nat.ofDigitChars_ten_toDigits]
-    by_cases h : n < 0 <;> simp [h] <;> omega
-
-theorem numberOf_decimal (d : Decimal) :
-    Rfc8259.numberOf d.negative (Nat.toDigits 10 d.digits) none (some d.exponent) = .decimal d := by
-  simp only [Rfc8259.numberOf, Option.getD_none, List.append_nil, Rfc8259.digitsValue_eq,
-    Nat.ofDigitChars_ten_toDigits, Option.getD_some, List.length_nil, Decimal.signed_digits]
-  simpa using congrArg Value.decimal (Decimal.normalize_of_normal d 0)
-
-theorem decimal?_decimal (d : Decimal) {c : Char} (hc : c = '\n' ∨ c = ',' ∨ c = ']' ∨ c = '}') (t : List Char) :
-    decimal? (decimalText d ++ c :: t) = some (.decimal d, c :: t) := by
-  have he : EndsDigits c := by rcases hc with h | h | h | h <;> simp [EndsDigits, h]
-  have hsign : sign (decimalText d ++ c :: t) = (d.negative, Nat.toDigits 10 d.digits ++
-      'e' :: (minusText (decide (d.exponent < 0)) ++ (Nat.toDigits 10 d.exponent.natAbs ++ c :: t))) := by
-    unfold decimalText integerText
-    simp only [List.append_assoc, List.cons_append]
-    exact sign_minus _ _ _
-  have hexp : sign (minusText (decide (d.exponent < 0)) ++ (Nat.toDigits 10 d.exponent.natAbs ++ c :: t)) =
-      (decide (d.exponent < 0), Nat.toDigits 10 d.exponent.natAbs ++ c :: t) := sign_minus _ _ _
-  unfold decimal?
-  rw [hsign]
-  dsimp only
-  rw [unsignedDec?_toDigits (c := 'e') (Or.inr (Or.inr (Or.inr (Or.inr rfl))))]
-  simp only [Option.bind_eq_bind, Option.bind_some]
-  split
-  · rename_i heq
-    exact absurd (List.cons.inj heq).1 (by decide)
-  rw [ite_eq_left (by decide)]
-  simp only [hexp, digits?_toDigits he t, Option.map_some, Option.bind_some, pure]
-  have hq : (if decide (d.exponent < 0) = true then
-      -((Rfc8259.digitsValue (Nat.toDigits 10 d.exponent.natAbs) : Nat) : Int)
-      else ((Rfc8259.digitsValue (Nat.toDigits 10 d.exponent.natAbs) : Nat) : Int)) = d.exponent := by
-    rw [Rfc8259.digitsValue_eq, Nat.ofDigitChars_ten_toDigits]
-    by_cases h : d.exponent < 0 <;> simp [h] <;> omega
-  rw [hq]
-  rw [numberOf_decimal]
-
-theorem EndsDigits.ne {c : Char} (h : EndsDigits c) {x : Char}
-    (hx : x = '-' ∨ x = ':' ∨ x = 'x' ∨ x = 'o' ∨ x = 'b') : c ≠ x := by
-  rcases h with rfl | rfl | rfl | rfl | rfl <;> rcases hx with rfl | rfl | rfl | rfl | rfl <;> decide
+  simp only [List.append_assoc]
+  rw [sign_number neg hw.1, hwhole]
+  clear hwhole hxw hx
+  have hce : EndsDigits c := .of_follows hc
+  have he₁ : EndsDigits 'e' := by unfold EndsDigits; decide
+  have he₂ : EndsDigits 'E' := by unfold EndsDigits; decide
+  rcases hc with rfl | rfl | rfl | rfl <;> cases hf <;> cases he <;>
+    (try (rename_i hx hd; rcases hx with rfl | rfl)) <;> simp [*, digits?_digits, sign_digits, sign.eq_1, sign.eq_2]
 
 /-- No full date starts with digits and a character after them that is neither a digit nor `-`. -/
 theorem fullDate?_digits {x : Char} (t : List Char) (hx : x.isDigit = false) (hm : x ≠ '-') (ds : List Char)
@@ -398,16 +362,14 @@ theorem dateTime?_digits {x : Char} (t : List Char) (hx : x.isDigit = false) (hm
   rw [fullDate?_digits t hx hm ds hd]
   simp [partialTime?_digits t hx hc ds hd]
 
-theorem prefixed?_toDigits {x : Char} (t : List Char) (h1 : x ≠ 'x') (h2 : x ≠ 'o') (h3 : x ≠ 'b') (m : Nat) :
-    prefixed? (Nat.toDigits 10 m ++ x :: t) = none := by
-  rcases Nat.eq_zero_or_pos m with rfl | hm
-  · rw [Nat.toDigits_zero, List.singleton_append, prefixed?.eq_def]
+theorem prefixed?_whole {x : Char} (t : List Char) (h1 : x ≠ 'x') (h2 : x ≠ 'o') (h3 : x ≠ 'b') {ws : List Char}
+    (hw : Rfc8259.Whole ws) : prefixed? (ws ++ x :: t) = none := by
+  obtain ⟨y, ys, rfl⟩ := List.exists_cons_of_ne_nil hw.1.1
+  by_cases hy : y = '0'
+  · subst hy
+    rw [hw.2 rfl, List.singleton_append, prefixed?.eq_def]
     split <;> simp_all
-  · obtain ⟨y, ds, hy⟩ := List.exists_cons_of_ne_nil (Nat.toDigits_ne_nil (n := m) (b := 10))
-    have h0 := toDigits_head?_ne_zero m hm
-    rw [hy] at h0 ⊢
-    have hy0 : y ≠ '0' := fun e => h0 (by rw [e]; rfl)
-    rw [List.cons_append, prefixed?.eq_def]
+  · rw [List.cons_append, prefixed?.eq_def]
     split <;> simp_all
 
 theorem string?_cons {c : Char} (h1 : c ≠ '"') (h2 : c ≠ '\'') (r : List Char) : string? (c :: r) = none := by
@@ -427,23 +389,23 @@ theorem scalar?_digit {y : Char} {r : List Char} (hy : y.isDigit = true) (hd : d
 theorem scalar?_minusSign (t : List Char) : scalar? ('-' :: t) = decimal? ('-' :: t) := by
   simp [scalar?, string?, dateTime?_none (c := '-') (by decide), prefixed?]
 
-/-- A number as the writer writes it starts a number, not a date, a time, or a hexadecimal, octal or binary
-integer. -/
-theorem scalar?_minus (b : Bool) (m : Nat) {x : Char} (hx : EndsDigits x) (t : List Char) :
-    scalar? (minusText b ++ (Nat.toDigits 10 m ++ x :: t)) =
-      decimal? (minusText b ++ (Nat.toDigits 10 m ++ x :: t)) := by
-  cases b
-  · show scalar? (Nat.toDigits 10 m ++ x :: t) = decimal? (Nat.toDigits 10 m ++ x :: t)
-    have hdt := dateTime?_digits t hx.not_digit (hx.ne (Or.inl rfl)) (hx.ne (Or.inr (Or.inl rfl))) _
-      (isDigit_toDigits m)
-    have hpr := prefixed?_toDigits t (hx.ne (Or.inr (Or.inr (Or.inl rfl))))
-      (hx.ne (Or.inr (Or.inr (Or.inr (Or.inl rfl))))) (hx.ne (Or.inr (Or.inr (Or.inr (Or.inr rfl))))) m
-    obtain ⟨y, ds, hy⟩ := List.exists_cons_of_ne_nil (Nat.toDigits_ne_nil (n := m) (b := 10))
-    have hyd := isDigit_toDigits m y (by rw [hy]; exact List.mem_cons_self)
-    rw [hy, List.cons_append] at hdt
-    rw [hy, List.cons_append] at hpr
-    rw [hy, List.cons_append]
-    exact scalar?_digit hyd hdt hpr
+/-- A number of RFC 8259's grammar is a TOML number, not a date, a time, or a hexadecimal, octal or binary integer,
+before a newline, a comma, `]` or `}`. -/
+theorem scalar?_number {cs : List Char} {v : Value} (h : Rfc8259.Number cs v) {rest : List Char}
+    (hr : Follows rest) : scalar? (cs ++ rest) = some (v, rest) := by
+  obtain ⟨c, t, rfl, hc⟩ := hr
+  rw [← decimal?_number h hc t]
+  obtain ⟨neg, whole, f, e, fr, ex, rfl, hw, hf, he, -⟩ := h
+  cases neg
+  · obtain ⟨x, w, hxw, hx⟩ := after_whole hf he hc t
+    simp only [Bool.false_eq_true, ite_false, List.nil_append, List.append_assoc]
+    rw [hxw]
+    have hdt := dateTime?_digits w hx.not_digit (hx.ne (Or.inl rfl)) (hx.ne (Or.inr (Or.inl rfl))) _ hw.1.2
+    have hpr := prefixed?_whole w (hx.ne (Or.inr (Or.inr (Or.inl rfl))))
+      (hx.ne (Or.inr (Or.inr (Or.inr (Or.inl rfl))))) (hx.ne (Or.inr (Or.inr (Or.inr (Or.inr rfl))))) hw
+    obtain ⟨z, zs, rfl⟩ := List.exists_cons_of_ne_nil hw.1.1
+    rw [List.cons_append] at hdt hpr ⊢
+    exact scalar?_digit (hw.1.2 z List.mem_cons_self) hdt hpr
   · exact scalar?_minusSign _
 
 /-! ### Values -/
@@ -492,22 +454,16 @@ theorem wscn_starts {c : Char} (hc : Starts c) (t : List Char) : wscn (c :: t) =
 
 theorem ws_starts {c : Char} (hc : Starts c) (t : List Char) : ws (c :: t) = c :: t := ws_cons t hc.not_ws.1
 
-theorem integerText_head (n : Int) (X : List Char) : ∃ c t, integerText n ++ X = c :: t ∧ Starts c := by
-  unfold integerText minusText
-  cases decide (n < 0)
-  · obtain ⟨y, ds, hy⟩ := List.exists_cons_of_ne_nil (Nat.toDigits_ne_nil (n := n.natAbs) (b := 10))
-    refine ⟨y, ds ++ X, ?_, Or.inl (isDigit_toDigits n.natAbs y (by rw [hy]; exact List.mem_cons_self))⟩
-    rw [ite_eq_right (by decide), List.nil_append, hy, List.cons_append]
-  · exact ⟨'-', _, rfl, by unfold Starts; decide⟩
+theorem number_starts {cs : List Char} {v : Value} (h : Rfc8259.Number cs v) : ∃ c t, cs = c :: t ∧ Starts c := by
+  obtain ⟨c, t, rfl, hc⟩ := Rfc8259.number_head h
+  exact ⟨c, t, rfl, hc.elim (fun h => Or.inr (Or.inr (Or.inr (Or.inr (Or.inl h))))) Or.inl⟩
 
 theorem valueText_head : (v : Value) → ∃ c t, valueText v = c :: t ∧ Starts c
   | .null => ⟨_, _, rfl, by unfold Starts; decide⟩
   | .boolean true => ⟨_, _, rfl, by unfold Starts; decide⟩
   | .boolean false => ⟨_, _, rfl, by unfold Starts; decide⟩
-  | .integer n => by
-    obtain ⟨c, t, h, hc⟩ := integerText_head n []
-    exact ⟨c, t, (List.append_nil _).symm.trans h, hc⟩
-  | .decimal d => integerText_head d.mantissa _
+  | .integer n => number_starts (integer_number n)
+  | .decimal d => number_starts (decimal_number d)
   | .string _ => ⟨_, _, rfl, by unfold Starts; decide⟩
   | .array ⟨_⟩ => ⟨_, _, rfl, by unfold Starts; decide⟩
   | .table ⟨_⟩ => ⟨_, _, rfl, by unfold Starts; decide⟩
@@ -537,23 +493,6 @@ theorem ws_head {s : List Char} (h : ∃ c t, s = c :: t ∧ Starts c) (rest : L
     ws (s ++ rest) = s ++ rest := by
   obtain ⟨c, t, rfl, hc⟩ := h
   exact ws_starts hc _
-
-theorem scalar?_integer (n : Int) {rest : List Char} (hr : Follows rest) :
-    scalar? (integerText n ++ rest) = some (.integer n, rest) := by
-  obtain ⟨c, t, rfl, hc⟩ := hr
-  have he : EndsDigits c := by rcases hc with h | h | h | h <;> simp [EndsDigits, h]
-  rw [← decimal?_integer n hc t]
-  unfold integerText
-  rw [List.append_assoc]
-  exact scalar?_minus _ _ he t
-
-theorem scalar?_decimal (d : Decimal) {rest : List Char} (hr : Follows rest) :
-    scalar? (decimalText d ++ rest) = some (.decimal d, rest) := by
-  obtain ⟨c, t, rfl, hc⟩ := hr
-  rw [← decimal?_decimal d hc t]
-  unfold decimalText integerText
-  simp only [List.append_assoc, List.cons_append]
-  exact scalar?_minus _ _ (x := 'e') (Or.inr (Or.inr (Or.inr (Or.inr rfl)))) _
 
 theorem scalar?_true (rest : List Char) : scalar? ('t' :: 'r' :: 'u' :: 'e' :: rest) = some (.boolean true, rest) := by
   simp [scalar?, string?]
@@ -630,8 +569,8 @@ theorem val_valueText : (v : Value) → v.Valid → noNull v = true → ∀ rest
   | .null, _, hn, _, _ => absurd hn (by decide)
   | .boolean true, _, _, rest, _ => .scalar (scalar?_true rest)
   | .boolean false, _, _, rest, _ => .scalar (scalar?_false rest)
-  | .integer n, _, _, _, hr => .scalar (scalar?_integer n hr)
-  | .decimal d, _, _, _, hr => .scalar (scalar?_decimal d hr)
+  | .integer n, _, _, _, hr => .scalar (scalar?_number (integer_number n) hr)
+  | .decimal d, _, _, _, hr => .scalar (scalar?_number (decimal_number d) hr)
   | .string s, _, _, _, hr => .scalar (scalar?_string s hr)
   | .array ⟨items⟩, hv, hn, rest, _ => by
     refine Val.array (s := itemsText items ++ rest) (xs := items) ?_
