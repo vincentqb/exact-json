@@ -322,8 +322,11 @@ theorem lines_reset {ε : Type v} {β : Type w} (r : ByteReader.{u} ε β) (p : 
     (FramedReader.outputs r.lines.step r.lines.start (p ++ [10])).1 = r.lines.start := by
   sorry
 
-theorem dateTime_parse (s : String) (d : DateTime) :
-    DateTime.parse? s = some d ↔ DateTime.read? s.toList = some (d, []) ∧ d.text = s := by
+theorem dateTime_parse (s : String) (d : DateTime) : DateTime.parse? s = some d ↔ d.text = s := by
+  sorry
+
+theorem dateTime_read (s : String) (d : DateTime) :
+    DateTime.parse? s = some d → DateTime.read? s.toList = some (d, []) := by
   sorry
 
 theorem codec_localDate : ExactCodec (fun d : LocalDate => Value.string d.text) := by
@@ -663,6 +666,9 @@ theorem encodeLines_eq_rejects_constant : kill encodeLines_eq (encodeLines := fu
 theorem dateTime_parse_rejects_none : kill dateTime_parse (DateTime.parse? := fun _ => none) := by
   sorry
 
+theorem dateTime_read_rejects_constant : kill dateTime_read (DateTime.parse? := fun _ => some default) := by
+  sorry
+
 theorem codec_localDate_rejects_null : kill codec_localDate (instToValueLocalDate := ⟨fun _ => .null⟩) := by
   sorry
 
@@ -779,6 +785,9 @@ theorem read_refuses_applies : witness read_refuses := by
   sorry
 
 theorem render_no_control_applies : witness render_no_control := by
+  sorry
+
+theorem dateTime_read_applies : witness dateTime_read := by
   sorry
 
 end ExactJSON

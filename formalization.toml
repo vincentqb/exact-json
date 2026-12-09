@@ -122,7 +122,10 @@ members sorted by key in code points, the shortest decimal of a float, and escap
 mustEscape names. JSON Lines lets the last line go without a line feed; this library refuses it \
 (LinesError.unended), so that bytes cut short after a whole line do not read as complete. JSON Lines reads a \
 line ended by a carriage return and a line feed by ignoring white space around a text, as reading does, while \
-such a line is not canonical, since a canonical text holds no white space."""
+such a line is not canonical, since a canonical text holds no white space. The grammar of dates and times reads \
+-00:00, which RFC 3339 gives an unknown local offset, as the offset zero, and cuts a fraction of a second after \
+nine digits, as TOML 1.1.0 requires of precision that a reader does not hold; neither text is canonical, so \
+DateTime.parse? refuses both."""
 
 [review]
 status = "self-assessed"
@@ -998,9 +1001,17 @@ source = "headline"
 lean = "ExactJSON.dateTime_parse"
 module = "Challenge"
 status = "proved"
+note = "A date or time parses from exactly its one RFC 3339 form."
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.dateTime_read"
+module = "Challenge"
+status = "proved"
 note = """
-A date or time parses from exactly its one RFC 3339 form, which the one grammar of dates and times \
-(DateTime.read?) reads as the same date or time: parsing is that grammar kept to the canonical texts."""
+What parses as a date or time, the one grammar of dates and times (DateTime.read?) reads as the same date or \
+time, to its end: parsing is that grammar kept to the canonical texts, and with dateTime_parse, the grammar \
+reads every date's or time's RFC 3339 form as it."""
 
 [[alignment.statements]]
 source = "headline"
@@ -1660,6 +1671,13 @@ note = "dateTime_parse rejects a parser that parses nothing."
 
 [[alignment.statements]]
 source = "kill"
+lean = "ExactJSON.dateTime_read_rejects_constant"
+module = "Challenge"
+status = "proved"
+note = "dateTime_read rejects a parser that parses every text as the same date."
+
+[[alignment.statements]]
+source = "kill"
 lean = "ExactJSON.codec_localDate_rejects_null"
 module = "Challenge"
 status = "proved"
@@ -1898,3 +1916,10 @@ lean = "ExactJSON.render_no_control_applies"
 module = "Challenge"
 status = "proved"
 note = "Some value's text holds a character, so render_no_control is not vacuous."
+
+[[alignment.statements]]
+source = "witness"
+lean = "ExactJSON.dateTime_read_applies"
+module = "Challenge"
+status = "proved"
+note = "Some text parses as a date or time, so dateTime_read is not vacuous."

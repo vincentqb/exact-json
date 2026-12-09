@@ -71,7 +71,8 @@ The floats inf and nan are refused, as no ExactJSON value holds them. A float is
 not the binary64 float that the specification recommends, which a reader of the value may round it to; so \
 -0.0 and +0.0 are both 0.0, where the specification maps them as IEEE 754 does. A \
 date-time is a string, as ExactJSON has no date-time value, in the canonical form of ExactJSON's DateTime: T \
-between date and time, Z for an offset of zero, seconds always, and a fraction of a second only when it is not \
+between date and time, Z for an offset of zero, -00:00 among them, which RFC 3339 gives an unknown local \
+offset, seconds always, and a fraction of a second only when it is not \
 zero, without trailing zeros, cut after nine digits, as the specification allows; so a date-time and the string \
 of its canonical form hold the same value, and a typed decoder tells them apart by type. Seconds of 60 and the \
 year 0 are read, as ExactJSON's DateTime allows them. A newline in a multi-line string, LF or CR LF, is a line \
