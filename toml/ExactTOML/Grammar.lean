@@ -583,6 +583,29 @@ def Text (cs : List Char) (v : Value) : Prop := ∃ es, Expressions cs es ∧ bu
 /-- The bytes are UTF-8, and their text holds `v` as TOML. -/
 def Holds (b : ByteArray) (v : Value) : Prop := ∃ s, String.fromUTF8? b = some s ∧ Text s.toList v
 
+/-! ### The values that TOML texts hold -/
+
+mutual
+
+/-- Whether no null is in the value, as TOML has none. -/
+def noNull : Value → Bool
+  | .null => false
+  | .array ⟨items⟩ => itemsNoNull items
+  | .table ⟨members⟩ => membersNoNull members
+  | _ => true
+
+/-- Whether no null is in the items. -/
+def itemsNoNull : List Value → Bool
+  | [] => true
+  | v :: rest => noNull v && itemsNoNull rest
+
+/-- Whether no null is in the members' values. -/
+def membersNoNull : List (String × Value) → Bool
+  | [] => true
+  | (_, v) :: rest => noNull v && membersNoNull rest
+
+end
+
 end ExactJSON.TOML
 
 end

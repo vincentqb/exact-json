@@ -14,10 +14,20 @@ theorem read_text (maxDepth : Nat) (b : ByteArray) (v : Value) :
     read maxDepth b = .ok v ↔ Holds b v ∧ v.depth ≤ maxDepth := by
   sorry
 
+theorem read_values (maxDepth : Nat) (v : Value) :
+    (∃ b, read maxDepth b = .ok v) ↔ (∃ ms, v = .table ms) ∧ v.Valid ∧ noNull v = true ∧ v.depth ≤ maxDepth := by
+  sorry
+
 theorem read_text_rejects_empty : kill read_text (read := fun _ _ => .ok (.table #[])) := by
   sorry
 
 theorem read_text_rejects_json : kill read_text (read := Value.read) := by
+  sorry
+
+theorem read_values_rejects_empty : kill read_values (read := fun _ _ => .ok (.table #[])) := by
+  sorry
+
+theorem read_values_rejects_json : kill read_values (read := Value.read) := by
   sorry
 
 end ExactJSON.TOML
