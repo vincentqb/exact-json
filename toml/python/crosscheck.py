@@ -8,9 +8,9 @@ TOML types, or ``invalid/<name>.toml``.
 
 1. No invalid text is read.
 2. Each valid text is read as the table of its ``.json``, mapped to the values that ExactJSON holds:
-   strings, integers and booleans as themselves; a float as the exact decimal of its text, a zero
-   keeping its sign; a date-time as the string that ExactJSON's ``DateTime.text`` writes for it; and
-   arrays and tables item by item.
+   strings, integers and booleans as themselves; a float as the exact decimal of its text, so -0.0
+   as 0.0; a date-time as the string that ExactJSON's ``DateTime.text`` writes for it; and arrays
+   and tables item by item.
 3. A valid text with a float that is inf or nan is refused, as no value holds it; it is counted
    apart.
 """
@@ -92,11 +92,9 @@ def expected(tagged):
 
 
 def same(a, b):
-    """Equal as values: decimals by their exact value and the sign of a zero, apart from integers."""
+    """Equal as values: decimals by their exact value, apart from integers."""
     if type(a) is not type(b):
         return False
-    if isinstance(a, decimal.Decimal):
-        return a == b and a.is_signed() == b.is_signed()
     if isinstance(a, list):
         return len(a) == len(b) and all(same(x, y) for x, y in zip(a, b))
     if isinstance(a, dict):

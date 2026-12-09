@@ -870,8 +870,7 @@ theorem NodeWf.clean : ∀ {n : Node}, NodeWf Clean n → Clean n.toValue := by
 
 theorem numberOf_clean (negative : Bool) (whole : List Char) (fraction : Option (List Char)) (exponent : Option Int) :
     Clean (Rfc8259.numberOf negative whole fraction exponent) := by
-  unfold Rfc8259.numberOf
-  split <;> exact ⟨rfl, rfl⟩
+  cases fraction <;> cases exponent <;> exact ⟨rfl, rfl⟩
 
 theorem decimal?_clean {s r : List Char} {v : Value} (h : decimal? s = some (v, r)) : Clean v := by
   unfold decimal? at h

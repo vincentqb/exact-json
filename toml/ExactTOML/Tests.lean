@@ -149,12 +149,13 @@ def copies (n : Nat) (s : String) : String := String.join (List.replicate n s)
 #guard reads "a = 0b2\n" == none
 #guard reads "a = 0o8\n" == none
 
--- Floats as exact decimals: fractions, exponents, underscores, negative zero, and exponents past what binary floats
--- hold.
+-- Floats as exact decimals: fractions, exponents, underscores, zeros of either sign, which are both 0.0, and exponents
+-- past what binary floats hold.
 #guard reads "a = 3.1415\nb = -0.01\nc = 5e+22\nd = 1e06\ne = -2E-2\nf = 6.626e-34\n" ==
   some "{\"a\":3.1415,\"b\":-0.01,\"c\":5.0e22,\"d\":1000000.0,\"e\":-0.02,\"f\":6.626e-34}"
 #guard reads "a = 224_617.445_991_228\n" == some "{\"a\":224617.445991228}"
-#guard reads "a = -0.0\nb = +0.0\nc = 0e0\nd = -0e0\n" == some "{\"a\":-0.0,\"b\":0.0,\"c\":0.0,\"d\":-0.0}"
+#guard reads "a = -0.0\nb = +0.0\nc = 0e0\nd = -0e0\n" == some "{\"a\":0.0,\"b\":0.0,\"c\":0.0,\"d\":0.0}"
+#guard (read 64 "a = -0.0\n".toUTF8).toOption == some (.table #[("a", .decimal ⟨0, 0, by decide⟩)])
 #guard reads "a = 0.1\nb = 1.000\nc = 12.5e-1\nd = 1e1000\ne = 1e-1000\n" ==
   some "{\"a\":0.1,\"b\":1.0,\"c\":1.25,\"d\":1.0e1000,\"e\":1.0e-1000}"
 #guard reads "a = 0.0_1\n" == some "{\"a\":0.01}"
@@ -384,15 +385,15 @@ private def strings : Array (String × Value) := #[
   ("plain", .string " !#$%&'()*+,-./09:;<=>?@AZ[]^_`az{|}~"),
   ("unicode", .string "é\u0080 😀\uFEFF\u2028")]
 
-/-- Decimals with negative and positive exponents, negative zero and zero, and integers of any size. -/
+/-- Decimals with negative and positive exponents, zero, and integers of any size. -/
 private def numbers : Array (String × Value) := #[
   ("big", .integer (2 ^ 100)),
-  ("d1", .decimal (Decimal.normalize false 15 (-3))),
-  ("d2", .decimal (Decimal.normalize true 0 0)),
-  ("d3", .decimal (Decimal.normalize false 0 0)),
-  ("d4", .decimal (Decimal.normalize true 12 7)),
-  ("d5", .decimal (Decimal.normalize false 1 (-1000))),
-  ("d6", .decimal (Decimal.normalize true 123456789 (-20))),
+  ("d1", .decimal (Decimal.normalize 15 (-3))),
+  ("d2", .decimal (Decimal.normalize 0 5)),
+  ("d3", .decimal (Decimal.normalize (-1200) 0)),
+  ("d4", .decimal (Decimal.normalize (-12) 7)),
+  ("d5", .decimal (Decimal.normalize 1 (-1000))),
+  ("d6", .decimal (Decimal.normalize (-123456789) (-20))),
   ("n1", .integer 0),
   ("n2", .integer (-42)),
   ("n3", .integer (-(2 ^ 100)))]
@@ -406,8 +407,8 @@ private def nested : Array (String × Value) := #[
 
 -- What the writer writes: a line for each member, its key a basic string.
 #guard TOML.write #[("a", .integer 1), ("b", .integer (-42))] == "\"a\" = 1\n\"b\" = -42\n"
-#guard TOML.write #[("d", .decimal (Decimal.normalize true 0 0)), ("e", .decimal (Decimal.normalize false 15 (-3)))] ==
-  "\"d\" = -0e0\n\"e\" = 15e-3\n"
+#guard TOML.write #[("d", .decimal (Decimal.normalize 0 0)), ("e", .decimal (Decimal.normalize (-15) (-3)))] ==
+  "\"d\" = 0e0\n\"e\" = -15e-3\n"
 #guard TOML.write #[("s", .string "\"\\\u0001\n\u007f\té")] == "\"s\" = \"\\\"\\\\\\u0001\\u000a\\u007f\té\"\n"
 #guard TOML.write #[("t", .table #[("x", .array #[.boolean true, .boolean false])])] ==
   "\"t\" = {\"x\" = [true, false]}\n"

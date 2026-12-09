@@ -6,8 +6,8 @@ meta import ExactJSON.Kill
 /-!
 A writer of TOML, for the tables that TOML texts hold: a line `"key" = value` for each member, each value an inline
 table `{"key" = value, ...}`, an array `[value, ...]`, a basic string, a boolean, an integer in decimal, or a decimal
-`⟨negative, m, q⟩` as `[-]{m}e{q}`, so `-0e0` for negative zero. A basic string escapes `"` and `\` with a backslash,
-and the control characters but tab, and U+007F, as `\u00XX`.
+`m * 10 ^ q` as the integers `m` and `q` with `e` between them, `{m}e{q}`. A basic string escapes `"` and `\` with a
+backslash, and the control characters but tab, and U+007F, as `\u00XX`.
 
 The text of a valid table with no null in it holds the table (`holds_write`). So the values that bytes read as, within
 the bound, are exactly the valid tables with no null in them, no deeper than the bound (`read_values`).
@@ -36,10 +36,8 @@ def minusText (negative : Bool) : List Char := if negative then ['-'] else []
 /-- An integer in decimal. -/
 def integerText (n : Int) : List Char := minusText (decide (n < 0)) ++ Nat.toDigits 10 n.natAbs
 
-/-- A decimal `⟨negative, m, q⟩`: a minus sign when negative, the digits of `m`, `e`, and the exponent `q`. -/
-def decimalText (d : Decimal) : List Char :=
-  minusText d.negative ++ (Nat.toDigits 10 d.digits ++
-    'e' :: (minusText (decide (d.exponent < 0)) ++ Nat.toDigits 10 d.exponent.natAbs))
+/-- A decimal `m * 10 ^ q`: the integer `m`, `e`, and the integer `q`. -/
+def decimalText (d : Decimal) : List Char := integerText d.mantissa ++ 'e' :: integerText d.exponent
 
 mutual
 
@@ -297,19 +295,15 @@ theorem decimal?_integer (n : Int) {c : Char} (hc : c = '\n' ∨ c = ',' ∨ c =
 theorem numberOf_decimal (d : Decimal) :
     Rfc8259.numberOf d.negative (Nat.toDigits 10 d.digits) none (some d.exponent) = .decimal d := by
   simp only [Rfc8259.numberOf, Option.getD_none, List.append_nil, Rfc8259.digitsValue_eq,
-    Nat.ofDigitChars_ten_toDigits, Option.getD_some, List.length_nil, Int.ofNat_zero, Int.sub_zero]
-  by_cases hd : d.digits = 0
-  · rw [hd, Decimal.normalize_zero, Decimal.eq_zero d hd]
-  · have := Decimal.normalize_of_normal d hd 0
-    simp only [Nat.pow_zero, Nat.mul_one, Int.ofNat_zero, Int.sub_zero] at this
-    rw [this]
+    Nat.ofDigitChars_ten_toDigits, Option.getD_some, List.length_nil, Decimal.signed_digits]
+  simpa using congrArg Value.decimal (Decimal.normalize_of_normal d 0)
 
 theorem decimal?_decimal (d : Decimal) {c : Char} (hc : c = '\n' ∨ c = ',' ∨ c = ']' ∨ c = '}') (t : List Char) :
     decimal? (decimalText d ++ c :: t) = some (.decimal d, c :: t) := by
   have he : EndsDigits c := by rcases hc with h | h | h | h <;> simp [EndsDigits, h]
   have hsign : sign (decimalText d ++ c :: t) = (d.negative, Nat.toDigits 10 d.digits ++
       'e' :: (minusText (decide (d.exponent < 0)) ++ (Nat.toDigits 10 d.exponent.natAbs ++ c :: t))) := by
-    unfold decimalText
+    unfold decimalText integerText
     simp only [List.append_assoc, List.cons_append]
     exact sign_minus _ _ _
   have hexp : sign (minusText (decide (d.exponent < 0)) ++ (Nat.toDigits 10 d.exponent.natAbs ++ c :: t)) =
@@ -498,13 +492,12 @@ theorem wscn_starts {c : Char} (hc : Starts c) (t : List Char) : wscn (c :: t) =
 
 theorem ws_starts {c : Char} (hc : Starts c) (t : List Char) : ws (c :: t) = c :: t := ws_cons t hc.not_ws.1
 
-theorem minusText_head (b : Bool) (m : Nat) (X : List Char) :
-    ∃ c t, minusText b ++ (Nat.toDigits 10 m ++ X) = c :: t ∧ Starts c := by
-  cases b
-  · obtain ⟨y, ds, hy⟩ := List.exists_cons_of_ne_nil (Nat.toDigits_ne_nil (n := m) (b := 10))
-    refine ⟨y, ds ++ X, ?_, Or.inl (isDigit_toDigits m y (by rw [hy]; exact List.mem_cons_self))⟩
-    show Nat.toDigits 10 m ++ X = _
-    rw [hy, List.cons_append]
+theorem integerText_head (n : Int) (X : List Char) : ∃ c t, integerText n ++ X = c :: t ∧ Starts c := by
+  unfold integerText minusText
+  cases decide (n < 0)
+  · obtain ⟨y, ds, hy⟩ := List.exists_cons_of_ne_nil (Nat.toDigits_ne_nil (n := n.natAbs) (b := 10))
+    refine ⟨y, ds ++ X, ?_, Or.inl (isDigit_toDigits n.natAbs y (by rw [hy]; exact List.mem_cons_self))⟩
+    rw [ite_eq_right (by decide), List.nil_append, hy, List.cons_append]
   · exact ⟨'-', _, rfl, by unfold Starts; decide⟩
 
 theorem valueText_head : (v : Value) → ∃ c t, valueText v = c :: t ∧ Starts c
@@ -512,10 +505,9 @@ theorem valueText_head : (v : Value) → ∃ c t, valueText v = c :: t ∧ Start
   | .boolean true => ⟨_, _, rfl, by unfold Starts; decide⟩
   | .boolean false => ⟨_, _, rfl, by unfold Starts; decide⟩
   | .integer n => by
-    obtain ⟨c, t, h, hc⟩ := minusText_head (decide (n < 0)) n.natAbs []
-    rw [List.append_nil] at h
-    exact ⟨c, t, h, hc⟩
-  | .decimal d => minusText_head d.negative d.digits _
+    obtain ⟨c, t, h, hc⟩ := integerText_head n []
+    exact ⟨c, t, (List.append_nil _).symm.trans h, hc⟩
+  | .decimal d => integerText_head d.mantissa _
   | .string _ => ⟨_, _, rfl, by unfold Starts; decide⟩
   | .array ⟨_⟩ => ⟨_, _, rfl, by unfold Starts; decide⟩
   | .table ⟨_⟩ => ⟨_, _, rfl, by unfold Starts; decide⟩
@@ -559,7 +551,7 @@ theorem scalar?_decimal (d : Decimal) {rest : List Char} (hr : Follows rest) :
     scalar? (decimalText d ++ rest) = some (.decimal d, rest) := by
   obtain ⟨c, t, rfl, hc⟩ := hr
   rw [← decimal?_decimal d hc t]
-  unfold decimalText
+  unfold decimalText integerText
   simp only [List.append_assoc, List.cons_append]
   exact scalar?_minus _ _ (x := 'e') (Or.inr (Or.inr (Or.inr (Or.inr rfl)))) _
 
