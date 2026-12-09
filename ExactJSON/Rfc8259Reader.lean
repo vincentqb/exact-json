@@ -58,9 +58,10 @@ def numberValue (token : List Char) : Except String Value :=
       | .ok (_, _ :: _) => .error "not a number"
       | .ok (exponent, []) =>
         let m := digitsValue (whole ++ fraction.getD [])
+        let n : Int := if negative then -(m : Int) else m
         match fraction, exponent with
-        | none, none => .ok (.integer (if negative then -(m : Int) else m))
-        | _, _ => .ok (.decimal (Decimal.normalize negative m (exponent.getD 0 - ((fraction.getD []).length : Int))))
+        | none, none => .ok (.integer n)
+        | _, _ => .ok (.decimal (Decimal.normalize n (exponent.getD 0 - ((fraction.getD []).length : Int))))
 
 def chars : List Char → List Char → Reading (List Char)
   | [], _ => .error ("a string is not closed", [])

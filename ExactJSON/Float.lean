@@ -79,11 +79,13 @@ def stripZeros : Nat → Nat → Int → Nat × Int
   | 0, d, x => (d, x)
   | n + 1, d, x => if d != 0 && d % 10 == 0 then stripZeros n (d / 10) (x + 1) else (d, x)
 
+/-- The shortest decimal that reads back as `x`, the nearest of those, ties to an even last digit; none for NaN, the
+infinities and -0.0, which has no nearest: the decimals that read back as it come ever nearer to it. -/
 def shortest (x : Float) : Option Decimal :=
   if !finiteFloat x then none
   else
     let (negative, m, e) := decompose x
-    if m = 0 then some { negative, digits := 0, exponent := 0 }
+    if m = 0 then if negative then none else some ⟨0, 0, by decide⟩
     else
       let inclusive := m % 2 == 0
       let lowerCloser := m = 2 ^ 52 && e > -1074
@@ -94,7 +96,7 @@ def shortest (x : Float) : Option Decimal :=
       | none => none
       | some d =>
         let (digits, exponent) := stripZeros 20 d (big - p + 1)
-        some (Decimal.normalize negative digits exponent)
+        some (Decimal.normalize (if negative then -(digits : Int) else digits) exponent)
 
 end FloatText
 

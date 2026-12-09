@@ -19,11 +19,22 @@ private theorem toValue_finiteFloat {x : FiniteFloat} {d : Decimal} (hs : shorte
   rw [hs]
   rfl
 
+theorem FiniteFloat.ofFloat?_val (x : FiniteFloat) : FiniteFloat.ofFloat? x.val = some x := by
+  unfold FiniteFloat.ofFloat?
+  rw [dite_eq_left ⟨x.finite, x.notNegZero⟩]
+
+private theorem val_of_ofFloat? {y : Float} {f : FiniteFloat} (h : FiniteFloat.ofFloat? y = some f) : f.val = y := by
+  unfold FiniteFloat.ofFloat? at h
+  split at h
+  · cases h
+    rfl
+  · cases h
+
 theorem codec_finiteFloat (x : FiniteFloat) :
     (∃ d : Decimal, toValue x = .decimal d ∧ d.IsShortest x.val) ∧ (∀ w : Value, fromValue? w = .ok x ↔ w = toValue x) ∧
       ∀ w : Value, FromValue.view (α := FiniteFloat) w = w := by
   have hx : finiteFloat x.val = true := (isFinite_eq_finiteFloat x.val) ▸ x.finite
-  obtain ⟨D, hs⟩ := shortest_isSome x.val hx
+  obtain ⟨D, hs⟩ := shortest_isSome x.val hx x.notNegZero
   refine ⟨⟨D, toValue_finiteFloat hs, shortest_isShortest x.val hx D hs⟩, fun w => ?_, fun _ => rfl⟩
   rw [toValue_finiteFloat hs]
   constructor
@@ -34,15 +45,15 @@ theorem codec_finiteFloat (x : FiniteFloat) :
       split at h
       · rename_i y hy
         split at h
-        · rename_i hfin
+        · rename_i f hf
           split at h
           · rename_i e he
             split at h
             · rename_i hed
               simp only [pure_eq_ok, Except.ok.injEq] at h
               subst h hed
-              rw [hs] at he
-              cases he
+              rw [val_of_ofFloat? hf, he] at hs
+              cases hs
               rfl
             · cases h
           · cases h
@@ -52,7 +63,7 @@ theorem codec_finiteFloat (x : FiniteFloat) :
   · rintro rfl
     simp only [fromValue?, floatOfFast?_eq]
     rw [floatsReadBack x.val hx D hs]
-    simp only [x.finite, dite_true, hs, ite_true, pure_eq_ok]
+    simp only [FiniteFloat.ofFloat?_val, hs, ite_true, pure_eq_ok]
 
 theorem codec_finiteFloat_rejects_null : kill% codec_finiteFloat (instToValueFiniteFloat := ⟨fun _ => .null⟩) := by
   intro h

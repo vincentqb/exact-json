@@ -8,7 +8,7 @@ public section
 namespace ExactJSON
 
 private def decimalResult (negative : Bool) (m : Nat) (q : Int) : Except String Value :=
-  .ok (.decimal (Decimal.normalize negative m q))
+  .ok (.decimal (Decimal.normalize (if negative then -(m : Int) else m) q))
 
 theorem span_loop_text (p : Char → Bool) : ∀ (text rest acc : List Char), (∀ c ∈ text, p c = true) →
     (∀ c t, rest = c :: t → p c = false) → List.span.loop p (text ++ rest) acc = (acc.reverse ++ text, rest)
@@ -268,21 +268,24 @@ private theorem numberValue_decimalText (d : Decimal) (hd : d.digits ≠ 0) :
 theorem numberValue_text (d : Decimal) :
     Rfc8259.numberValue d.text.toList = .ok (.decimal d) := by
   by_cases hd : d.digits = 0
-  · have hz := Decimal.eq_zero d hd
-    have hread := numberValue_fixed d.negative ['0'] ['0'] (by simp) (by decide) (by decide) (by simp) (by decide)
+  · have hread := numberValue_fixed false ['0'] ['0'] (by simp) (by decide) (by decide) (by simp) (by decide)
     have h00 : Rfc8259.digitsValue (['0'] ++ ['0']) = 0 := by
       rw [show (['0'] ++ ['0'] : List Char) = List.replicate 2 '0' by simp [List.replicate]]
       simp only [Rfc8259.digitsValue_eq]
       rw [Nat.ofDigitChars_replicate_zero]
     unfold Decimal.text
-    simp only [hd, ite_true]
-    rw [String.toList_ofList]
+    rw [ite_eq_left hd]
     refine hread.trans ?_
     unfold decimalResult
-    rw [h00, Decimal.normalize_zero, ← hz]
+    rw [h00, Decimal.eq_zero hd]
+    rfl
   · obtain ⟨j, hj⟩ := numberValue_decimalText d hd
+    have hm : (if d.negative then -((d.digits * 10 ^ j : Nat) : Int) else ((d.digits * 10 ^ j : Nat) : Int)) =
+        d.mantissa * 10 ^ j := by
+      rw [← Decimal.signed_digits d]
+      cases d.negative <;> simp [Int.neg_mul]
     rw [hj]
     unfold decimalResult
-    rw [Decimal.normalize_of_normal d hd j]
+    rw [hm, Decimal.normalize_of_normal]
 
 end ExactJSON

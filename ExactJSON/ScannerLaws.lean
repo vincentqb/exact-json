@@ -1203,9 +1203,8 @@ private theorem numPre_value {tok : List Char} {n : Num} {v : Value} (h : NumPre
   · cases hv
 
 private theorem depth_number {cs : List Char} {v : Value} (h : Number cs v) : v.depth = 0 := by
-  obtain ⟨_, _, _, _, _, _, -, -, -, -, rfl⟩ := h
-  unfold numberOf
-  split <;> rfl
+  obtain ⟨_, _, _, _, fraction, exponent, -, -, -, -, rfl⟩ := h
+  cases fraction <;> cases exponent <;> rfl
 
 private def ItemPos (items : List Value) (t : List Char) : Prop :=
   (items = [] ∧ ∃ a, t = '[' :: a ∧ Ws a) ∨

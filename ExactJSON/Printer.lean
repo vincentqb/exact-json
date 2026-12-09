@@ -103,9 +103,9 @@ theorem intText_eq (n : Int) : intText n = toString n := by
   · rw [h]
 
 def decimalText (d : Decimal) : String :=
-  let sign : List Char := if d.negative then ['-'] else []
-  if d.digits = 0 then String.ofList (sign ++ "0.0".toList)
+  if d.digits = 0 then "0.0"
   else
+    let sign : List Char := if d.negative then ['-'] else []
     let ds := toDigitsFast d.digits
     let n := ds.length
     let sci : Int := d.exponent + n - 1

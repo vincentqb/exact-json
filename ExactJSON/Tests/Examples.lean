@@ -44,7 +44,7 @@ def errorOf {α : Type} (e : Except String α) : String :=
   | .ok _ => "ok"
   | .error e => e
 
-#guard ["null", "true", "false", "0", "-17", "123456789012345678901234567890", "1.0", "-0.0", "0.1",
+#guard ["null", "true", "false", "0", "-17", "123456789012345678901234567890", "1.0", "0.0", "0.1",
   "1.5e-7", "1.0e16", "5.0e-324", "1.7976931348623157e308", "\"\"", "\"a\\tb\"", "[]", "{}",
   "[1,2.5,\"x\",null,[],{}]", "{\"a\":{\"b\":[null]},\"b\":1}"].all (check · == "ok")
 #guard spelled "1e5" "100000.0"
@@ -55,6 +55,7 @@ def errorOf {α : Type} (e : Except String α) : String :=
 #guard ["0.1000000000000000055511151231257827", "9007199254740993.0", "1.0e400", "-1.0e-400",
   "1.2345678901234567890123456789e-5000"].all (check · == "ok")
 #guard spelled "-0" "0"
+#guard spelled "-0.0" "0.0"
 #guard notJson "01"
 #guard notJson "-01"
 #guard notJson "00.5"
@@ -103,21 +104,22 @@ def errorOf {α : Type} (e : Except String α) : String :=
 
 #guard (Value.table #[("b", .integer 1), ("a", .integer 2)]).render == "{\"b\":1,\"a\":2}"
 #guard !(Value.table #[("b", .integer 1), ("a", .integer 2)]).isValid
-#guard (Value.decimal (Decimal.normalize false 150 (-2))).render == "1.5"
-#guard (Value.decimal (Decimal.normalize false 10 0)).render == "10.0"
-#guard Decimal.normalize false 10 0 == ⟨false, 1, 1, by decide⟩
-#guard Decimal.normalize true 0 7 == ⟨true, 0, 0, by decide⟩
-#guard gives (decodeText "1.5" : Except String Decimal) ⟨false, 15, -1, by decide⟩
+#guard (Value.decimal (Decimal.normalize 150 (-2))).render == "1.5"
+#guard (Value.decimal (Decimal.normalize 10 0)).render == "10.0"
+#guard Decimal.normalize 10 0 == ⟨1, 1, by decide⟩
+#guard Decimal.normalize (-150) 3 == ⟨-15, 4, by decide⟩
+#guard Decimal.normalize 0 7 == ⟨0, 0, by decide⟩
+#guard gives (decodeText "1.5" : Except String Decimal) ⟨15, -1, by decide⟩
 #guard gives (decodeText "0.1000000000000000055511151231257827" : Except String Decimal)
-  ⟨false, 1000000000000000055511151231257827, -34, by decide⟩
-#guard encode (⟨false, 1000000000000000055511151231257827, -34, by decide⟩ : Decimal) ==
+  ⟨1000000000000000055511151231257827, -34, by decide⟩
+#guard encode (⟨1000000000000000055511151231257827, -34, by decide⟩ : Decimal) ==
   "0.1000000000000000055511151231257827"
 #guard errorOf (decodeText "1" : Except String Decimal) == "expected a decimal, found integer 1"
-#guard gives (decodeText "1.50" : Except String Decimal) ⟨false, 15, -1, by decide⟩
+#guard gives (decodeText "1.50" : Except String Decimal) ⟨15, -1, by decide⟩
 #guard gives (parseText "0.1000000000000000055511151231257827")
-  (.decimal ⟨false, 1000000000000000055511151231257827, -34, by decide⟩)
-#guard gives (parseText "-0.0") (.decimal ⟨true, 0, 0, by decide⟩)
-#guard gives (parseText "1.0e400") (.decimal ⟨false, 1, 400, by decide⟩)
+  (.decimal ⟨1000000000000000055511151231257827, -34, by decide⟩)
+#guard gives (readText "-0.0") (.decimal ⟨0, 0, by decide⟩)
+#guard gives (parseText "1.0e400") (.decimal ⟨1, 400, by decide⟩)
 #guard gives ((decodeText "0.1" : Except String FiniteFloat).map (·.val.toBits)) (0.1 : Float).toBits
 #guard errorOf (decodeText "0.1000000000000000055511151231257827" : Except String FiniteFloat) ==
   "expected the shortest decimal of a float: write 0.1, not 0.1000000000000000055511151231257827"
@@ -126,6 +128,9 @@ def errorOf {α : Type} (e : Except String α) : String :=
 #guard errorOf (decodeText "1.0e400" : Except String FiniteFloat) == "a float beyond the range of binary64: 1.0e400"
 #guard errorOf (decodeText "1.0e-400" : Except String FiniteFloat) ==
   "expected the shortest decimal of a float: write 0.0, not 1.0e-400"
+#guard errorOf (decodeText "-1.0e-400" : Except String FiniteFloat) == "a float -0.0, which is not a JSON number: -1.0e-400"
+#guard ["0.0", "-0.0", "-0e5"].all fun s =>
+  gives ((decodeText s : Except String FiniteFloat).map (·.val.toBits)) (0.0 : Float).toBits
 #guard gives ((fromValue? (.table #[("a", .integer 1), ("b", .integer 2)]) : Except String (Std.ExtTreeMap String Nat)).map
   (·.toList)) [("a", 1), ("b", 2)]
 #guard errorOf (fromValue? (.table #[("b", .integer 1), ("a", .integer 2)]) : Except String (Std.ExtTreeMap String Nat)) ==
@@ -146,6 +151,8 @@ def canon (s : String) : String :=
 
 #guard canon " {\"b\" : [1, 2.50, -0, 1E+2, 1e-2, 0.5e1], \"a\":\t\"\\u00e9\\/\\ud83d\\ude00\\n\"}\r\n" ==
   "{\"a\":\"é/😀\\n\",\"b\":[1,2.5,0,100.0,0.01,5.0]}"
+#guard ["-0.0", "-0e5", "0.000", "-0.00e-7", "0E0"].all (canon · == "0.0")
+#guard canon "-0" == "0"
 #guard canon "[ ]" == "[]"
 #guard canon "{ }" == "{}"
 #guard ["null", "true", "-17", "1.0e16", "[1,2.5,\"x\",{}]", "{\"a\":{\"b\":[null]},\"b\":1}"].all
@@ -252,13 +259,14 @@ derive_json ToValue, FromValue for Cmd
 #guard ["{\"run\":5}", "{\"run\":\"x\"}", "{\"run\":[true]}"].all fun s => !(decodeText s : Except String Cmd).isOk
 #guard (decodeText "{\"run\":{}}" : Except String Cmd).isOk
 
-#guard [0.0 / 0.0, 1.0 / 0.0, -1.0 / 0.0].all fun x => (FiniteFloat.ofFloat? x).isNone
-#guard [0.0, -0.0, 5e-324, 1.7976931348623157e308].all fun x => (FiniteFloat.ofFloat? x).isSome
-#guard encode #[ff (-0.0), ff 5e-324, ff 2.2250738585072014e-308, ff 1.7976931348623157e308] ==
-  "[-0.0,5.0e-324,2.2250738585072014e-308,1.7976931348623157e308]"
-#guard gives ((decodeText "[-0.0,5.0e-324,2.2250738585072014e-308,1.7976931348623157e308]" :
+#guard [0.0 / 0.0, 1.0 / 0.0, -1.0 / 0.0, -0.0].all fun x => (FiniteFloat.ofFloat? x).isNone
+#guard [0.0, -5e-324, 5e-324, 1.7976931348623157e308].all fun x => (FiniteFloat.ofFloat? x).isSome
+#guard (FiniteFloat.ofFloat? (-0.0 + 0.0)).map (·.val.toBits) == some (0.0 : Float).toBits
+#guard encode #[ff 0.0, ff (-5e-324), ff 2.2250738585072014e-308, ff 1.7976931348623157e308] ==
+  "[0.0,-5.0e-324,2.2250738585072014e-308,1.7976931348623157e308]"
+#guard gives ((decodeText "[0.0,-5.0e-324,2.2250738585072014e-308,1.7976931348623157e308]" :
     Except String (Array FiniteFloat)).map fun xs => xs.map (·.val.toBits))
-  #[(-0.0 : Float).toBits, (5e-324 : Float).toBits, (2.2250738585072014e-308 : Float).toBits,
+  #[(0.0 : Float).toBits, (-5e-324 : Float).toBits, (2.2250738585072014e-308 : Float).toBits,
     (1.7976931348623157e308 : Float).toBits]
 #guard errorOf (decodeText "\"NaN\"" : Except String FiniteFloat) == "expected a float, found string \"NaN\""
 #guard !(decodeText "\"Infinity\"" : Except String FiniteFloat).isOk
@@ -303,7 +311,7 @@ derive_json ToValue, FromValue for Bench
 #guard ((Value.read 100 (String.ofList (List.replicate 100000 '[')).toUTF8).mapError (·.offset)) matches .error 100
 #guard (Value.read 100 ("\"" ++ String.ofList (List.replicate 1000 '[') ++ "\"").toUTF8).isOk
 #guard errorOf ((Value.read 10 ⟨#[0x22, 0xFF, 0x22]⟩).mapError ReadError.text) == "at byte 1: not UTF-8"
-#guard gives (Value.read 10 " [ 1 , 2.50 ] ".toUTF8) (.array #[.integer 1, .decimal ⟨false, 25, -1, by decide⟩])
+#guard gives (Value.read 10 " [ 1 , 2.50 ] ".toUTF8) (.array #[.integer 1, .decimal ⟨25, -1, by decide⟩])
 #guard !(Value.readCanonical 10 " [ 1 , 2.50 ] ".toUTF8).isOk
 #guard gives ("[1,".toUTF8.foldlM (Value.reader 10).step (Value.reader 10).start >>=
   ("2]".toUTF8.foldlM (Value.reader 10).step ·) >>= (Value.reader 10).finish) (.array #[.integer 1, .integer 2])
@@ -320,7 +328,7 @@ def canonicalOffset (s : String) : Option Nat :=
   | .ok _ => none
   | .error e => some e.offset
 
-#guard [(" 1", 0), ("1.50", 3), ("1.50]", 4), ("0.0000", 3), ("1.5e0", 3), ("-0", 0), ("-0]", 2),
+#guard [(" 1", 0), ("1.50", 3), ("1.50]", 4), ("0.0000", 3), ("1.5e0", 3), ("-0", 0), ("-0]", 2), ("-0.0", 0),
   ("12345678901234567.", 18), ("[1, 2]", 3), ("{\"b\":1,\"a\":2}", 2), ("{\"b\":1,\"ba", 10), ("\"\\/\"", 1),
   ("\"\\u0041\"", 1), ("\"\\u00E9\"", 1), ("\"\u0080\"", 1), ("1.0e5", 1)].all
   fun (s, k) => canonicalOffset s == some k

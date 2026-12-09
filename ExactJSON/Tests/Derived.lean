@@ -299,7 +299,7 @@ derive_json Price
 
 example (x : Price) (h : (toValue x).depth ≤ 64) : decode 64 (encode x).toUTF8 = .ok x := decode_encode 64 x h
 
-#guard encode ({ amount := ⟨false, 1999, -2, by decide⟩, cost? := none } : Price) == "{\"amount\":19.99}"
+#guard encode ({ amount := ⟨1999, -2, by decide⟩, cost? := none } : Price) == "{\"amount\":19.99}"
 
 end Domain
 

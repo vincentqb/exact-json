@@ -113,8 +113,7 @@ private theorem printable_decimalText (d : Decimal) : Printable d.text.toList :=
   unfold Decimal.text
   dsimp only
   split
-  · rw [String.toList_ofList]
-    exact printable_append (sign _) (by decide)
+  · decide
   · rw [String.toList_ofList]
     refine printable_append (sign _) ?_
     split

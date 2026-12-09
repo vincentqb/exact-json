@@ -85,14 +85,13 @@ def genInt : Gen Int := do
 
 def genDecimal : Gen Decimal := do
   match ← below 3 with
-  | 0 => return (FloatText.shortest (← genFloat)).getD ⟨false, 15, -1, by decide⟩
+  | 0 => return (FloatText.shortest (← genFloat)).getD ⟨15, -1, by decide⟩
   | 1 =>
-    let m ← below 100000
-    let zeros ← below 4
-    return Decimal.normalize ((← below 2) == 0) (m * 10 ^ zeros) (((← below 801 : Nat) : Int) - 400)
+    let m : Int := (← below 100000 : Nat) * 10 ^ (← below 4)
+    return Decimal.normalize (if (← below 2) == 0 then -m else m) (((← below 801 : Nat) : Int) - 400)
   | _ =>
-    let m := (← word).toNat * 2 ^ 64 + (← word).toNat
-    return Decimal.normalize ((← below 2) == 0) m (((← below 4001 : Nat) : Int) - 2000)
+    let m : Int := (← word).toNat * 2 ^ 64 + (← word).toNat
+    return Decimal.normalize (if (← below 2) == 0 then -m else m) (((← below 4001 : Nat) : Int) - 2000)
 
 def genValue (depth : Nat) : Gen Value := do
   let choice ← below (if depth == 0 then 5 else 9)
@@ -146,7 +145,7 @@ def looseString (s : String) : Gen String := do
 
 def looseDecimal (d : Decimal) : Gen String := do
   if (← below 4) == 0 then return d.text
-  let sign := if d.negative then "-" else ""
+  let sign := if d.negative || (d.digits == 0 && (← below 2) == 0) then "-" else ""
   let ds := (Nat.toDigits 10 d.digits) ++ List.replicate (← below 3) '0'
   let extra : Int := ds.length - (Nat.toDigits 10 d.digits).length
   let k ← below (ds.length + 1)
@@ -289,7 +288,7 @@ def instanceLaws (seed count : Nat) : IO Unit := do
     match (fromValue? added : Except String Sample) with
     | .ok b => check (toValue b == v) s!"fromValue? does not see past an unknown key in {added.render}"
     | .error e => throw (IO.userError s!"fromValue? rejects an unknown key in {added.render}: {e}")
-    let bad := [setKey v "count" (.decimal ⟨false, 1, 0, by decide⟩), setKey v "label" (.integer 1)] ++
+    let bad := [setKey v "count" (.decimal ⟨1, 0, by decide⟩), setKey v "label" (.integer 1)] ++
       (if a.note?.isNone then [setKey v "note" .null] else [])
     for w in bad do
       check (!(fromValue? w : Except String Sample).isOk) s!"fromValue? accepts {w.render}"

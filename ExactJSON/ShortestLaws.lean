@@ -24,23 +24,15 @@ private theorem floatOf?_of_roundsTo {x : Float} (hx : finiteFloat x = true) {s 
   · have := ofScientificRounds (-x) M e _ _ (finiteFloat_neg hx) (by rw [decompose_neg hx hd]; rfl) hM h
     simp only [ite_true, this, neg_neg_of_finite hx, hx]
 
-private theorem floatOf?_zero_eq (neg : Bool) : floatOf? neg 0 0 = some (if neg then -0.0 else 0.0) := by
+private theorem floatOf?_zero {x : Float} {e : Int} (hd : decompose x = (false, 0, e)) : floatOf? false 0 0 = some x := by
+  rw [eq_zero_of_decompose hd]
   unfold floatOf?
-  simp only [ite_true, Option.map]
-  cases neg
-  · simp only [Bool.false_eq_true, ite_false]
-    rw [show finiteFloat 0.0 = true by decide +kernel]
-    rfl
-  · simp only [ite_true]
-    rw [show finiteFloat (-0.0) = true by decide +kernel]
-    rfl
-
-private theorem floatOf?_zero {x : Float} {neg : Bool} {e : Int}
-    (hd : decompose x = (neg, 0, e)) : floatOf? neg 0 0 = some x := by
-  rw [floatOf?_zero_eq, eq_zero_of_decompose hd]
+  simp only [ite_true, Option.map, Bool.false_eq_true, ite_false]
+  rw [show finiteFloat 0.0 = true by decide +kernel]
+  rfl
 
 private theorem shortest_zero {x : Float} (hx : finiteFloat x = true) {neg : Bool} {e : Int}
-    (hd : decompose x = (neg, 0, e)) : shortest x = some ⟨neg, 0, 0, by decide⟩ := by
+    (hd : decompose x = (neg, 0, e)) : shortest x = if neg then none else some ⟨0, 0, by decide⟩ := by
   unfold shortest
   simp only [hx, Bool.not_true, Bool.false_eq_true, ite_false]
   rw [hd]
@@ -51,33 +43,27 @@ private theorem value_dist (d : Decimal) (x : Float) {neg : Bool} {M : Nat} {e :
     (d.value - floatValue x).abs = ((d.digits : Rat) * 10 ^ d.exponent - (M : Rat) * 2 ^ e).abs := by
   rw [floatValue_eq hd]
   unfold Decimal.value
-  rw [hneg]
+  rw [← Decimal.signed_digits d, hneg]
   cases neg
-  · simp only [Bool.false_eq_true, ite_false]
-    congr 1
-    grind
-  · simp only [ite_true]
-    rw [show (-1 : Rat) * d.digits * 10 ^ d.exponent - -((M : Rat) * 2 ^ e) =
+  · simp only [Bool.false_eq_true, ite_false, Rat.intCast_natCast]
+  · simp only [ite_true, Rat.intCast_neg, Rat.intCast_natCast]
+    rw [show -(d.digits : Rat) * 10 ^ d.exponent - -((M : Rat) * 2 ^ e) =
         -((d.digits : Rat) * 10 ^ d.exponent - (M : Rat) * 2 ^ e) by grind, Rat.abs_neg]
 
-private theorem floatValue_zero {x : Float} {neg : Bool} {e : Int} (hd : decompose x = (neg, 0, e)) : floatValue x = 0 := by
+private theorem floatValue_zero {x : Float} {e : Int} (hd : decompose x = (false, 0, e)) : floatValue x = 0 := by
   rw [floatValue_eq hd]
-  cases neg <;> simp
+  simp
 
 private theorem rat_abs_zero_sub : ((0 : Rat) - 0).abs = 0 := by rw [Rat.sub_self, Rat.abs_zero]
 
-private theorem zero_digitCount (neg : Bool) : (⟨neg, 0, 0, by decide⟩ : Decimal).digitCount = 1 := by
-  unfold Decimal.digitCount
-  have h1 := (FloatText.digits_length_le_iff 0 1 (by decide)).mpr (by decide)
-  have h2 := FloatText.digits_length_pos 0
-  simp only at h1 h2 ⊢
-  omega
+private theorem zero_digitCount : (⟨0, 0, by decide⟩ : Decimal).digitCount = 1 :=
+  Nat.le_antisymm ((FloatText.digits_length_le_iff 0 1 (by decide)).mpr (by decide)) (FloatText.digits_length_pos 0)
 
-private theorem zero_value (neg : Bool) : (⟨neg, 0, 0, by decide⟩ : Decimal).value = 0 := by
+private theorem zero_value : (⟨0, 0, by decide⟩ : Decimal).value = 0 := by
   unfold Decimal.value; simp
 
-private theorem isShortest_zero {x : Float} {neg : Bool} {e : Int}
-    (hd : decompose x = (neg, 0, e)) : (⟨neg, 0, 0, by decide⟩ : Decimal).IsShortest x := by
+private theorem isShortest_zero {x : Float} {e : Int}
+    (hd : decompose x = (false, 0, e)) : (⟨0, 0, by decide⟩ : Decimal).IsShortest x := by
   refine ⟨floatOf?_zero hd, fun d' _ => ?_⟩
   rw [zero_digitCount, zero_value, floatValue_zero hd]
   have hn := FloatText.digits_length_pos d'.digits
@@ -91,18 +77,16 @@ private theorem isShortest_zero {x : Float} {neg : Bool} {e : Int}
     · exact Or.inl h2
     · exact Or.inr ⟨h2, Or.inr rfl⟩
 
-private theorem decimal_eq {d D : Decimal} (h1 : d.negative = D.negative) (h2 : d.digits = D.digits)
-    (h3 : d.exponent = D.exponent) : d = D :=
-  Decimal.eq_of_parts h1 h2 h3
-
 theorem shortest_isShortest (x : Float) (hx : finiteFloat x = true) (D : Decimal) (hs : shortest x = some D) :
     D.IsShortest x := by
   rcases hd : decompose x with ⟨neg, M, e⟩
   by_cases hM : M = 0
   · subst hM
-    rw [shortest_zero hx hd, Option.some.injEq] at hs
-    subst hs
-    exact isShortest_zero hd
+    rw [shortest_zero hx hd] at hs
+    cases neg
+    · cases hs
+      exact isShortest_zero hd
+    · cases hs
   · obtain ⟨D', hs', hneg, hfit, hall⟩ := shortest_strong x hx neg M e hd hM
     rw [hs, Option.some.injEq] at hs'
     subst hs'
@@ -119,14 +103,20 @@ theorem shortest_isShortest (x : Float) (hx : finiteFloat x = true) (D : Decimal
       · exact Or.inr ⟨h1, Or.inl h⟩
       · refine Or.inr ⟨h1, Or.inr ⟨h2, ?_⟩⟩
         rcases h3 with ⟨e1, e2⟩ | ⟨e1, -⟩
-        · exact Or.inl (decimal_eq (hn'.trans hneg.symm) e1 e2)
+        · refine Or.inl (Decimal.eq_of_parts ?_ e2)
+          rw [← Decimal.signed_digits d', ← Decimal.signed_digits D, hn', hneg, e1]
         · exact Or.inr e1
 
-theorem shortest_isSome (x : Float) (hx : finiteFloat x = true) : ∃ D, shortest x = some D := by
+theorem shortest_isSome (x : Float) (hx : finiteFloat x = true) (hz : x.toBits ≠ 0x8000000000000000) :
+    ∃ D, shortest x = some D := by
   rcases hd : decompose x with ⟨neg, M, e⟩
   by_cases hM : M = 0
   · subst hM
-    exact ⟨_, shortest_zero hx hd⟩
+    rw [shortest_zero hx hd]
+    cases neg
+    · exact ⟨_, rfl⟩
+    · rw [eq_zero_of_decompose hd] at hz
+      exact absurd (by decide +kernel) hz
   · obtain ⟨D, hs, -⟩ := shortest_strong x hx neg M e hd hM
     exact ⟨D, hs⟩
 
@@ -136,8 +126,10 @@ theorem floatsReadBack (x : Float) (hx : finiteFloat x = true) (dd : Decimal) (h
   by_cases hM : M = 0
   · subst hM
     rw [shortest_zero hx hd] at hs
-    cases hs
-    exact floatOf?_zero hd
+    cases neg
+    · cases hs
+      exact floatOf?_zero hd
+    · cases hs
   · obtain ⟨D, hs', hneg, hround, -⟩ := shortest_strong x hx neg M e hd hM
     rw [hs] at hs'
     cases hs'

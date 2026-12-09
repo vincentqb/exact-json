@@ -49,8 +49,7 @@ theorem numberChars_decimalText (d : Decimal) : ∀ c ∈ d.text.toList, Rfc8259
   unfold Decimal.text
   dsimp only
   split
-  · rw [String.toList_ofList]
-    exact List.forall_mem_append.mpr ⟨sign _, by decide⟩
+  · decide
   · rw [String.toList_ofList]
     refine List.forall_mem_append.mpr ⟨sign _, ?_⟩
     split
@@ -69,8 +68,7 @@ theorem decimalText_toList_ne_nil (d : Decimal) : d.text.toList ≠ [] := by
   unfold Decimal.text
   dsimp only
   split
-  · rw [String.toList_ofList]
-    exact List.append_ne_nil_of_right_ne_nil _ (by decide)
+  · decide
   · rw [String.toList_ofList]
     refine List.append_ne_nil_of_right_ne_nil _ ?_
     split

@@ -70,7 +70,7 @@ instance : FromValue Int32 := ⟨fun v => (Value.intInRange (-2 ^ 31) (2 ^ 31 - 
 instance : ToValue Int64 := ⟨fun n => .integer n.toInt⟩
 instance : FromValue Int64 := ⟨fun v => (Value.intInRange (-2 ^ 63) (2 ^ 63 - 1) "Int64" v).map Int64.ofInt, id⟩
 
-instance : Inhabited FiniteFloat := ⟨⟨0.0, by decide +kernel⟩⟩
+instance : Inhabited FiniteFloat := ⟨⟨0.0, by decide +kernel, by decide +kernel⟩⟩
 instance : Repr FiniteFloat := ⟨fun x p => reprPrec x.val p⟩
 
 instance : ToValue FiniteFloat := ⟨fun x => .decimal ((FloatText.shortest x.val).getD default)⟩
@@ -79,13 +79,14 @@ instance : FromValue FiniteFloat where
     | .decimal d =>
       match floatOfFast? d.negative d.digits d.exponent with
       | some x =>
-        if h : x.isFinite = true then
+        match FiniteFloat.ofFloat? x with
+        | some f =>
           match FloatText.shortest x with
           | some e =>
-            if e = d then pure ⟨x, h⟩
+            if e = d then pure f
             else .error s!"expected the shortest decimal of a float: write {decimalText e}, not {decimalText d}"
           | none => .error s!"expected a float, found {decimalText d}"
-        else .error s!"a float beyond the range of binary64: {decimalText d}"
+        | none => .error s!"a float -0.0, which is not a JSON number: {decimalText d}"
       | none => .error s!"a float beyond the range of binary64: {decimalText d}"
     | v => typeMismatch "a float" v
 

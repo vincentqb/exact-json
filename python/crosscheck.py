@@ -15,7 +15,9 @@
    exponent) as the same exact decimal.
 
 With ``--floats N``: every power of two and of ten, their neighbours, the smallest subnormals and N
-random doubles, written with CPython's ``repr`` digits, are canonical to Lean.
+random doubles, and their negations, written with CPython's ``repr`` digits, are canonical to Lean;
+but -0.0, which has no JSON text as a decimal zero has no sign, is left out, and Lean refuses its
+``repr``.
 """
 
 import argparse
@@ -54,17 +56,19 @@ def rand_char(r):
 
 
 def rand_float(r):
+    """A random finite float, -0.0 made +0.0 by adding 0.0, as -0.0 has no JSON text."""
     k = r.randrange(4)
     if k == 0:
-        return r.choice([0.0, -0.0, 1.0, 0.1, 1e-4, 1e-5, 1e15, 1e16, 1e22, 5e-324, 1.7976931348623157e308])
-    if k == 1:
-        while True:
+        x = r.choice([0.0, -0.0, 1.0, 0.1, 1e-4, 1e-5, 1e15, 1e16, 1e22, 5e-324, 1.7976931348623157e308])
+    elif k == 1:
+        x = math.inf
+        while not math.isfinite(x):
             x = struct.unpack("<d", struct.pack("<Q", r.getrandbits(64)))[0]
-            if math.isfinite(x):
-                return x
-    if k == 2:
-        return round(r.uniform(-1e6, 1e6), r.randrange(9))
-    return r.random() * 10.0 ** r.randrange(-30, 30)
+    elif k == 2:
+        x = round(r.uniform(-1e6, 1e6), r.randrange(9))
+    else:
+        x = r.random() * 10.0 ** r.randrange(-30, 30)
+    return x + 0.0
 
 
 def rand_decimal(r):
@@ -116,7 +120,7 @@ def same(a, b):
     if isinstance(a, float):
         return bits(a) == bits(b)
     if isinstance(a, decimal.Decimal):
-        return a == b and a.is_signed() == b.is_signed()
+        return a == b
     if isinstance(a, list):
         return len(a) == len(b) and all(same(x, y) for x, y in zip(a, b))
     if isinstance(a, dict):
@@ -178,7 +182,7 @@ def float_sweep(n, seed):
         x = struct.unpack("<d", struct.pack("<Q", r.getrandbits(64)))[0]
         if math.isfinite(x):
             xs.add(x)
-    xs = sorted(xs) + [-x for x in sorted(xs)]
+    xs = sorted(xs) + [-x for x in sorted(xs) if x != 0.0]
     lines = [dumps_float(x) for x in xs]
     ok, message = check("".join(line + "\n" for line in lines))
     if not ok:
@@ -186,7 +190,11 @@ def float_sweep(n, seed):
     for x, line in zip(xs, lines):
         if bits(float(line)) != bits(x):
             sys.exit(f"{line} does not read back as {x!r}")
-    print(f"crosscheck: {len(xs)} floats: CPython's shortest digits are Lean's canonical text")
+    ok, _ = check(float.__repr__(-0.0) + "\n")
+    if ok:
+        sys.exit("Lean accepts -0.0, which has no JSON text")
+    print(f"crosscheck: {len(xs)} floats: CPython's shortest digits are Lean's canonical text; -0.0, left out, "
+          f"is refused")
 
 
 def main():

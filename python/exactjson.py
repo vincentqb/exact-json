@@ -2,10 +2,11 @@ r"""Canonical JSON in Python, standard library only: a second implementation of 
 
 Canonical text is JSON, and ``json.loads`` reads it as usual. ``dumps`` writes it, byte for byte
 as the Lean library does: no whitespace, keys in code point order, integers without a point,
-floats with the shortest digits that read back and always a point, ``decimal.Decimal`` exactly,
-without trailing zeros, laid out as floats are, JSON's escapes for ``"``, ``\`` and the C0
-controls plus ``\uXXXX`` for DEL, the C1 controls and U+2028/U+2029, and ``None`` as ``null``.
-The test suite uses it as an independent oracle (CPython's ``repr`` gives the float digits).
+floats but -0.0 with the shortest digits that read back and always a point, ``decimal.Decimal``
+exactly, without trailing zeros or the sign of a zero, laid out as floats are, JSON's escapes for
+``"``, ``\`` and the C0 controls plus ``\uXXXX`` for DEL, the C1 controls and U+2028/U+2029, and
+``None`` as ``null``. The test suite uses it as an independent oracle (CPython's ``repr`` gives the
+float digits).
 """
 
 import decimal
@@ -16,8 +17,10 @@ __all__ = ["dumps", "dumps_float", "dumps_decimal"]
 
 
 def dumps_float(x: float) -> str:
-    """The canonical text of a finite float: shortest round-trip digits, always with a point."""
-    if not math.isfinite(x):
+    """The canonical text of a finite float: shortest round-trip digits, always with a point.
+
+    -0.0 has none, as a decimal zero has no sign; ``x + 0.0`` is +0.0 for it."""
+    if not math.isfinite(x) or (x == 0 and math.copysign(1.0, x) < 0):
         raise ValueError(f"{x} has no JSON text")
     # float.__repr__, not repr: a subclass (numpy's float64) may print otherwise, as json does
     r = float.__repr__(x)  # shortest round-trip digits; fixed notation for exponents in [-4, 16)
@@ -30,14 +33,15 @@ def dumps_float(x: float) -> str:
 
 
 def dumps_decimal(d: decimal.Decimal) -> str:
-    """The canonical text of a finite decimal: its digits without trailing zeros, laid out as a float's."""
+    """The canonical text of a finite decimal: its digits without trailing zeros, laid out as a float's,
+    and 0.0 for a zero of either sign."""
     if not d.is_finite():
         raise ValueError(f"{d} has no JSON text")
     sign, digits, exponent = d.as_tuple()
     ds = "".join(map(str, digits)).lstrip("0")
-    minus = "-" if sign else ""
     if not ds:
-        return minus + "0.0"
+        return "0.0"
+    minus = "-" if sign else ""
     stripped = ds.rstrip("0")
     exponent += len(ds) - len(stripped)
     ds, n = stripped, len(stripped)

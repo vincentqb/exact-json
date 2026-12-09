@@ -153,22 +153,19 @@ private theorem decimalText_head (d : Decimal) :
     Nat.isDigit_of_mem_toDigits (b := 10) (n := d.digits) (by decide) (by decide) (by rw [h0]; simp)
   unfold Decimal.text
   dsimp only
-  cases hneg : d.negative
+  split
+  · exact ⟨'0', by decide, .inr rfl⟩
+  cases d.negative
   · simp only [Bool.false_eq_true, ite_false, List.nil_append]
+    rw [String.toList_ofList, h0]
     split
-    · exact ⟨'0', by simp, .inr rfl⟩
-    · rw [String.toList_ofList, h0]
-      split
+    · split
+      · exact ⟨c0, by simp, .inr hc0⟩
       · split
         · exact ⟨c0, by simp, .inr hc0⟩
-        · split
-          · exact ⟨c0, by simp, .inr hc0⟩
-          · exact ⟨'0', by simp, .inr rfl⟩
-      · exact ⟨c0, by simp, .inr hc0⟩
-  · simp only [ite_true]
-    split
-    · exact ⟨'-', by simp, .inl rfl⟩
-    · exact ⟨'-', by simp, .inl rfl⟩
+        · exact ⟨'0', by simp, .inr rfl⟩
+    · exact ⟨c0, by simp, .inr hc0⟩
+  · exact ⟨'-', by simp, .inl rfl⟩
 
 private theorem spec_value_numberText (f : Nat) (text rest : List Char)
     (htext : ∀ c ∈ text, Rfc8259.isNumberChar c = true) (hne : text ≠ []) (hrest : RestOk rest) :

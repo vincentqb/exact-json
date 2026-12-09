@@ -247,8 +247,7 @@ theorem Val.valid : ∀ {cs : List Char} {v : Value}, Val cs v → v.Valid
   | _, _, .null | _, _, .true | _, _, .false | _, _, .string _ | _, _, .emptyArray _ | _, _, .emptyTable _ => rfl
   | _, _, .number ⟨_, _, _, _, fraction, exponent, _, _, _, _, h⟩ => by
     subst h
-    unfold numberOf
-    split <;> rfl
+    cases fraction <;> cases exponent <;> rfl
   | _, _, .array _ he _ => by
     simpa [Value.Valid, Value.isValid, itemsValid_iff] using Elements.valid he
   | _, _, .table _ hm _ hp hs => by
