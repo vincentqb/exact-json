@@ -24,11 +24,13 @@ a finish), so a text can arrive in pieces; reading fails at the first byte that 
 goes on with (Begins), and its error's offset is the length of the longest prefix of the bytes that begins one. \
 There is one reader: a text is canonical exactly when rendering the value it reads gives the text back \
 (read_canonical), so whether a text is canonical is a check after reading, not a way of reading. JSON Lines is \
-texts each ended by a line feed, read line by line. \
-Any reader that reads a text a byte at a time also reads a stream of lines as they arrive (ByteReader.lines, a \
-FramedReader): one result per line feed, that reader's result on the line before it, so a failed line does not \
-end the stream, and at the end the result on the bytes after the last line feed, if any; after each line feed it \
-is back where it started (lines_reset), so its memory does not grow with the lines it has read. A type's reader \
+texts each ended by a line feed, read line by line, and a JSON text sequence (RFC 7464) is texts each after a \
+record separator and ended by a line feed, read element by element; each gives one result per part, so a part \
+that fails does not end the rest (FrameError: refused, unended, unstarted). Any reader that reads a text a byte \
+at a time also reads a stream of lines or of elements as they arrive (ByteReader.lines, ByteReader.seq, each a \
+FramedReader), and yields on all of a text what reading it whole gives (lines_stream, seq_stream); after each \
+line feed, or record separator, it is back where it was after the first (lines_reset, seq_reset), so it yields \
+each part's result once the part ends and its memory does not grow with the parts it has read. A type's reader \
 sees a part of a value (Value.Part: the value with some of its tables' members left out), its view \
 (FromValue.view), and reads that part exactly: for a type whose instances are lawful (the laws LawfulValue \
 names, which each example's lawful_ headline states), a value reads as a exactly when its view is what a writes, \
@@ -81,6 +83,13 @@ location = "https://jsonlines.org"
 relationship = "formalizes"
 note = "Texts each ended by a line feed, the last one too, read line by line."
 
+[[sources]]
+title = "RFC 7464, JavaScript Object Notation (JSON) Text Sequences"
+type = "standard"
+location = "https://www.rfc-editor.org/rfc/rfc7464"
+relationship = "formalizes"
+note = "Texts each after a record separator and ended by a line feed, read element by element."
+
 [status]
 scope = """
 Proved of the library's definitions: the headlines of Challenge.lean, each with the kills that show it rejects a \
@@ -120,7 +129,10 @@ no value it holds says what they mean. A number with a point or an exponent is t
 a binary float, so -0.0 is 0.0, as -0 is 0, and a float -0.0 has no codec. Reading takes a bound on depth. The canonical text is this library's own, not RFC 8785's: \
 members sorted by key in code points, the shortest decimal of a float, and escapes for exactly the characters \
 mustEscape names. JSON Lines lets the last line go without a line feed; this library refuses it \
-(LinesError.unended), so that bytes cut short after a whole line do not read as complete. JSON Lines reads a \
+(FrameError.unended), so that bytes cut short after a whole line do not read as complete. RFC 7464 asks for white \
+space only after a number, true, false or null, as those are what a cut can leave readable; this library asks \
+for a line feed at the end of every element, as RFC 7464 writes each one, for the same reason as with JSON \
+Lines. JSON Lines reads a \
 line ended by a carriage return and a line feed by ignoring white space around a text, as reading does, while \
 such a line is not canonical, since a canonical text holds no white space. The grammar of dates and times reads \
 -00:00, which RFC 3339 gives an unknown local offset, as the offset zero, and cuts a fraction of a second after \
@@ -173,8 +185,8 @@ lean = "ExactJSON.Value.readLines"
 module = "Challenge"
 status = "defined"
 note = """
-Reads JSON Lines, within a depth bound, as their values, or says which line fails and why, or that \
-the last line has no line feed."""
+Reads JSON Lines, within a depth bound: for each line its value or why it fails, and, when bytes follow the last \
+line feed, that they have none."""
 
 [[alignment.statements]]
 source = "hole"
@@ -205,8 +217,8 @@ lean = "ExactJSON.decodeLines"
 module = "Challenge"
 status = "defined"
 note = """
-Reads JSON Lines, within a depth bound, as values of a type with a FromValue instance, or says which \
-line fails and why, or that the last line has no line feed."""
+Reads JSON Lines, within a depth bound, as values of a type with a FromValue instance: for each line its value \
+or why it fails, and, when bytes follow the last line feed, that they have none."""
 
 [[alignment.statements]]
 source = "hole"
@@ -217,6 +229,46 @@ note = """
 Turns any reader that reads a text a byte at a time into a framed reader that reads a stream of lines as they \
 arrive, one result per line."""
 
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.ByteReader.seq"
+module = "Challenge"
+status = "defined"
+note = """
+Turns any reader that reads a text a byte at a time into a framed reader that reads a JSON text sequence as \
+it arrives, one result per element."""
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.Value.renderSeq"
+module = "Challenge"
+status = "defined"
+note = "Writes values as a JSON text sequence."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.Value.readSeq"
+module = "Challenge"
+status = "defined"
+note = """
+Reads a JSON text sequence, within a depth bound: for each element its value or why it fails, and whether \
+bytes come before the first record separator."""
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.encodeSeq"
+module = "Challenge"
+status = "defined"
+note = "Writes values of a type with a ToValue instance as a JSON text sequence."
+
+[[alignment.statements]]
+source = "hole"
+lean = "ExactJSON.decodeSeq"
+module = "Challenge"
+status = "defined"
+note = """
+Reads a JSON text sequence, within a depth bound, as values of a type with a FromValue instance: for each \
+element its value or why it fails."""
 [[alignment.statements]]
 source = "hole"
 lean = "ExactJSON.DateTime.parse?"
@@ -694,8 +746,8 @@ lean = "ExactJSON.read_streams"
 module = "Challenge"
 status = "proved"
 note = """
-Reading is the reader's step folded over the bytes from its start, then its finish, so a text can arrive in \
-pieces."""
+Reading is what the reader reads from all of the bytes, its step folded over them from its start, then its \
+finish (ByteReader.run), so a text can arrive in pieces."""
 
 [[alignment.statements]]
 source = "headline"
@@ -949,8 +1001,8 @@ lean = "ExactJSON.readLines_eq"
 module = "Challenge"
 status = "proved"
 note = """
-Reading JSON Lines reads each line, ended by a line feed, in order, and fails at the first line that fails, by \
-its index, or when bytes follow the last line feed."""
+Reading JSON Lines reads each line, ended by a line feed, in order, one result each, and says when bytes follow \
+the last line feed."""
 
 
 [[alignment.statements]]
@@ -966,8 +1018,8 @@ lean = "ExactJSON.decodeLines_eq"
 module = "Challenge"
 status = "proved"
 note = """
-Typed JSON Lines decoding decodes each line in order, and fails at the first line that fails, by its index, or \
-when bytes follow the last line feed."""
+Typed JSON Lines decoding decodes each line in order, one result each, and says when bytes follow the last line \
+feed."""
 
 [[alignment.statements]]
 source = "headline"
@@ -975,17 +1027,8 @@ lean = "ExactJSON.lines_stream"
 module = "Challenge"
 status = "proved"
 note = """
-A reader of lines yields one result per line feed, the inner reader's result on the line before it, so a failed \
-line does not end the stream."""
-
-[[alignment.statements]]
-source = "headline"
-lean = "ExactJSON.lines_finish"
-module = "Challenge"
-status = "proved"
-note = """
-At the end, a reader of lines yields the inner reader's result on the bytes after the last line feed, if there \
-are any."""
+On all of a text, a reader of lines yields what reading its lines gives, the inner reader's result on each line \
+and whether bytes follow the last line feed, for every text."""
 
 [[alignment.statements]]
 source = "headline"
@@ -996,6 +1039,53 @@ note = """
 After each line feed, a reader of lines is back at its start, so its memory does not grow with the lines it has \
 read."""
 
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.renderSeq_eq"
+module = "Challenge"
+status = "proved"
+note = """
+Writing a JSON text sequence is each value's text after a record separator and followed by a line feed."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.readSeq_eq"
+module = "Challenge"
+status = "proved"
+note = """
+Reading a JSON text sequence reads each element in order, one result each, and says when bytes come before \
+the first record separator."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.encodeSeq_eq"
+module = "Challenge"
+status = "proved"
+note = "Typed sequence encoding writes the JSON text sequence of the values that the instance writes."
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.decodeSeq_eq"
+module = "Challenge"
+status = "proved"
+note = "Typed sequence decoding decodes each element in order, one result each."
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.seq_stream"
+module = "Challenge"
+status = "proved"
+note = """
+On all of a text, a reader of a JSON text sequence yields what reading its elements gives, for every text."""
+
+[[alignment.statements]]
+source = "headline"
+lean = "ExactJSON.seq_reset"
+module = "Challenge"
+status = "proved"
+note = """
+After each record separator, a reader of a JSON text sequence is where it was after the first, so it yields \
+each element's result once the element ends and its memory does not grow with the elements it has read."""
 [[alignment.statements]]
 source = "headline"
 lean = "ExactJSON.dateTime_parse"
@@ -1263,7 +1353,7 @@ source = "kill"
 lean = "ExactJSON.decodeLines_eq_rejects_failure"
 module = "Challenge"
 status = "proved"
-note = "decodeLines_eq rejects a decodeLines that always says the last line has no line feed."
+note = "decodeLines_eq rejects a decodeLines that always says bytes follow the last line feed."
 
 [[alignment.statements]]
 source = "kill"
@@ -1290,10 +1380,10 @@ starting over."""
 
 [[alignment.statements]]
 source = "kill"
-lean = "ExactJSON.lines_finish_rejects_none"
+lean = "ExactJSON.lines_stream_rejects_silent_end"
 module = "Challenge"
 status = "proved"
-note = "lines_finish rejects a reader of lines that yields nothing at the end."
+note = "lines_stream rejects a reader of lines that yields nothing at the end."
 
 [[alignment.statements]]
 source = "kill"
@@ -1655,6 +1745,47 @@ module = "Challenge"
 status = "proved"
 note = "renderLines_eq rejects a renderLines that writes the empty string."
 
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.renderSeq_eq_rejects_empty"
+module = "Challenge"
+status = "proved"
+note = "renderSeq_eq rejects a renderSeq that writes the empty string."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.readSeq_eq_rejects_empty"
+module = "Challenge"
+status = "proved"
+note = "readSeq_eq rejects reading every input as no elements."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.encodeSeq_eq_rejects_constant"
+module = "Challenge"
+status = "proved"
+note = "encodeSeq_eq rejects an encodeSeq that writes x."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.decodeSeq_eq_rejects_unstarted"
+module = "Challenge"
+status = "proved"
+note = "decodeSeq_eq rejects a decodeSeq that always says bytes come before the first record separator."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.seq_stream_rejects_silent"
+module = "Challenge"
+status = "proved"
+note = "seq_stream rejects a reader of a JSON text sequence that never yields a result."
+
+[[alignment.statements]]
+source = "kill"
+lean = "ExactJSON.seq_reset_rejects_counting"
+module = "Challenge"
+status = "proved"
+note = "seq_reset rejects a reader of a JSON text sequence whose state counts the elements it has read."
 [[alignment.statements]]
 source = "kill"
 lean = "ExactJSON.encodeLines_eq_rejects_constant"

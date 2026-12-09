@@ -21,7 +21,11 @@ def Value.read : Nat → ByteArray → Except ReadError Value := sorry
 
 def Value.renderLines : Array Value → String := sorry
 
-def Value.readLines : Nat → ByteArray → Except (LinesError ReadError) (Array Value) := sorry
+def Value.readLines : Nat → ByteArray → Array (Except (FrameError ReadError) Value) := sorry
+
+def Value.renderSeq : Array Value → String := sorry
+
+def Value.readSeq : Nat → ByteArray → Array (Except (FrameError ReadError) Value) := sorry
 
 def encode {α : Type u} [ToValue α] : α → String := sorry
 
@@ -29,9 +33,15 @@ def decode {α : Type u} [FromValue α] : Nat → ByteArray → Except DecodeErr
 
 def encodeLines {α : Type u} [ToValue α] : Array α → String := sorry
 
-def decodeLines {α : Type u} [FromValue α] : Nat → ByteArray → Except (LinesError DecodeError) (Array α) := sorry
+def decodeLines {α : Type u} [FromValue α] : Nat → ByteArray → Array (Except (FrameError DecodeError) α) := sorry
 
-def ByteReader.lines {ε : Type v} {β : Type w} : ByteReader.{u} ε β → FramedReader.{u} ε β := sorry
+def encodeSeq {α : Type u} [ToValue α] : Array α → String := sorry
+
+def decodeSeq {α : Type u} [FromValue α] : Nat → ByteArray → Array (Except (FrameError DecodeError) α) := sorry
+
+def ByteReader.lines {ε : Type} {β : Type w} : ByteReader.{u} ε β → FramedReader.{u} (FrameError ε) β := sorry
+
+def ByteReader.seq {ε : Type} {β : Type w} : ByteReader.{u} ε β → FramedReader.{u} (FrameError ε) β := sorry
 
 def DateTime.parse? : String → Option DateTime := sorry
 
@@ -164,9 +174,7 @@ theorem read_canonical (maxDepth : Nat) (b : ByteArray) :
       ∃ v, v.Valid ∧ v.depth ≤ maxDepth ∧ b = (write v).toUTF8 := by
   sorry
 
-theorem read_streams (maxDepth : Nat) (b : ByteArray) :
-    Value.read maxDepth b =
-      b.foldlM (Value.reader maxDepth).step (Value.reader maxDepth).start >>= (Value.reader maxDepth).finish := by
+theorem read_streams (maxDepth : Nat) (b : ByteArray) : Value.read maxDepth b = (Value.reader maxDepth).run b := by
   sorry
 
 theorem read_begins (maxDepth : Nat) (p : ByteArray) :
@@ -303,23 +311,39 @@ theorem encodeLines_eq {α : Type u} [ToValue α] (as : Array α) :
   sorry
 
 theorem decodeLines_eq {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) :
-    (decodeLines maxDepth b : Except (LinesError DecodeError) (Array α)) = readEachLine (decode maxDepth) b := by
+    (decodeLines maxDepth b : Array (Except (FrameError DecodeError) α)) = readEachLine (decode maxDepth) b := by
   sorry
 
-theorem lines_stream {ε : Type v} {β : Type w} (r : ByteReader.{u} ε β) (lines : List (List UInt8)) (rest : List UInt8)
-    (hlines : ∀ l ∈ lines, 10 ∉ l) (hrest : 10 ∉ rest) :
-    (FramedReader.outputs r.lines.step r.lines.start ((lines.map (· ++ [10])).flatten ++ rest)).2 =
-      lines.map fun l => (l.foldlM r.step r.start).bind r.finish := by
+theorem lines_stream {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (b : ByteArray) :
+    r.lines.run b = readEachLine r.run b := by
   sorry
 
-theorem lines_finish {ε : Type v} {β : Type w} (r : ByteReader.{u} ε β) (lines : List (List UInt8)) (rest : List UInt8)
-    (hlines : ∀ l ∈ lines, 10 ∉ l) (hrest : 10 ∉ rest) :
-    r.lines.finish (FramedReader.outputs r.lines.step r.lines.start ((lines.map (· ++ [10])).flatten ++ rest)).1 =
-      if rest = [] then none else some ((rest.foldlM r.step r.start).bind r.finish) := by
-  sorry
-
-theorem lines_reset {ε : Type v} {β : Type w} (r : ByteReader.{u} ε β) (p : List UInt8) :
+theorem lines_reset {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (p : List UInt8) :
     (FramedReader.outputs r.lines.step r.lines.start (p ++ [10])).1 = r.lines.start := by
+  sorry
+
+theorem renderSeq_eq (vs : Array Value) :
+    Value.renderSeq vs = String.join (vs.toList.map fun v => "\x1e" ++ v.render ++ "\n") := by
+  sorry
+
+theorem readSeq_eq (maxDepth : Nat) (b : ByteArray) :
+    Value.readSeq maxDepth b = readEachElement (Value.read maxDepth) b := by
+  sorry
+
+theorem encodeSeq_eq {α : Type u} [ToValue α] (as : Array α) :
+    encodeSeq as = Value.renderSeq (as.map toValue) := by
+  sorry
+
+theorem decodeSeq_eq {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) :
+    (decodeSeq maxDepth b : Array (Except (FrameError DecodeError) α)) = readEachElement (decode maxDepth) b := by
+  sorry
+
+theorem seq_stream {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (b : ByteArray) :
+    r.seq.run b = readEachElement r.run b := by
+  sorry
+
+theorem seq_reset {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (p : List UInt8) :
+    (FramedReader.outputs r.seq.step r.seq.start (p ++ [30])).1 = (FramedReader.outputs r.seq.step r.seq.start [30]).1 := by
   sorry
 
 theorem dateTime_parse (s : String) (d : DateTime) : DateTime.parse? s = some d ↔ d.text = s := by
@@ -473,10 +497,10 @@ theorem encode_eq_rejects_empty : kill encode_eq (encode := fun _ => "") := by
 theorem decode_eq_rejects_failure : kill decode_eq (decode := fun _ _ => .error (.value "")) := by
   sorry
 
-theorem readLines_eq_rejects_empty : kill readLines_eq (Value.readLines := fun _ _ => .ok #[]) := by
+theorem readLines_eq_rejects_empty : kill readLines_eq (Value.readLines := fun _ _ => #[]) := by
   sorry
 
-theorem decodeLines_eq_rejects_failure : kill decodeLines_eq (decodeLines := fun _ _ => .error .unended) := by
+theorem decodeLines_eq_rejects_failure : kill decodeLines_eq (decodeLines := fun _ _ => #[.error .unended]) := by
   sorry
 
 theorem lines_stream_rejects_silent :
@@ -493,12 +517,13 @@ theorem lines_stream_rejects_at_end :
 theorem lines_stream_rejects_unrestarted :
     kill lines_stream (ByteReader.lines := fun r =>
       { State := r.State, start := r.start,
-        step := fun s x => if x = 10 then (s, some (r.finish s)) else ((r.step s x).toOption.getD s, none),
+        step := fun s x => if x = 10 then (s, some ((r.finish s).mapError .refused))
+          else ((r.step s x).toOption.getD s, none),
         finish := fun _ => none }) := by
   sorry
 
-theorem lines_finish_rejects_none :
-    kill lines_finish (ByteReader.lines := fun r =>
+theorem lines_stream_rejects_silent_end :
+    kill lines_stream (ByteReader.lines := fun r =>
       { State := r.lines.State, start := r.lines.start, step := r.lines.step, finish := fun _ => none }) := by
   sorry
 
@@ -517,7 +542,8 @@ theorem lines_reset_rejects_keeping_bytes :
 theorem lines_reset_rejects_unrestarted :
     kill lines_reset (ByteReader.lines := fun r =>
       { State := r.State, start := r.start,
-        step := fun s x => if x = 10 then (s, some (r.finish s)) else ((r.step s x).toOption.getD s, none),
+        step := fun s x => if x = 10 then (s, some ((r.finish s).mapError .refused))
+          else ((r.step s x).toOption.getD s, none),
         finish := fun _ => none }) := by
   sorry
 
@@ -658,6 +684,29 @@ theorem codec_extTreeMap_rejects_failure :
   sorry
 
 theorem renderLines_eq_rejects_empty : kill renderLines_eq (Value.renderLines := fun _ => "") := by
+  sorry
+
+theorem renderSeq_eq_rejects_empty : kill renderSeq_eq (Value.renderSeq := fun _ => "") := by
+  sorry
+
+theorem readSeq_eq_rejects_empty : kill readSeq_eq (Value.readSeq := fun _ _ => #[]) := by
+  sorry
+
+theorem encodeSeq_eq_rejects_constant : kill encodeSeq_eq (encodeSeq := fun _ => "x") := by
+  sorry
+
+theorem decodeSeq_eq_rejects_unstarted : kill decodeSeq_eq (decodeSeq := fun _ _ => #[.error .unstarted]) := by
+  sorry
+
+theorem seq_stream_rejects_silent :
+    kill seq_stream (ByteReader.seq := fun _ =>
+      { State := PUnit, start := ⟨⟩, step := fun s _ => (s, none), finish := fun _ => none }) := by
+  sorry
+
+theorem seq_reset_rejects_counting :
+    kill seq_reset (ByteReader.seq := fun _ =>
+      { State := ULift Nat, start := ⟨0⟩,
+        step := fun n x => if x = 30 then (⟨n.down + 1⟩, none) else (n, none), finish := fun _ => none }) := by
   sorry
 
 theorem encodeLines_eq_rejects_constant : kill encodeLines_eq (encodeLines := fun _ => "x") := by

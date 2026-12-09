@@ -221,4 +221,14 @@ structure FramedReader (ε : Type v) (β : Type w) : Type (max (u + 1) v w) wher
   finish : State → Option (Except ε β)
   feed_eq : ∀ s b, feed s b = let r := FramedReader.outputs step s b.data.toList; (r.1, r.2.toArray) := by intros; rfl
 
+/-- What the reader reads from all of `b`: its steps on the bytes from its start, then its finish. -/
+@[expose] def ByteReader.run {ε : Type v} {β : Type w} (r : ByteReader.{u} ε β) (b : ByteArray) : Except ε β :=
+  (b.foldlM r.step r.start).bind r.finish
+
+/-- What the reader yields from all of `b`: its outputs on the bytes from its start, then what its finish yields. -/
+@[expose] def FramedReader.run {ε : Type v} {β : Type w} (r : FramedReader.{u} ε β) (b : ByteArray) :
+    Array (Except ε β) :=
+  let o := FramedReader.outputs r.step r.start b.data.toList
+  (o.2 ++ (r.finish o.1).toList).toArray
+
 end ExactJSON

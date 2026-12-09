@@ -21,7 +21,7 @@ theorem serve_eq {m : Type → Type} [Monad m] {α : Type} [FromValue α] (handl
 theorem serveLines_run {m : Type → Type} [Monad m] [LawfulMonad m] {α : Type} [FromValue α]
     (handle : α → m (Except Error Value)) (maxDepth : Nat) (chunks : List ByteArray) :
     (serveLines handle maxDepth).run chunks =
-      (fun rs => rs.toArray) <$> (splitLines (chunks.flatMap (·.data.toList))).1.filterMapM
+      (fun rs => rs.toArray) <$> ((chunks.flatMap (·.data.toList)).splitOn 10).dropLast.filterMapM
         fun l => serve handle maxDepth ⟨l.toArray⟩ := by
   sorry
 

@@ -126,24 +126,37 @@ inductive DecodeError where
   | read (error : ReadError)
   | value (message : String)
 
-inductive LinesError (ε : Type) where
-  | line (index : Nat) (error : ε)
+/-- Why a part of a framed text, a line of JSON Lines or an element of a JSON text sequence, reads as nothing. -/
+inductive FrameError (ε : Type) where
+  /-- The reader of a part refuses its bytes. -/
+  | refused (error : ε)
+  /-- The part has no line feed at its end, so it may have been cut short. -/
   | unended
-
-def splitLines : List UInt8 → List (List UInt8) × List UInt8
-  | [] => ([], [])
-  | x :: xs =>
-    let r := splitLines xs
-    if x = 10 then ([] :: r.1, r.2)
-    else match r.1 with
-      | l :: ls => ((x :: l) :: ls, r.2)
-      | [] => ([], x :: r.2)
+  /-- Bytes come before the first record separator of a JSON text sequence. -/
+  | unstarted
 
 universe u in
+/-- Each line of `b` read by `f`: the bytes before each line feed; then, when bytes follow the last one, `unended`, as
+the line they begin may have been cut short. -/
 def readEachLine {ε : Type} {β : Type u} (f : ByteArray → Except ε β) (b : ByteArray) :
-    Except (LinesError ε) (Array β) :=
-  match (splitLines b.data.toList).1.zipIdx.mapM fun (l, i) => (f ⟨l.toArray⟩).mapError (LinesError.line i) with
-  | .error e => .error e
-  | .ok vs => if (splitLines b.data.toList).2 = [] then .ok vs.toArray else .error .unended
+    Array (Except (FrameError ε) β) :=
+  let parts : List (List UInt8) := b.data.toList.splitOn 10
+  let ended : List (Except (FrameError ε) β) := if parts.getLast? = some [] then [] else [.error .unended]
+  (parts.dropLast.map (fun l => (f ⟨l.toArray⟩).mapError FrameError.refused) ++ ended).toArray
+
+universe u in
+/-- Each element of the JSON text sequence `b` (RFC 7464) read by `f`: the bytes after each record separator (0x1E)
+up to the next one, when there are any, so that separators in a row make no element. An element ends with a line
+feed, as RFC 7464 writes each one, else it may have been cut short (`unended`); bytes before the first separator are
+`unstarted`. -/
+def readEachElement {ε : Type} {β : Type u} (f : ByteArray → Except ε β) (b : ByteArray) :
+    Array (Except (FrameError ε) β) :=
+  let element (e : List UInt8) : Except (FrameError ε) β :=
+    if e.getLast? = some 10 then (f ⟨e.toArray⟩).mapError FrameError.refused else .error .unended
+  match b.data.toList.splitOn 30 with
+  | [] => #[]
+  | first :: elements =>
+    let started : List (Except (FrameError ε) β) := if first = [] then [] else [.error .unstarted]
+    (started ++ (elements.filter (· ≠ [])).map element).toArray
 
 end ExactJSON
