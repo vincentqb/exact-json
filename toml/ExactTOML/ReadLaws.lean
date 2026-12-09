@@ -96,37 +96,14 @@ theorem Key.not_bracket {t u t' : List Char} {ks : List String} (h : Key (ws t) 
   cases he
   exact hc.ne (by simp) rfl
 
-theorem fullDate?_none {c : Char} {t : List Char} (hc : c.isDigit = false) : fullDate? (c :: t) = none := by
-  unfold fullDate?
-  split
-  · rename_i y₁ y₂ y₃ y₄ m₁ m₂ d₁ d₂ r heq
-    simp only [List.cons.injEq] at heq
-    obtain ⟨rfl, -⟩ := heq
-    simp [decimalDigits?, hc]
-  · rfl
-
-theorem partialTime?_none {c : Char} {t : List Char} (hc : c.isDigit = false) : partialTime? (c :: t) = none := by
-  unfold partialTime?
-  split
-  · rename_i h₁ h₂ m₁ m₂ r heq
-    simp only [List.cons.injEq] at heq
-    obtain ⟨rfl, -⟩ := heq
-    simp [decimalDigits?, hc]
-  · rfl
-
-theorem dateTime?_none {c : Char} {t : List Char} (hc : c.isDigit = false) : dateTime? (c :: t) = none := by
-  unfold dateTime?
-  rw [fullDate?_none hc]
-  simp [partialTime?_none hc]
-
 theorem scalar?_bracket (t : List Char) : scalar? ('[' :: t) = none := by
-  simp [scalar?, string?, dateTime?_none (c := '[') (by decide), prefixed?, decimal?, sign, unsignedDec?]
+  simp [scalar?, string?, DateTime.read?_none (c := '[') (by decide), prefixed?, decimal?, sign, unsignedDec?]
 
 theorem scalar?_brace (t : List Char) : scalar? ('{' :: t) = none := by
-  simp [scalar?, string?, dateTime?_none (c := '{') (by decide), prefixed?, decimal?, sign, unsignedDec?]
+  simp [scalar?, string?, DateTime.read?_none (c := '{') (by decide), prefixed?, decimal?, sign, unsignedDec?]
 
 theorem scalar?_close (t : List Char) : scalar? (']' :: t) = none := by
-  simp [scalar?, string?, dateTime?_none (c := ']') (by decide), prefixed?, decimal?, sign, unsignedDec?]
+  simp [scalar?, string?, DateTime.read?_none (c := ']') (by decide), prefixed?, decimal?, sign, unsignedDec?]
 
 theorem Val.not_close {s r t : List Char} {v : Value} (h : Val s v r) : s ≠ ']' :: t := by
   rintro rfl

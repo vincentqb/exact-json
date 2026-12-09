@@ -294,74 +294,6 @@ theorem decimal?_number {cs : List Char} {v : Value} (h : Rfc8259.Number cs v) {
   rcases hc with rfl | rfl | rfl | rfl <;> cases hf <;> cases he <;>
     (try (rename_i hx hd; rcases hx with rfl | rfl)) <;> simp [*, digits?_digits, sign_digits, sign.eq_1, sign.eq_2]
 
-/-- No full date starts with digits and a character after them that is neither a digit nor `-`. -/
-theorem fullDate?_digits {x : Char} (t : List Char) (hx : x.isDigit = false) (hm : x ≠ '-') (ds : List Char)
-    (hd : ∀ y ∈ ds, y.isDigit = true) : fullDate? (ds ++ x :: t) = none := by
-  rw [fullDate?.eq_def]
-  split
-  · rename_i y₁ y₂ y₃ y₄ m₁ m₂ d₁ d₂ r heq
-    have hy : decimalDigits? [y₁, y₂, y₃, y₄] = none := by
-      match ds, hd, heq with
-      | [], _, heq =>
-        simp only [List.nil_append, List.cons.injEq] at heq
-        obtain ⟨rfl, -⟩ := heq
-        simp [decimalDigits?, hx]
-      | [_], _, heq =>
-        simp only [List.cons_append, List.nil_append, List.cons.injEq] at heq
-        obtain ⟨-, rfl, -⟩ := heq
-        simp [decimalDigits?, hx]
-      | [_, _], _, heq =>
-        simp only [List.cons_append, List.nil_append, List.cons.injEq] at heq
-        obtain ⟨-, -, rfl, -⟩ := heq
-        simp [decimalDigits?, hx]
-      | [_, _, _], _, heq =>
-        simp only [List.cons_append, List.nil_append, List.cons.injEq] at heq
-        obtain ⟨-, -, -, rfl, -⟩ := heq
-        simp [decimalDigits?, hx]
-      | [_, _, _, _], _, heq =>
-        simp only [List.cons_append, List.nil_append, List.cons.injEq] at heq
-        exact absurd heq.2.2.2.2.1 hm
-      | _ :: _ :: _ :: _ :: f :: _, hd, heq =>
-        simp only [List.cons_append, List.cons.injEq] at heq
-        have hf := hd f (by simp)
-        rw [heq.2.2.2.2.1] at hf
-        exact absurd hf (by decide)
-    simp [hy]
-  · rfl
-
-/-- No partial time starts with digits and a character after them that is neither a digit nor `:`. -/
-theorem partialTime?_digits {x : Char} (t : List Char) (hx : x.isDigit = false) (hc : x ≠ ':') (ds : List Char)
-    (hd : ∀ y ∈ ds, y.isDigit = true) : partialTime? (ds ++ x :: t) = none := by
-  rw [partialTime?.eq_def]
-  split
-  · rename_i h₁ h₂ m₁ m₂ r heq
-    have hh : decimalDigits? [h₁, h₂] = none := by
-      match ds, hd, heq with
-      | [], _, heq =>
-        simp only [List.nil_append, List.cons.injEq] at heq
-        obtain ⟨rfl, -⟩ := heq
-        simp [decimalDigits?, hx]
-      | [_], _, heq =>
-        simp only [List.cons_append, List.nil_append, List.cons.injEq] at heq
-        obtain ⟨-, rfl, -⟩ := heq
-        simp [decimalDigits?, hx]
-      | [_, _], _, heq =>
-        simp only [List.cons_append, List.nil_append, List.cons.injEq] at heq
-        exact absurd heq.2.2.1 hc
-      | _ :: _ :: f :: _, hd, heq =>
-        simp only [List.cons_append, List.cons.injEq] at heq
-        have hf := hd f (by simp)
-        rw [heq.2.2.1] at hf
-        exact absurd hf (by decide)
-    simp [hh]
-  · rfl
-
-theorem dateTime?_digits {x : Char} (t : List Char) (hx : x.isDigit = false) (hm : x ≠ '-') (hc : x ≠ ':')
-    (ds : List Char) (hd : ∀ y ∈ ds, y.isDigit = true) : dateTime? (ds ++ x :: t) = none := by
-  unfold dateTime?
-  rw [fullDate?_digits t hx hm ds hd]
-  simp [partialTime?_digits t hx hc ds hd]
-
 theorem prefixed?_whole {x : Char} (t : List Char) (h1 : x ≠ 'x') (h2 : x ≠ 'o') (h3 : x ≠ 'b') {ws : List Char}
     (hw : Rfc8259.Whole ws) : prefixed? (ws ++ x :: t) = none := by
   obtain ⟨y, ys, rfl⟩ := List.exists_cons_of_ne_nil hw.1.1
@@ -377,7 +309,7 @@ theorem string?_cons {c : Char} (h1 : c ≠ '"') (h2 : c ≠ '\'') (r : List Cha
   split <;> simp_all
 
 /-- Digits that start no date, time, or hexadecimal, octal or binary integer start a number. -/
-theorem scalar?_digit {y : Char} {r : List Char} (hy : y.isDigit = true) (hd : dateTime? (y :: r) = none)
+theorem scalar?_digit {y : Char} {r : List Char} (hy : y.isDigit = true) (hd : DateTime.read? (y :: r) = none)
     (hp : prefixed? (y :: r) = none) : scalar? (y :: r) = decimal? (y :: r) := by
   have hne : ∀ x : Char, x.isDigit = false → y ≠ x := fun x hx e => by rw [e, hx] at hy; cases hy
   have ht := hne 't' (by decide)
@@ -387,7 +319,7 @@ theorem scalar?_digit {y : Char} {r : List Char} (hy : y.isDigit = true) (hd : d
   split <;> simp_all
 
 theorem scalar?_minusSign (t : List Char) : scalar? ('-' :: t) = decimal? ('-' :: t) := by
-  simp [scalar?, string?, dateTime?_none (c := '-') (by decide), prefixed?]
+  simp [scalar?, string?, DateTime.read?_none (c := '-') (by decide), prefixed?]
 
 /-- A number of RFC 8259's grammar is a TOML number, not a date, a time, or a hexadecimal, octal or binary integer,
 before a newline, a comma, `]` or `}`. -/
@@ -400,7 +332,7 @@ theorem scalar?_number {cs : List Char} {v : Value} (h : Rfc8259.Number cs v) {r
   · obtain ⟨x, w, hxw, hx⟩ := after_whole hf he hc t
     simp only [Bool.false_eq_true, ite_false, List.nil_append, List.append_assoc]
     rw [hxw]
-    have hdt := dateTime?_digits w hx.not_digit (hx.ne (Or.inl rfl)) (hx.ne (Or.inr (Or.inl rfl))) _ hw.1.2
+    have hdt := DateTime.read?_digits w hx.not_digit (hx.ne (Or.inl rfl)) (hx.ne (Or.inr (Or.inl rfl))) _ hw.1.2
     have hpr := prefixed?_whole w (hx.ne (Or.inr (Or.inr (Or.inl rfl))))
       (hx.ne (Or.inr (Or.inr (Or.inr (Or.inl rfl))))) (hx.ne (Or.inr (Or.inr (Or.inr (Or.inr rfl))))) hw
     obtain ⟨z, zs, rfl⟩ := List.exists_cons_of_ne_nil hw.1.1

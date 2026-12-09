@@ -2,6 +2,7 @@ module
 
 public import ExactTOML.Grammar
 public import ExactJSON.TextReader
+public import ExactJSON.CalendarLaws
 
 /-!
 The lexical functions that the reader runs: each in time linear in what it reads, or about so for the digits of a
@@ -166,7 +167,7 @@ def scalarF? (s : List Char) : Option (Value × List Char) :=
   | none, 't' :: 'r' :: 'u' :: 'e' :: r => some (.boolean true, r)
   | none, 'f' :: 'a' :: 'l' :: 's' :: 'e' :: r => some (.boolean false, r)
   | none, _ =>
-    match dateTime? s with
+    match DateTime.read? s with
     | some (d, r) => some (.string d.text, r)
     | none => (prefixedF? s).or (decimalF? s)
 
@@ -568,69 +569,6 @@ theorem decimalF?_length {s r : List Char} {v : Value} (h : decimalF? s = some (
         obtain ⟨-, rfl⟩ := h
         simp
 
-theorem fullDate?_length {s r : List Char} {d : LocalDate} (h : fullDate? s = some (d, r)) : r.length < s.length := by
-  unfold fullDate? at h
-  repeat' split at h
-  all_goals (cases h; try (simp only [List.length_cons] <;> omega))
-
-theorem seconds_length (s : List Char) : (seconds s).2.2.length ≤ s.length := by
-  unfold seconds
-  repeat' split
-  all_goals first
-    | (simp only [List.length_cons] <;> omega)
-    | (rename_i t _ _
-       have := dropWhile_length_le Char.isDigit t
-       simp only [List.length_cons]
-       omega)
-    | (simp; done)
-
-theorem partialTime?_length {s r : List Char} {t : LocalTime} (h : partialTime? s = some (t, r)) :
-    r.length < s.length := by
-  unfold partialTime? at h
-  split at h
-  · rename_i r'
-    have := seconds_length r'
-    repeat' split at h
-    all_goals (cases h; try (simp only [List.length_cons] at * <;> omega))
-  · cases h
-
-theorem timeOffset?_length {s r : List Char} {o : Int} (h : timeOffset? s = some (o, r)) : r.length < s.length := by
-  unfold timeOffset? at h
-  repeat' split at h
-  all_goals (cases h; try (simp only [List.length_cons] <;> omega))
-
-theorem dateTime?_length {s r : List Char} {d : DateTime} (h : dateTime? s = some (d, r)) : r.length < s.length := by
-  unfold dateTime? at h
-  split at h
-  · rename_i d' c r' hd
-    have l1 := fullDate?_length hd
-    split at h
-    · rename_i t u ht
-      have l2 : u.length < r'.length := by
-        split at ht
-        · exact partialTime?_length ht
-        · cases ht
-      split at h
-      · rename_i o w ho
-        have := timeOffset?_length ho
-        split at h
-        · cases h
-          simp only [List.length_cons] at *
-          omega
-        · cases h
-      · cases h
-        simp only [List.length_cons] at *
-        omega
-    · cases h
-      exact l1
-  · rename_i d' hd
-    cases h
-    have := fullDate?_length hd
-    exact this
-  · obtain ⟨p, hp, he⟩ := Option.map_eq_some_iff.mp h
-    cases he
-    exact partialTime?_length hp
-
 theorem scalarF?_length {s r : List Char} {v : Value} (h : scalarF? s = some (v, r)) : r.length ≤ s.length := by
   unfold scalarF? at h
   split at h
@@ -644,7 +582,7 @@ theorem scalarF?_length {s r : List Char} {v : Value} (h : scalarF? s = some (v,
   · split at h
     · rename_i d r' hd
       cases h
-      exact Nat.le_of_lt (dateTime?_length hd)
+      exact Nat.le_of_lt (DateTime.read?_length hd)
     · rcases Option.or_eq_some_iff.mp h with h | ⟨-, h⟩
       · exact Nat.le_of_lt (prefixedF?_length h)
       · exact decimalF?_length h
