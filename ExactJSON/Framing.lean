@@ -175,10 +175,12 @@ structure Part (ε : Type) (σ : Type u) where
     Part ε σ :=
   ⟨p.state.bind (step · x), some x⟩
 
-/-- A part with a run of more bytes, which the reader takes at once. -/
+/-- A part with a run of more bytes, which the reader takes at once. The part is taken apart first, so that the
+reader's state is not shared while the reader takes the bytes. -/
 @[inline] def Part.pushRun {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (p : Part ε r.State) (b : ByteArray) :
     Part ε r.State :=
-  ⟨p.state.bind (r.feed · b), if h : 0 < b.size then some b[b.size - 1] else p.last⟩
+  match p with
+  | ⟨s, last⟩ => ⟨s.bind (r.feed · b), if h : 0 < b.size then some b[b.size - 1] else last⟩
 
 theorem Part.foldl_push {ε : Type} {σ : Type u} (step : σ → UInt8 → Except ε σ) :
     ∀ (xs : List UInt8) (p : Part ε σ),
@@ -194,7 +196,9 @@ theorem Part.foldl_push {ε : Type} {σ : Type u} (step : σ → UInt8 → Excep
 theorem Part.pushRun_eq {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (p : Part ε r.State) (b : ByteArray) :
     Part.pushRun r p b = b.data.toList.foldl (Part.push r.step) p := by
   have hsize : b.size = b.data.toList.length := (Array.length_toList (xs := b.data)).symm
+  obtain ⟨s, l⟩ := p
   rw [Part.foldl_push, Part.pushRun]
+  dsimp only
   congr 1
   · congr 1
     funext s

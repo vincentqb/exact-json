@@ -52,7 +52,9 @@ private theorem utf8_step_char {u u' : Utf8.State} {x : UInt8} {c : Char} (h : U
 
 private theorem Reader.step_error {r : Reader} {x : UInt8} {e : ReadError} (h : Reader.step r x = .error e) :
     e.offset = r.offset := by
+  obtain ⟨offset, utf8, scan⟩ := r
   unfold Reader.step at h
+  dsimp only at h
   split at h
   · cases h; rfl
   · split at h
@@ -341,7 +343,7 @@ private theorem fold_error (d : Nat) (p : List UInt8) (e : ReadError)
       · rw [List.reverse_cons, he, List.take_of_length_le (by simp)]
         rintro ⟨r, hr⟩
         rw [foldlM_snoc, hq] at hr
-        change Reader.step _ x = _ at hr
+        change Reader.step ⟨l.reverse.length, u, s⟩ x = _ at hr
         rw [h'] at hr
         cases hr
 
@@ -351,6 +353,7 @@ private theorem take_extract (b : ByteArray) (k : Nat) : (b.extract 0 k).data.to
 private theorem finish_ok {n : Nat} {u : Utf8.State} {s : Scan.State} {v : Value} :
     Reader.finish ⟨n, u, s⟩ = .ok v ↔ u = .idle ∧ Scan.finish s = some v := by
   unfold Reader.finish
+  dsimp only
   cases u with
   | pending => simp
   | idle =>
@@ -381,7 +384,7 @@ private theorem read_ok (d : Nat) (b : ByteArray) (v : Value) :
       cases this
   | ok r =>
     obtain ⟨cs, u, s, hd, hs, -, rfl⟩ := (fold_covers _ _ r).mp hf
-    change Reader.finish _ = _ ↔ _
+    change Reader.finish ⟨b.data.toList.length, u, s⟩ = _ ↔ _
     rw [finish_ok]
     constructor
     · rintro ⟨rfl, hfin⟩

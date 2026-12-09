@@ -19,7 +19,7 @@ def State.bytes : State → List UInt8
 
 def State.Allows (st : State) (c : Char) : Prop := st.bytes <+: String.utf8EncodeChar c
 
-def lead (n : Nat) : Option (Nat × Nat × Nat) :=
+@[inline] def lead (n : Nat) : Option (Nat × Nat × Nat) :=
   if 0xC2 ≤ n ∧ n ≤ 0xDF then some ((n - 0xC0) * 64, (n - 0xC0) * 64 + 63, 1)
   else if 0xE0 ≤ n ∧ n ≤ 0xEF then
     some (max ((n - 0xE0) * 4096) 0x800, if n = 0xED then 0xD7FF else (n - 0xE0) * 4096 + 4095, 2)
@@ -27,7 +27,7 @@ def lead (n : Nat) : Option (Nat × Nat × Nat) :=
     some (max ((n - 0xF0) * 262144) 0x10000, min ((n - 0xF0) * 262144 + 262143) 0x10FFFF, 3)
   else none
 
-def unitOf : Nat → Nat
+@[inline] def unitOf : Nat → Nat
   | 0 | 1 => 1
   | 2 => 64
   | 3 => 4096
@@ -38,7 +38,7 @@ theorem unitOf_eq (remaining : Nat) : unitOf remaining = 64 ^ (remaining - 1) :=
   | 0 | 1 | 2 | 3 => rfl
   | r + 4 => rfl
 
-def narrow (lo hi remaining n : Nat) : Nat × Nat :=
+@[inline] def narrow (lo hi remaining n : Nat) : Nat × Nat :=
   let unit := unitOf remaining
   let base := lo / (unit * 64) * (unit * 64) + (n - 0x80) * unit
   (max lo base, min hi (base + unit - 1))
