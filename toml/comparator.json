@@ -1,0 +1,8 @@
+{"theorem_names":
+ ["ExactJSON.TOML.read_text",
+  "ExactJSON.TOML.read_text_rejects_empty",
+  "ExactJSON.TOML.read_text_rejects_json"],
+ "solution_module": "ExactTOML.Solution",
+ "permitted_axioms": ["propext", "Classical.choice", "Quot.sound"],
+ "definition_names": ["ExactJSON.TOML.read"],
+ "challenge_module": "TOML.Challenge"}
