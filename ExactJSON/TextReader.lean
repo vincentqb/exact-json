@@ -1,6 +1,7 @@
 module
 
 public import ExactJSON.Canonical
+public import ExactJSON.DigitAcc
 public import ExactJSON.Utf8
 public import ExactJSON.ValueLaws
 
@@ -11,9 +12,9 @@ offset of the position where it stops. A position's `rest`, the characters of th
 of lists of characters would read there: the functions here each compute at a position what a function on lists
 computes on its rest, so that a reader is shown to compute what a model on lists, the one its proofs are about,
 computes. What a function of a model leaves of its input is a `Rest`. `readUtf8` reads the bytes as a text, and reads
-exactly what the format's relations hold when the reader of the text does (`readUtf8_iff`). The readers bound a value's
-depth by its items' or its members', and tell members apart by their keys, by the lemmas of `ExactJSON.ValueLaws`,
-which this module imports.
+exactly what the format's relations hold when the reader of the text does (`readUtf8_iff`). A number's digits are read
+into a `DigitAcc` (`pushWhileAt`), not a list. The readers bound a value's depth by its items' or its members', and
+tell members apart by their keys, by the lemmas of `ExactJSON.ValueLaws`, which this module imports.
 -/
 
 @[expose] public section
@@ -34,6 +35,18 @@ theorem lex_right {a b i j : Nat} (h : a ≤ b) (hij : i < j) : Prod.Lex (· < �
 
 theorem dropWhile_length_le (p : Char → Bool) (s : List Char) : (s.dropWhile p).length ≤ s.length :=
   (List.dropWhile_suffix p).length_le
+
+theorem dropWhile_eq_nil_iff {α : Type} {f : α → Bool} {l : List α} : l.dropWhile f = [] ↔ l.all f = true := by
+  induction l with
+  | nil => simp
+  | cons x xs ih => by_cases hx : f x = true <;> simp [hx, ih]
+
+theorem takeWhile_of_all {α : Type} {f : α → Bool} {l : List α} (h : l.all f = true) : l.takeWhile f = l := by
+  induction l with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.all_cons, Bool.and_eq_true] at h
+    rw [List.takeWhile_cons_of_pos h.1, ih h.2]
 
 /-! ### Positions -/
 
@@ -334,6 +347,72 @@ theorem takeWhile_slice {s : Slice} (f : Char → Bool) (p : s.Pos) :
   rw [dropWhileAt_rest] at h
   have h2 := (List.takeWhile_append_dropWhile (p := f) (l := p.rest)).trans h
   exact (List.append_cancel_right h2).symm
+
+/-- The characters from `p` on that satisfy `f`, as digits in base `b` of the values that `val` gives them, after
+those of `a`; and the position after them. -/
+@[specialize]
+def pushWhileAt {s : Slice} (f : Char → Bool) (val : Char → Nat) (b : Nat) (p : s.Pos) (a : DigitAcc) :
+    DigitAcc × s.Pos :=
+  if h : p = s.endPos then (a, p)
+  else if f (p.get h) then pushWhileAt f val b (p.next h) (a.push b (val (p.get h))) else (a, p)
+termination_by p
+
+theorem pushWhileAt_eq {s : Slice} (f : Char → Bool) (val : Char → Nat) (b : Nat) (p : s.Pos) (a : DigitAcc) :
+    pushWhileAt f val b p a = ((p.rest.takeWhile f).foldl (fun a c => a.push b (val c)) a, dropWhileAt f p) := by
+  rw [pushWhileAt, dropWhileAt]
+  split
+  · rename_i h
+    subst h
+    simp [rest_endPos]
+  · rename_i h
+    split
+    · rename_i hf
+      rw [pushWhileAt_eq f val b (p.next h), rest_next p h, List.takeWhile_cons_of_pos hf, List.foldl_cons]
+    · rename_i hf
+      rw [rest_next p h, List.takeWhile_cons_of_neg hf]
+      rfl
+termination_by p
+
+/-- The characters from `p` to the end of the text, as digits in base `b` of the values that `val` gives them, after
+those of `a`, if they all satisfy `f`. -/
+@[inline] def pushAllAt? {s : Slice} (f : Char → Bool) (val : Char → Nat) (b : Nat) (p : s.Pos) (a : DigitAcc) :
+    Option DigitAcc :=
+  let x := pushWhileAt f val b p a
+  if x.2 = s.endPos then some x.1 else none
+
+theorem pushAllAt?_eq {s : Slice} (f : Char → Bool) (val : Char → Nat) (b : Nat) (p : s.Pos) (a : DigitAcc) :
+    pushAllAt? f val b p a =
+      if p.rest.all f then some (p.rest.foldl (fun a c => a.push b (val c)) a) else none := by
+  simp only [pushAllAt?, pushWhileAt_eq]
+  by_cases h : p.rest.all f = true
+  · rw [ite_eq_left h, ite_eq_left (rest_eq_nil.mp (by rw [dropWhileAt_rest, dropWhile_eq_nil_iff]; exact h)),
+      takeWhile_of_all h]
+  · rw [ite_eq_right h, ite_eq_right fun e => h (dropWhile_eq_nil_iff.mp (by rw [← dropWhileAt_rest, e, rest_endPos]))]
+
+/-- At most the first `k` characters from `p` on, as long as they satisfy `f`. -/
+def takeWhileAt {s : Slice} (f : Char → Bool) (p : s.Pos) : Nat → List Char
+  | 0 => []
+  | k + 1 =>
+    match next? p with
+    | some (c, q) => if f c then c :: takeWhileAt f q k else []
+    | none => []
+
+theorem takeWhileAt_eq {s : Slice} (f : Char → Bool) (p : s.Pos) (k : Nat) :
+    takeWhileAt f p k = (p.rest.takeWhile f).take k := by
+  induction k generalizing p with
+  | zero => simp [takeWhileAt]
+  | succ k ih =>
+    unfold takeWhileAt
+    split
+    · rename_i c q h
+      rw [next?_some.mp h]
+      by_cases hc : f c = true
+      · rw [ite_eq_left hc, ih, List.takeWhile_cons_of_pos hc, List.take_succ_cons]
+      · rw [ite_eq_right hc, List.takeWhile_cons_of_neg hc]
+        rfl
+    · rename_i h
+      rw [next?_none.mp h]
+      rfl
 
 end Positions
 

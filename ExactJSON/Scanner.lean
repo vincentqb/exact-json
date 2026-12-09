@@ -1,6 +1,7 @@
 module
 
 public import ExactJSON.Canonical
+public import ExactJSON.DigitAcc
 public import Std.Data.TreeSet
 
 @[expose] public section
@@ -62,57 +63,68 @@ inductive Phase where
   | sign
   | power
 
+/-- A number read so far: its sign; the digits of its whole part and then of its fraction, pushed; how many of these
+the fraction has, once its point is read; whether its exponent is negative; the digits of its exponent, pushed, once
+its `e` is read; and where it is in the grammar. -/
 structure Num where
   negative : Bool
-  whole : List Char
-  fraction : Option (List Char)
+  digits : DigitAcc
+  fraction : Option Nat
   minus : Bool
-  power : Option (List Char)
+  power : Option DigitAcc
   phase : Phase
 
 @[inline] def Num.step (n : Num) (c : Char) : Option Num :=
   match n.phase with
   | .minus =>
-    if c = '0' then some { n with whole := ['0'], phase := .zero }
-    else if c.isDigit then some { n with whole := [c], phase := .whole }
+    if c = '0' then some { n with digits := DigitAcc.empty.push 10 (DigitAcc.digitValue c), phase := .zero }
+    else if c.isDigit then some { n with digits := DigitAcc.empty.push 10 (DigitAcc.digitValue c), phase := .whole }
     else none
   | .zero =>
-    if c = '.' then some { n with fraction := some [], phase := .point }
-    else if isExp c then some { n with power := some [], phase := .exponent }
+    if c = '.' then some { n with fraction := some 0, phase := .point }
+    else if isExp c then some { n with power := some .empty, phase := .exponent }
     else none
   | .whole =>
-    if c.isDigit then some { n with whole := c :: n.whole }
-    else if c = '.' then some { n with fraction := some [], phase := .point }
-    else if isExp c then some { n with power := some [], phase := .exponent }
+    if c.isDigit then some { n with digits := n.digits.push 10 (DigitAcc.digitValue c) }
+    else if c = '.' then some { n with fraction := some 0, phase := .point }
+    else if isExp c then some { n with power := some .empty, phase := .exponent }
     else none
-  | .point => if c.isDigit then some { n with fraction := some [c], phase := .fraction } else none
+  | .point =>
+    if c.isDigit then
+      some { n with digits := n.digits.push 10 (DigitAcc.digitValue c), fraction := some 1, phase := .fraction }
+    else none
   | .fraction =>
-    if c.isDigit then some { n with fraction := n.fraction.map (c :: ·) }
-    else if isExp c then some { n with power := some [], phase := .exponent }
+    if c.isDigit then
+      some { n with digits := n.digits.push 10 (DigitAcc.digitValue c), fraction := n.fraction.map (· + 1) }
+    else if isExp c then some { n with power := some .empty, phase := .exponent }
     else none
   | .exponent =>
     if c = '+' then some { n with phase := .sign }
     else if c = '-' then some { n with minus := true, phase := .sign }
-    else if c.isDigit then some { n with power := some [c], phase := .power }
+    else if c.isDigit then
+      some { n with power := some (DigitAcc.empty.push 10 (DigitAcc.digitValue c)), phase := .power }
     else none
-  | .sign => if c.isDigit then some { n with power := some [c], phase := .power } else none
-  | .power => if c.isDigit then some { n with power := n.power.map (c :: ·) } else none
+  | .sign =>
+    if c.isDigit then
+      some { n with power := some (DigitAcc.empty.push 10 (DigitAcc.digitValue c)), phase := .power }
+    else none
+  | .power =>
+    if c.isDigit then some { n with power := n.power.map (·.push 10 (DigitAcc.digitValue c)) } else none
 
 def canEnd : Phase → Bool
   | .zero | .whole | .fraction | .power => true
   | _ => false
 
 def Num.value (n : Num) : Value :=
-  Rfc8259.numberOf n.negative n.whole.reverse (n.fraction.map List.reverse)
-    (n.power.map fun ds =>
-      if n.minus then -(Rfc8259.digitsValue ds.reverse : Int) else (Rfc8259.digitsValue ds.reverse : Int))
+  numberOfAcc n.negative n.digits n.fraction
+    (n.power.map fun a => if n.minus then -(a.value 10 : Int) else (a.value 10 : Int))
 
 @[inline] def Num.value? (n : Num) : Option Value := if canEnd n.phase then some n.value else none
 
 @[inline] def numStart (c : Char) : Option Num :=
-  if c = '-' then some ⟨true, [], none, false, none, .minus⟩
-  else if c = '0' then some ⟨false, ['0'], none, false, none, .zero⟩
-  else if c.isDigit then some ⟨false, [c], none, false, none, .whole⟩
+  if c = '-' then some ⟨true, .empty, none, false, none, .minus⟩
+  else if c = '0' then some ⟨false, DigitAcc.empty.push 10 (DigitAcc.digitValue c), none, false, none, .zero⟩
+  else if c.isDigit then some ⟨false, DigitAcc.empty.push 10 (DigitAcc.digitValue c), none, false, none, .whole⟩
   else none
 
 inductive Word where

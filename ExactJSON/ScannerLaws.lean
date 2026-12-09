@@ -276,42 +276,109 @@ private theorem digit_ne {c d : Char} (hc : c.isDigit = true) (hd : d.isDigit = 
   rw [hc] at hd
   cases hd
 
-private theorem run_whole_digits (st : State) (n : Num) (hn : n.phase = .whole) :
+/-- The scanner's number on lists, the model that its proofs are about: `Num` with the digits read so far as lists,
+the last first. -/
+private structure NumL where
+  negative : Bool
+  whole : List Char
+  fraction : Option (List Char)
+  minus : Bool
+  power : Option (List Char)
+  phase : Phase
+
+private def NumL.step (n : NumL) (c : Char) : Option NumL :=
+  match n.phase with
+  | .minus =>
+    if c = '0' then some { n with whole := ['0'], phase := .zero }
+    else if c.isDigit then some { n with whole := [c], phase := .whole }
+    else none
+  | .zero =>
+    if c = '.' then some { n with fraction := some [], phase := .point }
+    else if isExp c then some { n with power := some [], phase := .exponent }
+    else none
+  | .whole =>
+    if c.isDigit then some { n with whole := c :: n.whole }
+    else if c = '.' then some { n with fraction := some [], phase := .point }
+    else if isExp c then some { n with power := some [], phase := .exponent }
+    else none
+  | .point => if c.isDigit then some { n with fraction := some [c], phase := .fraction } else none
+  | .fraction =>
+    if c.isDigit then some { n with fraction := n.fraction.map (c :: ·) }
+    else if isExp c then some { n with power := some [], phase := .exponent }
+    else none
+  | .exponent =>
+    if c = '+' then some { n with phase := .sign }
+    else if c = '-' then some { n with minus := true, phase := .sign }
+    else if c.isDigit then some { n with power := some [c], phase := .power }
+    else none
+  | .sign => if c.isDigit then some { n with power := some [c], phase := .power } else none
+  | .power => if c.isDigit then some { n with power := n.power.map (c :: ·) } else none
+
+private def NumL.value (n : NumL) : Value :=
+  numberOf n.negative n.whole.reverse (n.fraction.map List.reverse)
+    (n.power.map fun ds => if n.minus then -(digitsValue ds.reverse : Int) else (digitsValue ds.reverse : Int))
+
+/-- The scanner's number that `n` stands for: its digits pushed. -/
+private def NumL.acc (n : NumL) : Num :=
+  ⟨n.negative, DigitAcc.ofDigits (n.whole.reverse ++ (n.fraction.map List.reverse).getD []),
+    n.fraction.map List.length, n.minus, n.power.map fun ds => DigitAcc.ofDigits ds.reverse, n.phase⟩
+
+/-- What the numbers that the scanner reads have: no fraction before the point, and one from it on. -/
+private def NumL.Ok (n : NumL) : Prop :=
+  match n.phase with
+  | .minus | .zero | .whole => n.fraction = none
+  | .point => n.fraction = some []
+  | .fraction => n.fraction.isSome
+  | _ => True
+
+private theorem step_acc {n : NumL} (h : n.Ok) (c : Char) : n.acc.step c = (n.step c).map NumL.acc := by
+  rcases n with ⟨negative, whole, _ | f, minus, power, phase⟩ <;> cases phase <;> simp only [NumL.Ok] at h <;>
+    simp only [Num.step, NumL.step, NumL.acc] <;> repeat' split
+  all_goals simp_all [NumL.acc, DigitAcc.ofDigits, List.foldl_append, Option.map_map, Function.comp_def]
+
+private theorem value_acc (n : NumL) : n.acc.value = n.value := by
+  unfold Num.value NumL.value NumL.acc
+  rw [← numberOf_acc]
+  simp [Option.map_map, Function.comp_def, DigitAcc.value_digits]
+
+@[simp] private theorem phase_acc (n : NumL) : n.acc.phase = n.phase := rfl
+
+private theorem run_whole_digits (st : State) (n : NumL) (hn : n.phase = .whole) (hf : n.fraction = none) :
     ∀ {ds : List Char}, (∀ c ∈ ds, c.isDigit = true) →
-      run { st with mode := .number n } ds =
-        some { st with mode := .number { n with whole := ds.reverse ++ n.whole } }
+      run { st with mode := .number n.acc } ds =
+        some { st with mode := .number { n with whole := ds.reverse ++ n.whole }.acc }
   | [], _ => by simp
   | c :: ds, h => by
     have hc := h c List.mem_cons_self
-    rw [run_cons, step_number (n' := { n with whole := c :: n.whole }) rfl
-      (by simp [Num.step, hn, hc])]
+    rw [run_cons, step_number (n' := { n with whole := c :: n.whole }.acc) rfl
+      (by rw [step_acc (by simp [NumL.Ok, hn, hf])]; simp [NumL.step, hn, hc])]
     simp only [Option.bind_some]
-    rw [run_whole_digits st { n with whole := c :: n.whole } hn (fun x hx => h x (List.mem_cons_of_mem _ hx))]
+    rw [run_whole_digits st { n with whole := c :: n.whole } hn hf (fun x hx => h x (List.mem_cons_of_mem _ hx))]
     simp
 
-private theorem run_fraction_digits (st : State) (n : Num) (hn : n.phase = .fraction) :
+private theorem run_fraction_digits (st : State) (n : NumL) (hn : n.phase = .fraction) (hf : n.fraction.isSome) :
     ∀ {ds : List Char}, (∀ c ∈ ds, c.isDigit = true) →
-      run { st with mode := .number n } ds =
-        some { st with mode := .number { n with fraction := n.fraction.map (ds.reverse ++ ·) } }
+      run { st with mode := .number n.acc } ds =
+        some { st with mode := .number { n with fraction := n.fraction.map (ds.reverse ++ ·) }.acc }
   | [], _ => by simp
   | c :: ds, h => by
     have hc := h c List.mem_cons_self
-    rw [run_cons, step_number (n' := { n with fraction := n.fraction.map (c :: ·) }) rfl
-      (by simp [Num.step, hn, hc])]
+    rw [run_cons, step_number (n' := { n with fraction := n.fraction.map (c :: ·) }.acc) rfl
+      (by rw [step_acc (by simp [NumL.Ok, hn, hf])]; simp [NumL.step, hn, hc])]
     simp only [Option.bind_some]
-    rw [run_fraction_digits st { n with fraction := n.fraction.map (c :: ·) } hn
+    rw [run_fraction_digits st { n with fraction := n.fraction.map (c :: ·) } hn (by simpa using hf)
         (fun x hx => h x (List.mem_cons_of_mem _ hx))]
     simp [Option.map_map, Function.comp_def]
 
-private theorem run_power_digits (st : State) (n : Num) (hn : n.phase = .power) :
+private theorem run_power_digits (st : State) (n : NumL) (hn : n.phase = .power) :
     ∀ {ds : List Char}, (∀ c ∈ ds, c.isDigit = true) →
-      run { st with mode := .number n } ds =
-        some { st with mode := .number { n with power := n.power.map (ds.reverse ++ ·) } }
+      run { st with mode := .number n.acc } ds =
+        some { st with mode := .number { n with power := n.power.map (ds.reverse ++ ·) }.acc }
   | [], _ => by simp
   | c :: ds, h => by
     have hc := h c List.mem_cons_self
-    rw [run_cons, step_number (n' := { n with power := n.power.map (c :: ·) }) rfl
-      (by simp [Num.step, hn, hc])]
+    rw [run_cons, step_number (n' := { n with power := n.power.map (c :: ·) }.acc) rfl
+      (by rw [step_acc (by simp [NumL.Ok, hn])]; simp [NumL.step, hn, hc])]
     simp only [Option.bind_some]
     rw [run_power_digits st { n with power := n.power.map (c :: ·) } hn (fun x hx => h x (List.mem_cons_of_mem _ hx))]
     simp [Option.map_map, Function.comp_def]
@@ -319,7 +386,7 @@ private theorem run_power_digits (st : State) (n : Num) (hn : n.phase = .power) 
 private theorem run_whole (st : State) (hm : st.mode = .value) (negative : Bool)
     {w : List Char} (hw : Whole w) :
     ∃ p, (p = .zero ∨ p = .whole) ∧ run st ((if negative then ['-'] else []) ++ w) =
-      some { st with mode := .number ⟨negative, w.reverse, none, false, none, p⟩ } := by
+      some { st with mode := .number (⟨negative, w.reverse, none, false, none, p⟩ : NumL).acc } := by
   obtain ⟨⟨hne, hdig⟩, hz⟩ := hw
   obtain ⟨d, ds, rfl⟩ := List.exists_cons_of_ne_nil hne
   have hd := hdig d List.mem_cons_self
@@ -330,35 +397,36 @@ private theorem run_whole (st : State) (hm : st.mode = .value) (negative : Bool)
     subst this
     refine ⟨.zero, Or.inl rfl, ?_⟩
     cases negative <;> simp [run_cons, step, hm, stepValue, startValue, numStart, stepNumber,
-      Num.step, isNumberChar]
+      Num.step, isNumberChar, NumL.acc, DigitAcc.ofDigits]
   · refine ⟨.whole, Or.inr rfl, ?_⟩
     have hn : ∀ x : Char, x.isDigit = false → d ≠ x := fun x hx => digit_ne hd hx
-    have s1 : step st d = some { st with mode := .number ⟨false, [d], none, false, none, .whole⟩ } := by
+    have s1 : step st d = some { st with mode := .number (⟨false, [d], none, false, none, .whole⟩ : NumL).acc } := by
       simp [step, hm, stepValue, startValue, numStart, hn ' ' (by decide), hn ']' (by decide), hn 'n' (by decide),
         hn 't' (by decide), hn 'f' (by decide), hn '"' (by decide), hn '[' (by decide), hn '{' (by decide),
-        hn '-' (by decide), h0, hd, hn '\t' (by decide), hn '\n' (by decide), hn '\r' (by decide)]
+        hn '-' (by decide), h0, hd, hn '\t' (by decide), hn '\n' (by decide), hn '\r' (by decide), NumL.acc,
+        DigitAcc.ofDigits]
     cases negative
     · simp only [Bool.false_eq_true, ite_false, List.nil_append]
       rw [run_cons, s1]
       simp only [Option.bind_some]
-      rw [run_whole_digits st _ rfl hds]
+      rw [run_whole_digits st _ rfl rfl hds]
       simp
     · simp only [ite_true, List.cons_append, List.nil_append]
-      have s0 : step st '-' = some { st with mode := .number ⟨true, [], none, false, none, .minus⟩ } := by
-        simp [step, hm, stepValue, startValue, numStart]
+      have s0 : step st '-' = some { st with mode := .number (⟨true, [], none, false, none, .minus⟩ : NumL).acc } := by
+        simp [step, hm, stepValue, startValue, numStart, NumL.acc, DigitAcc.ofDigits]
       rw [run_cons, s0]
       simp only [Option.bind_some]
-      rw [run_cons, step_number (n' := ⟨true, [d], none, false, none, .whole⟩) rfl
-        (by simp [Num.step, h0, hd])]
+      rw [run_cons, step_number (n' := (⟨true, [d], none, false, none, .whole⟩ : NumL).acc) rfl
+        (by rw [step_acc (by simp [NumL.Ok])]; simp [NumL.step, h0, hd])]
       simp only [Option.bind_some]
-      rw [run_whole_digits st _ rfl hds]
+      rw [run_whole_digits st _ rfl rfl hds]
       simp
 
 private theorem run_fraction (st : State) {negative : Bool} {wr : List Char} {p : Phase} (hp : p = .zero ∨ p = .whole)
     {f : List Char} {fr : Option (List Char)} (hf : Fraction f fr) :
-    run { st with mode := .number ⟨negative, wr, none, false, none, p⟩ } f =
-      some { st with mode := .number ⟨negative, wr, fr.map List.reverse, false, none,
-        if fr.isSome then .fraction else p⟩ } := by
+    run { st with mode := .number (⟨negative, wr, none, false, none, p⟩ : NumL).acc } f =
+      some { st with mode := .number (⟨negative, wr, fr.map List.reverse, false, none,
+        if fr.isSome then .fraction else p⟩ : NumL).acc } := by
   cases hf with
   | none => simp
   | some hds =>
@@ -367,30 +435,31 @@ private theorem run_fraction (st : State) {negative : Bool} {wr : List Char} {p 
     obtain ⟨d, ds', rfl⟩ := List.exists_cons_of_ne_nil hne
     have hd := hdig d List.mem_cons_self
     have hds' : ∀ c ∈ ds', c.isDigit = true := fun c hc => hdig c (List.mem_cons_of_mem _ hc)
-    rw [run_cons, step_number (n' := ⟨negative, wr, some [], false, none, .point⟩) rfl
-      (by rcases hp with rfl | rfl <;> simp [Num.step])]
+    rw [run_cons, step_number (n' := (⟨negative, wr, some [], false, none, .point⟩ : NumL).acc) rfl
+      (by rcases hp with rfl | rfl <;> rw [step_acc (by simp [NumL.Ok])] <;> simp [NumL.step])]
     simp only [Option.bind_some]
-    rw [run_cons, step_number (n' := ⟨negative, wr, some [d], false, none, .fraction⟩) rfl
-      (by simp [Num.step, hd])]
+    rw [run_cons, step_number (n' := (⟨negative, wr, some [d], false, none, .fraction⟩ : NumL).acc) rfl
+      (by rw [step_acc (by simp [NumL.Ok])]; simp [NumL.step, hd])]
     simp only [Option.bind_some]
-    rw [run_fraction_digits st _ rfl hds']
+    rw [run_fraction_digits st _ rfl rfl hds']
     simp
 
 private theorem exp_step {negative : Bool} {wr : List Char} {fro : Option (List Char)} {p : Phase}
     (hp : p = .zero ∨ p = .whole ∨ p = .fraction) {e : Char} (he : e = 'e' ∨ e = 'E') :
-    (⟨negative, wr, fro, false, none, p⟩ : Num).step e = some ⟨negative, wr, fro, false, some [], .exponent⟩ := by
-  rcases he with rfl | rfl <;> rcases hp with rfl | rfl | rfl <;> simp [Num.step, isExp]
+    (⟨negative, wr, fro, false, none, p⟩ : NumL).acc.step e =
+      some (⟨negative, wr, fro, false, some [], .exponent⟩ : NumL).acc := by
+  rcases he with rfl | rfl <;> rcases hp with rfl | rfl | rfl <;> simp [Num.step, isExp, NumL.acc, DigitAcc.ofDigits]
 
 private theorem run_power (st : State) {negative : Bool} {wr : List Char} {fro : Option (List Char)} (minus : Bool)
     {ds : List Char} (hds : Digits ds) :
-    run { st with mode := .number ⟨negative, wr, fro, minus, some [], .sign⟩ } ds =
-      some { st with mode := .number ⟨negative, wr, fro, minus, some ds.reverse, .power⟩ } := by
+    run { st with mode := .number (⟨negative, wr, fro, minus, some [], .sign⟩ : NumL).acc } ds =
+      some { st with mode := .number (⟨negative, wr, fro, minus, some ds.reverse, .power⟩ : NumL).acc } := by
   obtain ⟨hne, hdig⟩ := hds
   obtain ⟨d, ds', rfl⟩ := List.exists_cons_of_ne_nil hne
   have hd := hdig d List.mem_cons_self
   have hds' : ∀ c ∈ ds', c.isDigit = true := fun c hc => hdig c (List.mem_cons_of_mem _ hc)
-  rw [run_cons, step_number (n' := ⟨negative, wr, fro, minus, some [d], .power⟩) rfl
-    (by simp [Num.step, hd])]
+  rw [run_cons, step_number (n' := (⟨negative, wr, fro, minus, some [d], .power⟩ : NumL).acc) rfl
+    (by rw [step_acc (by simp [NumL.Ok])]; simp [NumL.step, hd])]
   simp only [Option.bind_some]
   rw [run_power_digits st _ rfl hds']
   simp
@@ -399,8 +468,8 @@ private theorem run_exponent (st : State) {negative : Bool} {wr : List Char} {fr
     (hp : p = .zero ∨ p = .whole ∨ p = .fraction) {e : List Char} {ex : Option Int} (he : Exponent e ex) :
     ∃ minus pw p', canEnd p' = true ∧
       pw.map (fun ds => if minus then -(digitsValue ds.reverse : Int) else (digitsValue ds.reverse : Int)) = ex ∧
-      run { st with mode := .number ⟨negative, wr, fro, false, none, p⟩ } e =
-        some { st with mode := .number ⟨negative, wr, fro, minus, pw, p'⟩ } := by
+      run { st with mode := .number (⟨negative, wr, fro, false, none, p⟩ : NumL).acc } e =
+        some { st with mode := .number (⟨negative, wr, fro, minus, pw, p'⟩ : NumL).acc } := by
   cases he with
   | none => exact ⟨false, none, p, by rcases hp with rfl | rfl | rfl <;> rfl, rfl, by simp⟩
   | plain hE hds =>
@@ -412,8 +481,9 @@ private theorem run_exponent (st : State) {negative : Bool} {wr : List Char} {fr
     refine ⟨false, some (d :: ds').reverse, .power, rfl, by simp, ?_⟩
     rw [run_cons, step_number rfl (exp_step hp hE)]
     simp only [Option.bind_some]
-    rw [run_cons, step_number (n' := ⟨negative, wr, fro, false, some [d], .power⟩) rfl
-      (by simp [Num.step, hd, digit_ne hd (d := '+') (by decide), digit_ne hd (d := '-') (by decide)])]
+    rw [run_cons, step_number (n' := (⟨negative, wr, fro, false, some [d], .power⟩ : NumL).acc) rfl
+      (by rw [step_acc (by simp [NumL.Ok])]
+          simp [NumL.step, hd, digit_ne hd (d := '+') (by decide), digit_ne hd (d := '-') (by decide)])]
     simp only [Option.bind_some]
     rw [run_power_digits st _ rfl hds']
     simp
@@ -422,8 +492,8 @@ private theorem run_exponent (st : State) {negative : Bool} {wr : List Char} {fr
     refine ⟨false, some ds.reverse, .power, rfl, by simp, ?_⟩
     rw [run_cons, step_number rfl (exp_step hp hE)]
     simp only [Option.bind_some]
-    rw [run_cons, step_number (n' := ⟨negative, wr, fro, false, some [], .sign⟩) rfl
-      (by simp [Num.step])]
+    rw [run_cons, step_number (n' := (⟨negative, wr, fro, false, some [], .sign⟩ : NumL).acc) rfl
+      (by rw [step_acc (by simp [NumL.Ok])]; simp [NumL.step])]
     simp only [Option.bind_some]
     exact run_power st false hds
   | minus hE hds =>
@@ -431,8 +501,8 @@ private theorem run_exponent (st : State) {negative : Bool} {wr : List Char} {fr
     refine ⟨true, some ds.reverse, .power, rfl, by simp, ?_⟩
     rw [run_cons, step_number rfl (exp_step hp hE)]
     simp only [Option.bind_some]
-    rw [run_cons, step_number (n' := ⟨negative, wr, fro, true, some [], .sign⟩) rfl
-      (by simp [Num.step])]
+    rw [run_cons, step_number (n' := (⟨negative, wr, fro, true, some [], .sign⟩ : NumL).acc) rfl
+      (by rw [step_acc (by simp [NumL.Ok])]; simp [NumL.step])]
     simp only [Option.bind_some]
     exact run_power st true hds
 
@@ -447,15 +517,17 @@ private theorem num_run {st : State} {cs : List Char} {v : Value} (h : Number cs
     · rcases hp with h | h <;> simp [h]
   obtain ⟨minus, pw, p', hc, hpw, h3⟩ := run_exponent st (negative := negative) (wr := w.reverse)
     (fro := fr.map List.reverse) hp2 he
-  refine ⟨{ st with mode := .number ⟨negative, w.reverse, fr.map List.reverse, minus, pw, p'⟩ }, ?_, ?_⟩
+  refine ⟨{ st with mode := .number (⟨negative, w.reverse, fr.map List.reverse, minus, pw, p'⟩ : NumL).acc },
+    ?_, ?_⟩
   · rw [run_append, run_append, h1]
     simp only [Option.bind_some]
     rw [run_fraction st hp hf]
     simp only [Option.bind_some]
     exact h3
-  · simp only [flush, Num.value?, hc, ite_true, Option.map_some, deliver_mode]
+  · simp only [flush, Num.value?, phase_acc, hc, ite_true, Option.map_some, deliver_mode]
     congr 2
-    simp only [Num.value, List.reverse_reverse, Option.map_map, Function.comp_def, hpw]
+    rw [value_acc]
+    simp only [NumL.value, List.reverse_reverse, Option.map_map, Function.comp_def, hpw]
     simp
 
 private theorem pairwise_sortMembers (ms : List (String × Value)) : (sortMembers ms).Pairwise (fun a b => a.1 ≤ b.1) := by
@@ -796,7 +868,7 @@ private def FracOk : Option (List Char) → Prop
   | none => True
   | some f => Digits f.reverse
 
-private def NumPre (tok : List Char) (n : Num) : Prop :=
+private def NumPreL (tok : List Char) (n : NumL) : Prop :=
   ∃ body, tok = (if n.negative then ['-'] else []) ++ body ∧
     match n.phase with
     | .minus => body = [] ∧ n.negative = true ∧ n.fraction = none ∧ n.power = none ∧ n.minus = false
@@ -817,6 +889,20 @@ private def NumPre (tok : List Char) (n : Num) : Prop :=
         body = n.whole.reverse ++ fracText n.fraction ++ e :: s ++ p.reverse ∧ Whole n.whole.reverse ∧
         FracOk n.fraction ∧ Digits p.reverse
 
+/-- What the scanner's number `n` holds after the characters `tok` of a number: what one on lists that it stands for
+holds. -/
+private def NumPre (tok : List Char) (n : Num) : Prop := ∃ nl : NumL, nl.acc = n ∧ NumPreL tok nl
+
+private theorem numPreL_ok {tok : List Char} {n : NumL} (h : NumPreL tok n) : n.Ok := by
+  obtain ⟨body, -, hph⟩ := h
+  unfold NumL.Ok
+  cases hp : n.phase <;> rw [hp] at hph <;> simp only
+  · exact hph.2.2.1
+  · exact hph.2.2.1
+  · exact hph.2.2.2.1
+  · exact hph.2.2.1
+  · obtain ⟨f, hf, -⟩ := hph
+    simp [hf]
 
 private theorem hexOf_snoc (ds : List Char) (c : Char) :
     hexOf (ds ++ [c]) = (hexOf ds).bind fun acc => (hexValue? c).map (acc * 16 + ·) := by
@@ -1051,37 +1137,43 @@ private theorem fraction_of_fracOk {fr : Option (List Char)} (h : FracOk fr) : F
   | none => exact .none
   | some f => exact .some h
 
-private theorem numPre_number {tok : List Char} {n : Num} (h : NumPre tok n)
+private theorem numPreL_number {tok : List Char} {n : NumL} (h : NumPreL tok n)
     (hc : canEnd n.phase = true) : Rfc8259.Number tok n.value := by
   obtain ⟨body, rfl, hph⟩ := h
   cases hp : n.phase <;> rw [hp] at hph <;> simp [canEnd, hp] at hc
   · obtain ⟨rfl, hw, hf, hpw, -⟩ := hph
     exact ⟨n.negative, ['0'], [], [], none, none, by simp, whole_single (by decide), .none, .none,
-      by simp [Num.value, hw, hf, hpw]⟩
+      by simp [NumL.value, hw, hf, hpw]⟩
   · obtain ⟨rfl, hw, -, hf, hpw, -⟩ := hph
-    exact ⟨n.negative, n.whole.reverse, [], [], none, none, by simp, hw, .none, .none, by simp [Num.value, hf, hpw]⟩
+    exact ⟨n.negative, n.whole.reverse, [], [], none, none, by simp, hw, .none, .none, by simp [NumL.value, hf, hpw]⟩
   · obtain ⟨f, hf, rfl, hw, hd, hpw, -⟩ := hph
     exact ⟨n.negative, n.whole.reverse, fracText n.fraction, [], n.fraction.map List.reverse, none, by simp,
-      hw, fraction_of_fracOk (by rw [hf]; exact hd), .none, by simp [Num.value, hpw]⟩
+      hw, fraction_of_fracOk (by rw [hf]; exact hd), .none, by simp [NumL.value, hpw]⟩
   · obtain ⟨e, s, p, he, hs, hpw, rfl, hw, hfr, hd⟩ := hph
     rcases hs with ⟨rfl, hm⟩ | ⟨rfl, hm⟩ | ⟨rfl, hm⟩
     · exact ⟨n.negative, n.whole.reverse, fracText n.fraction, e :: p.reverse, n.fraction.map List.reverse,
         some (digitsValue p.reverse), by simp, hw, fraction_of_fracOk hfr, .plain he hd,
-        by simp [Num.value, hpw, hm]⟩
+        by simp [NumL.value, hpw, hm]⟩
     · exact ⟨n.negative, n.whole.reverse, fracText n.fraction, e :: '+' :: p.reverse, n.fraction.map List.reverse,
         some (digitsValue p.reverse), by simp, hw, fraction_of_fracOk hfr, .plus he hd,
-        by simp [Num.value, hpw, hm]⟩
+        by simp [NumL.value, hpw, hm]⟩
     · exact ⟨n.negative, n.whole.reverse, fracText n.fraction, e :: '-' :: p.reverse, n.fraction.map List.reverse,
         some (-(digitsValue p.reverse : Int)), by simp, hw, fraction_of_fracOk hfr, .minus he hd,
-        by simp [Num.value, hpw, hm]⟩
+        by simp [NumL.value, hpw, hm]⟩
+
+private theorem numPre_number {tok : List Char} {n : Num} (h : NumPre tok n)
+    (hc : canEnd n.phase = true) : Rfc8259.Number tok n.value := by
+  obtain ⟨nl, rfl, hl⟩ := h
+  rw [value_acc]
+  exact numPreL_number hl hc
 
 private theorem exp_cases {c : Char} (h : isExp c = true) : c = 'e' ∨ c = 'E' := by
   simpa [isExp] using h
 
-private theorem numPre_step {tok : List Char} {n n' : Num} {c : Char} (h : NumPre tok n)
-    (hs : n.step c = some n') : NumPre (tok ++ [c]) n' := by
+private theorem numPreL_step {tok : List Char} {n n' : NumL} {c : Char} (h : NumPreL tok n)
+    (hs : n.step c = some n') : NumPreL (tok ++ [c]) n' := by
   obtain ⟨body, rfl, hph⟩ := h
-  unfold Num.step at hs
+  unfold NumL.step at hs
   cases hp : n.phase <;> rw [hp] at hph <;> simp only [hp] at hs
   · obtain ⟨rfl, hneg, hf, hpw, hm⟩ := hph
     split at hs
@@ -1179,6 +1271,13 @@ private theorem numPre_step {tok : List Char} {n n' : Num} {c : Char} (h : NumPr
         by simp [hpw], by simp, hw, hfr, by simpa using digits_snoc hd hc⟩
     · cases hs
 
+private theorem numPre_step {tok : List Char} {n n' : Num} {c : Char} (h : NumPre tok n)
+    (hs : n.step c = some n') : NumPre (tok ++ [c]) n' := by
+  obtain ⟨nl, rfl, hl⟩ := h
+  rw [step_acc (numPreL_ok hl)] at hs
+  obtain ⟨nl', hs', rfl⟩ := Option.map_eq_some_iff.mp hs
+  exact ⟨nl', rfl, numPreL_step hl hs'⟩
+
 private theorem strPre_start : StrPre [] "" .none := by
   simpa [StrPre] using Chars.nil
 
@@ -1202,16 +1301,17 @@ private theorem numPre_start {c : Char} {n : Num} (h : numStart c = some n) : Nu
   · rename_i hc
     cases h
     subst hc
-    exact ⟨[], by simp, rfl, rfl, rfl, rfl, rfl⟩
+    exact ⟨⟨true, [], none, false, none, .minus⟩, rfl, [], by simp, rfl, rfl, rfl, rfl, rfl⟩
   · split at h
     · rename_i _ hc
       cases h
       subst hc
-      exact ⟨['0'], by simp, rfl, rfl, rfl, rfl, rfl⟩
+      exact ⟨⟨false, ['0'], none, false, none, .zero⟩, rfl, ['0'], by simp, rfl, rfl, rfl, rfl, rfl⟩
     · split at h
       · rename_i _ h8 h9
         cases h
-        exact ⟨[c], by simp, rfl, whole_single h9, by simpa using h8, rfl, rfl, rfl⟩
+        exact ⟨⟨false, [c], none, false, none, .whole⟩, rfl, [c], by simp, rfl, whole_single h9, by simpa using h8,
+          rfl, rfl, rfl⟩
       · cases h
 
 private theorem numPre_value {tok : List Char} {n : Num} {v : Value} (h : NumPre tok n) (hv : n.value? = some v) :
