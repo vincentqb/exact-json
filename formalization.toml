@@ -20,8 +20,8 @@ value, so that every value is what some text holds (render_text); no text holds 
 names. Reading takes \
 the UTF-8 encoding of a JSON text as the value it holds (Holds), when that value is no deeper than a given \
 bound, and reads a byte at a time (Value.reader, a ByteReader: a state, its start, a step on each byte, a feed \
-on a chunk of bytes that is the steps on its bytes up to the first its step refuses, whose index it gives, and \
-a finish), so a text can arrive in pieces; reading fails at the first byte that no JSON text within the bound \
+on a chunk of bytes that is the steps on its bytes in turn, and a finish), so a text can arrive in pieces, and \
+reading all of it is the feed and then the finish (ByteReader.run); reading fails at the first byte that no JSON text within the bound \
 goes on with (Begins), and its error's offset is the length of the longest prefix of the bytes that begins one. \
 There is one reader: a text is canonical exactly when rendering the value it reads gives the text back \
 (read_canonical), so whether a text is canonical is a check after reading, not a way of reading. JSON Lines is \
@@ -36,7 +36,7 @@ sees a part of a value (Value.Part: the value with some of its tables' members l
 (FromValue.view), and reads that part exactly: for a type whose instances are lawful (the laws LawfulValue \
 names, which each example's lawful_ headline states), a value reads as a exactly when its view is what a writes, \
 a value that the view keeps whole; a view leaves out only what none of the type's values could be read \
-from, so what a type reads from a value is the most the value says about it. Typed decoding reads a JSON \
+from, so what a type reads from a value is the most the value says about it. Typed decoding (ByteReader.decode) reads a JSON \
 text and then the value it holds as the type, so it takes texts with keys that the type does not see, as a newer \
 writer adds them, and texts without its optional keys. Each of the library's instances writes the value its \
 codec law states, and reads and sees exactly what that law states: a scalar reads the value it writes and sees a \
@@ -95,12 +95,12 @@ note = "Texts each after a record separator and ended by a line feed, read eleme
 scope = """
 Proved of the library's definitions: the headlines of Challenge.lean, each with the kills that show it rejects a \
 wrong implementation. Each reader states its feed, the steps it takes on a chunk of bytes at once, with the law \
-that it is the step on each byte in turn up to the first byte the step refuses, whose index it gives with the \
-state before it, as a field of its type, so that no caller keeps a state to learn where a chunk failed. Assumed: \
+that it is the step on each byte in turn, as a field of its type, so that reading a text whole is its feed and \
+then its finish, and the error of a chunk that fails is the error of its first byte that the step refuses. Assumed: \
 no world claims, since the library has no native code. Not claimed: anything about the time or memory the \
-library takes, which python/bench.py measures outside what is proved, timing the exactjson program at n and at \
-4n bytes on texts built to load one part of it each; or that a program uses the library's functions as intended, \
-beyond the exactjson program computing through every hole."""
+library takes, which cli/python/bench.py measures outside what is proved, timing the exactjson program at n and \
+at 4n bytes on texts built to load one part of it each; or that a program uses the library's functions as \
+intended, which the cli package states of its program."""
 sorry_count = 0
 sorry_in_definitions = 0
 axioms = []
@@ -165,63 +165,7 @@ module = "Challenge"
 status = "defined"
 note = """
 The reader of JSON texts within a depth bound, which reads a text a byte at a time: its state, its start, its \
-step on each byte, its feed on a chunk of bytes, which is the steps on its bytes up to the first its step \
-refuses, and its finish."""
-
-[[alignment.statements]]
-source = "hole"
-lean = "ExactJSON.Value.read"
-module = "Challenge"
-status = "defined"
-note = "Reads the bytes of a JSON text, within a depth bound, as the value it holds."
-
-[[alignment.statements]]
-source = "hole"
-lean = "ExactJSON.Value.renderLines"
-module = "Challenge"
-status = "defined"
-note = "Writes values as JSON Lines."
-
-[[alignment.statements]]
-source = "hole"
-lean = "ExactJSON.Value.readLines"
-module = "Challenge"
-status = "defined"
-note = """
-Reads JSON Lines, within a depth bound: for each line its value or why it fails, and, when bytes follow the last \
-line feed, that they have none."""
-
-[[alignment.statements]]
-source = "hole"
-lean = "ExactJSON.encode"
-module = "Challenge"
-status = "defined"
-note = "Writes the text of the value that a ToValue instance writes."
-
-[[alignment.statements]]
-source = "hole"
-lean = "ExactJSON.decode"
-module = "Challenge"
-status = "defined"
-note = """
-Reads a JSON text, within a depth bound, as a value of a type with a FromValue instance, or says whether \
-reading the text or reading its value failed, and why."""
-
-[[alignment.statements]]
-source = "hole"
-lean = "ExactJSON.encodeLines"
-module = "Challenge"
-status = "defined"
-note = "Writes values of a type with a ToValue instance as JSON Lines."
-
-[[alignment.statements]]
-source = "hole"
-lean = "ExactJSON.decodeLines"
-module = "Challenge"
-status = "defined"
-note = """
-Reads JSON Lines, within a depth bound, as values of a type with a FromValue instance: for each line its value \
-or why it fails, and, when bytes follow the last line feed, that they have none."""
+step on each byte, its feed on a chunk of bytes, which is its steps on them in turn, and its finish."""
 
 [[alignment.statements]]
 source = "hole"
@@ -241,37 +185,6 @@ note = """
 Turns any reader that reads a text a byte at a time into a framed reader that reads a JSON text sequence as \
 it arrives, one result per element."""
 
-[[alignment.statements]]
-source = "hole"
-lean = "ExactJSON.Value.renderSeq"
-module = "Challenge"
-status = "defined"
-note = "Writes values as a JSON text sequence."
-
-[[alignment.statements]]
-source = "hole"
-lean = "ExactJSON.Value.readSeq"
-module = "Challenge"
-status = "defined"
-note = """
-Reads a JSON text sequence, within a depth bound: for each element its value or why it fails, and whether \
-bytes come before the first record separator."""
-
-[[alignment.statements]]
-source = "hole"
-lean = "ExactJSON.encodeSeq"
-module = "Challenge"
-status = "defined"
-note = "Writes values of a type with a ToValue instance as a JSON text sequence."
-
-[[alignment.statements]]
-source = "hole"
-lean = "ExactJSON.decodeSeq"
-module = "Challenge"
-status = "defined"
-note = """
-Reads a JSON text sequence, within a depth bound, as values of a type with a FromValue instance: for each \
-element its value or why it fails."""
 [[alignment.statements]]
 source = "hole"
 lean = "ExactJSON.DateTime.parse?"
@@ -731,8 +644,8 @@ lean = "ExactJSON.read_text"
 module = "Challenge"
 status = "proved"
 note = """
-Reading gives a value exactly when the bytes are the UTF-8 encoding of a JSON text that holds it and it is no \
-deeper than the bound."""
+The reader, run on all of the bytes, gives a value exactly when the bytes are the UTF-8 encoding of a JSON text \
+that holds it and it is no deeper than the bound."""
 
 [[alignment.statements]]
 source = "headline"
@@ -742,15 +655,6 @@ status = "proved"
 note = """
 The texts that read as a value which renders back to them are exactly the texts write gives of values \
 within the bound, so checking a text against the rendering of what it reads tells whether it is canonical."""
-
-[[alignment.statements]]
-source = "headline"
-lean = "ExactJSON.read_streams"
-module = "Challenge"
-status = "proved"
-note = """
-Reading is what the reader reads from all of the bytes, its step folded over them from its start, then its \
-finish (ByteReader.run), so a text can arrive in pieces."""
 
 [[alignment.statements]]
 source = "headline"
@@ -785,22 +689,6 @@ lean = "ExactJSON.render_no_control"
 module = "Challenge"
 status = "proved"
 note = "No text holds a character that mustEscape names, so every text is one line of printable text."
-
-[[alignment.statements]]
-source = "headline"
-lean = "ExactJSON.encode_eq"
-module = "Challenge"
-status = "proved"
-note = "Typed encoding writes the text of the value that the instance writes."
-
-[[alignment.statements]]
-source = "headline"
-lean = "ExactJSON.decode_eq"
-module = "Challenge"
-status = "proved"
-note = """
-Typed decoding reads the JSON text and then its value as the type, and fails with the first of the two that \
-fails."""
 
 [[alignment.statements]]
 source = "headline"
@@ -992,39 +880,6 @@ whole."""
 
 [[alignment.statements]]
 source = "headline"
-lean = "ExactJSON.renderLines_eq"
-module = "Challenge"
-status = "proved"
-note = "Writing JSON Lines is each value's text followed by a line feed."
-
-[[alignment.statements]]
-source = "headline"
-lean = "ExactJSON.readLines_eq"
-module = "Challenge"
-status = "proved"
-note = """
-Reading JSON Lines reads each line, ended by a line feed, in order, one result each, and says when bytes follow \
-the last line feed."""
-
-
-[[alignment.statements]]
-source = "headline"
-lean = "ExactJSON.encodeLines_eq"
-module = "Challenge"
-status = "proved"
-note = "Typed JSON Lines encoding writes the JSON Lines of the values that the instance writes."
-
-[[alignment.statements]]
-source = "headline"
-lean = "ExactJSON.decodeLines_eq"
-module = "Challenge"
-status = "proved"
-note = """
-Typed JSON Lines decoding decodes each line in order, one result each, and says when bytes follow the last line \
-feed."""
-
-[[alignment.statements]]
-source = "headline"
 lean = "ExactJSON.lines_stream"
 module = "Challenge"
 status = "proved"
@@ -1040,37 +895,6 @@ status = "proved"
 note = """
 After each line feed, a reader of lines is back at its start, so its memory does not grow with the lines it has \
 read."""
-
-[[alignment.statements]]
-source = "headline"
-lean = "ExactJSON.renderSeq_eq"
-module = "Challenge"
-status = "proved"
-note = """
-Writing a JSON text sequence is each value's text after a record separator and followed by a line feed."""
-
-[[alignment.statements]]
-source = "headline"
-lean = "ExactJSON.readSeq_eq"
-module = "Challenge"
-status = "proved"
-note = """
-Reading a JSON text sequence reads each element in order, one result each, and says when bytes come before \
-the first record separator."""
-
-[[alignment.statements]]
-source = "headline"
-lean = "ExactJSON.encodeSeq_eq"
-module = "Challenge"
-status = "proved"
-note = "Typed sequence encoding writes the JSON text sequence of the values that the instance writes."
-
-[[alignment.statements]]
-source = "headline"
-lean = "ExactJSON.decodeSeq_eq"
-module = "Challenge"
-status = "proved"
-note = "Typed sequence decoding decodes each element in order, one result each."
 
 [[alignment.statements]]
 source = "headline"
@@ -1301,21 +1125,6 @@ note = "read_canonical rejects reading every input as null."
 
 [[alignment.statements]]
 source = "kill"
-lean = "ExactJSON.read_streams_rejects_failure"
-module = "Challenge"
-status = "proved"
-note = "read_streams rejects a Value.read that always fails."
-
-
-[[alignment.statements]]
-source = "kill"
-lean = "ExactJSON.read_streams_rejects_constant"
-module = "Challenge"
-status = "proved"
-note = "read_streams rejects a reader with no state that reads every input as null."
-
-[[alignment.statements]]
-source = "kill"
 lean = "ExactJSON.read_begins_rejects_constant"
 module = "Challenge"
 status = "proved"
@@ -1326,36 +1135,7 @@ source = "kill"
 lean = "ExactJSON.read_refuses_rejects_start"
 module = "Challenge"
 status = "proved"
-note = "read_refuses rejects reading that fails at offset 0 on every input."
-
-[[alignment.statements]]
-source = "kill"
-lean = "ExactJSON.encode_eq_rejects_empty"
-module = "Challenge"
-status = "proved"
-note = "encode_eq rejects an encode that writes the empty string."
-
-[[alignment.statements]]
-source = "kill"
-lean = "ExactJSON.decode_eq_rejects_failure"
-module = "Challenge"
-status = "proved"
-note = "decode_eq rejects a decode that always fails."
-
-[[alignment.statements]]
-source = "kill"
-lean = "ExactJSON.readLines_eq_rejects_empty"
-module = "Challenge"
-status = "proved"
-note = "readLines_eq rejects reading every input as no lines."
-
-
-[[alignment.statements]]
-source = "kill"
-lean = "ExactJSON.decodeLines_eq_rejects_failure"
-module = "Challenge"
-status = "proved"
-note = "decodeLines_eq rejects a decodeLines that always says bytes follow the last line feed."
+note = "read_refuses rejects a reader that fails at offset 0 on every input."
 
 [[alignment.statements]]
 source = "kill"
@@ -1742,41 +1522,6 @@ note = "codec_extTreeMap rejects a FromValue instance that reads nothing."
 
 [[alignment.statements]]
 source = "kill"
-lean = "ExactJSON.renderLines_eq_rejects_empty"
-module = "Challenge"
-status = "proved"
-note = "renderLines_eq rejects a renderLines that writes the empty string."
-
-[[alignment.statements]]
-source = "kill"
-lean = "ExactJSON.renderSeq_eq_rejects_empty"
-module = "Challenge"
-status = "proved"
-note = "renderSeq_eq rejects a renderSeq that writes the empty string."
-
-[[alignment.statements]]
-source = "kill"
-lean = "ExactJSON.readSeq_eq_rejects_empty"
-module = "Challenge"
-status = "proved"
-note = "readSeq_eq rejects reading every input as no elements."
-
-[[alignment.statements]]
-source = "kill"
-lean = "ExactJSON.encodeSeq_eq_rejects_constant"
-module = "Challenge"
-status = "proved"
-note = "encodeSeq_eq rejects an encodeSeq that writes x."
-
-[[alignment.statements]]
-source = "kill"
-lean = "ExactJSON.decodeSeq_eq_rejects_unstarted"
-module = "Challenge"
-status = "proved"
-note = "decodeSeq_eq rejects a decodeSeq that always says bytes come before the first record separator."
-
-[[alignment.statements]]
-source = "kill"
 lean = "ExactJSON.seq_stream_rejects_silent"
 module = "Challenge"
 status = "proved"
@@ -1788,13 +1533,6 @@ lean = "ExactJSON.seq_reset_rejects_counting"
 module = "Challenge"
 status = "proved"
 note = "seq_reset rejects a reader of a JSON text sequence whose state counts the elements it has read."
-[[alignment.statements]]
-source = "kill"
-lean = "ExactJSON.encodeLines_eq_rejects_constant"
-module = "Challenge"
-status = "proved"
-note = "encodeLines_eq rejects an encodeLines that writes x."
-
 [[alignment.statements]]
 source = "kill"
 lean = "ExactJSON.dateTime_parse_rejects_none"

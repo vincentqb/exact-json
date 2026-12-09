@@ -21,13 +21,13 @@ theorem read_values (maxDepth : Nat) (v : Value) :
 theorem read_text_rejects_empty : kill read_text (read := fun _ _ => .ok (.table .nil)) := by
   sorry
 
-theorem read_text_rejects_json : kill read_text (read := Value.read) := by
+theorem read_text_rejects_json : kill read_text (read := fun d b => (Value.reader d).run b) := by
   sorry
 
 theorem read_values_rejects_empty : kill read_values (read := fun _ _ => .ok (.table .nil)) := by
   sorry
 
-theorem read_values_rejects_json : kill read_values (read := Value.read) := by
+theorem read_values_rejects_json : kill read_values (read := fun d b => (Value.reader d).run b) := by
   sorry
 
 end ExactJSON.TOML

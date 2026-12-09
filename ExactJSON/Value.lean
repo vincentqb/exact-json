@@ -169,22 +169,20 @@ universe v
 
 universe w
 
-@[expose] def ByteReader.reach {σ : Type u} {ε : Type v} (step : σ → UInt8 → Except ε σ) :
-    σ → List UInt8 → σ × Option Nat
-  | s, [] => (s, none)
-  | s, x :: xs =>
-    match step s x with
-    | .ok s' => let r := ByteReader.reach step s' xs; (r.1, r.2.map (· + 1))
-    | .error _ => (s, some 0)
-
+/-- A reader of bytes: its state at its start and after each byte, or why no text goes on with that byte; and, at
+the end, what the bytes read as, or why they read as nothing. `feed` takes a chunk of bytes at once, as `step`
+takes them one at a time (`feed_eq`). -/
 structure ByteReader (ε : Type v) (β : Type w) : Type (max (u + 1) v w) where
   State : Type u
   start : State
   step : State → UInt8 → Except ε State
-  feed : State → ByteArray → State × Option Nat := fun s b => ByteReader.reach step s b.data.toList
+  feed : State → ByteArray → Except ε State := fun s b => b.data.toList.foldlM step s
   finish : State → Except ε β
-  feed_eq : ∀ s b, feed s b = ByteReader.reach step s b.data.toList := by intros; rfl
+  feed_eq : ∀ s b, feed s b = b.data.toList.foldlM step s := by intros; rfl
 
+/-- A reader of a stream of parts, as JSON Lines and JSON text sequences frame texts: its state at its start and
+after each byte, with what a part yields when that byte ends it; and, at the end, what the bytes after the last part
+yield, if anything. `feed` takes a chunk of bytes at once, as `step` takes them one at a time (`feed_eq`). -/
 structure FramedReader (ε : Type v) (β : Type w) : Type (max (u + 1) v w) where
   State : Type u
   start : State
@@ -195,14 +193,16 @@ structure FramedReader (ε : Type v) (β : Type w) : Type (max (u + 1) v w) wher
   finish : State → Option (Except ε β)
   feed_eq : ∀ s b, feed s b = let r := FramedReader.outputs step s b.data.toList; (r.1, r.2.toArray) := by intros; rfl
 
-/-- What the reader reads from all of `b`: its steps on the bytes from its start, then its finish. -/
+/-- What the reader reads from all of `b`: its steps on the bytes from its start, taken at once by its feed, then
+its finish. -/
 @[expose] def ByteReader.run {ε : Type v} {β : Type w} (r : ByteReader.{u} ε β) (b : ByteArray) : Except ε β :=
-  (b.foldlM r.step r.start).bind r.finish
+  (r.feed r.start b).bind r.finish
 
-/-- What the reader yields from all of `b`: its outputs on the bytes from its start, then what its finish yields. -/
+/-- What the reader yields from all of `b`: its outputs on the bytes from its start, taken at once by its feed,
+then what its finish yields. -/
 @[expose] def FramedReader.run {ε : Type v} {β : Type w} (r : FramedReader.{u} ε β) (b : ByteArray) :
     Array (Except ε β) :=
-  let o := FramedReader.outputs r.step r.start b.data.toList
-  (o.2 ++ (r.finish o.1).toList).toArray
+  let fed := r.feed r.start b
+  fed.2 ++ (r.finish fed.1).toArray
 
 end ExactJSON

@@ -1,0 +1,40 @@
+module
+
+public import ExactJSON.Framing
+
+@[expose] public section
+
+namespace ExactJSON.CLI
+
+/-- The depth within which `exactjson` reads values; a value nested deeper is refused. -/
+def maxDepth : Nat := 1000
+
+/-- How `exactjson` cuts its input into parts. -/
+inductive Framing where
+  /-- A JSON text sequence (RFC 7464), each element a part. -/
+  | seq
+  /-- JSON Lines, each line a part. -/
+  | lines
+  /-- One JSON text, the one part, which may span lines, as a pretty-printed text does. -/
+  | text
+
+/-- How `exactjson` reads the bytes `b`: as a JSON text sequence when the first byte is a record separator (0x1E);
+as JSON Lines when there are no bytes, or when the bytes before the first line feed read as a value; and otherwise
+as one JSON text. -/
+def framing (b : ByteArray) : Framing :=
+  if b.size = 0 then .lines
+  else if b.data[0]? = some 30 then .seq
+  else match b.data.toList.splitOn 10 with
+    | first :: _ :: _ => if ((Value.reader maxDepth).run ⟨first.toArray⟩).isOk then .lines else .text
+    | _ => .text
+
+/-- What `exactjson` writes for the bytes `b`, part by part: the canonical text of each part's value and a line
+feed, after a record separator in a JSON text sequence; or why the part has no value. -/
+def output (b : ByteArray) : Array (Except (FrameError ReadError) String) :=
+  let read := (Value.reader maxDepth).run
+  match framing b with
+  | .seq => (readEachElement read b).map (·.map fun v => "\x1e" ++ v.render ++ "\n")
+  | .lines => (readEachLine read b).map (·.map fun v => v.render ++ "\n")
+  | .text => #[((read b).mapError .refused).map fun v => v.render ++ "\n"]
+
+end ExactJSON.CLI

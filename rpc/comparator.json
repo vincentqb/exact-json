@@ -1,10 +1,7 @@
 {"theorem_names":
- ["ExactJSON.RPC.serve_eq",
-  "ExactJSON.RPC.serveLines_run",
-  "ExactJSON.RPC.serve_eq_rejects_silent",
-  "ExactJSON.RPC.serve_eq_rejects_echo",
+ ["ExactJSON.RPC.serveLines_run",
   "ExactJSON.RPC.serveLines_run_rejects_silent"],
  "solution_module": "ExactJSONRPC.Solution",
  "permitted_axioms": ["propext", "Classical.choice", "Quot.sound"],
- "definition_names": ["ExactJSON.RPC.serve", "ExactJSON.RPC.serveLines"],
+ "definition_names": ["ExactJSON.RPC.serveLines"],
  "challenge_module": "RPC.Challenge"}

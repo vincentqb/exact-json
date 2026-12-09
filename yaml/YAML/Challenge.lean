@@ -14,14 +14,14 @@ theorem read_text (maxDepth : Nat) (b : ByteArray) (v : Value) :
     read maxDepth b = .ok v ↔ Holds b v ∧ v.depth ≤ maxDepth := by
   sorry
 
-theorem read_json (maxDepth : Nat) (b : ByteArray) (v : Value) (h : Value.read maxDepth b = .ok v) :
+theorem read_json (maxDepth : Nat) (b : ByteArray) (v : Value) (h : (Value.reader maxDepth).run b = .ok v) :
     read maxDepth b = .ok v := by
   sorry
 
 theorem read_text_rejects_null : kill read_text (read := fun _ _ => .ok .null) := by
   sorry
 
-theorem read_text_rejects_json : kill read_text (read := Value.read) := by
+theorem read_text_rejects_json : kill read_text (read := fun d b => (Value.reader d).run b) := by
   sorry
 
 theorem read_json_rejects_failure : kill read_json (read := fun _ _ => .error ⟨0, ""⟩) := by

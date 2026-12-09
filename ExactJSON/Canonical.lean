@@ -128,6 +128,31 @@ inductive DecodeError where
   | value (message : String)
   deriving DecidableEq, Repr
 
+universe u v w in
+/-- Folding steps whose errors are `f` of a step's is folding the steps, its error then `f` of theirs. -/
+theorem ByteReader.foldlM_mapError {σ : Type u} {ε : Type v} {ε' : Type w} (f : ε → ε')
+    (step : σ → UInt8 → Except ε σ) :
+    ∀ (l : List UInt8) (s : σ), (l.foldlM step s).mapError f = l.foldlM (fun s x => (step s x).mapError f) s
+  | [], _ => rfl
+  | x :: l, s => by
+    rw [List.foldlM_cons, List.foldlM_cons]
+    cases step s x with
+    | error _ => rfl
+    | ok s' => exact ByteReader.foldlM_mapError f step l s'
+
+universe u w in
+/-- The reader of an `α` from a reader `r` of values: `r`'s steps, then the `α` that `fromValue?` reads `r`'s value
+as; its errors say whether reading the bytes or reading their value failed. -/
+def ByteReader.decode {α : Type w} [FromValue α] (r : ByteReader.{u} ReadError Value) : ByteReader.{u} DecodeError α where
+  State := r.State
+  start := r.start
+  step s x := (r.step s x).mapError .read
+  feed s b := (r.feed s b).mapError .read
+  finish s := match r.finish s with
+    | .error e => .error (.read e)
+    | .ok v => (fromValue? v).mapError .value
+  feed_eq s b := by rw [r.feed_eq]; exact ByteReader.foldlM_mapError _ r.step _ s
+
 /-- Why a part of a framed text, a line of JSON Lines or an element of a JSON text sequence, reads as nothing. -/
 inductive FrameError (ε : Type) where
   /-- The reader of a part refuses its bytes. -/

@@ -23,7 +23,3 @@ meta if (get_config? challenge).isSome then do
 @[default_target]
 lean_lib «ExactJSON» where
   roots := #[`ExactJSON.Solution, `ExactJSON]
-
-@[default_target]
-lean_exe «exactjson» where
-  root := `ExactJSON.Main
