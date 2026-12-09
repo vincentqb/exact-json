@@ -34,49 +34,6 @@ theorem toString_toList_ne_nil (n : Int) : (toString n).toList ≠ [] := by
   · rw [String.toList_append]
     exact List.append_ne_nil_of_left_ne_nil (by decide) _
 
-theorem numberChars_decimalText (d : Decimal) : ∀ c ∈ d.text.toList, Rfc8259.isNumberChar c = true := by
-  have digits := numberChars_toDigits d.digits
-  have exponent := numberChars_toString (d.exponent + (Nat.toDigits 10 d.digits).length - 1)
-  have zeros : ∀ n, ∀ c ∈ Decimal.zeros n, Rfc8259.isNumberChar c = true := fun n c h => by
-    simp only [Decimal.zeros, List.mem_replicate] at h
-    rw [h.2]
-    decide
-  have taken : ∀ k, ∀ c ∈ (Nat.toDigits 10 d.digits).take k, Rfc8259.isNumberChar c = true := fun _ c h =>
-    digits c (List.mem_of_mem_take h)
-  have dropped : ∀ k, ∀ c ∈ (Nat.toDigits 10 d.digits).drop k, Rfc8259.isNumberChar c = true := fun _ c h =>
-    digits c (List.mem_of_mem_drop h)
-  have sign : ∀ b : Bool, ∀ c ∈ (if b = true then ['-'] else []), Rfc8259.isNumberChar c = true := by decide
-  unfold Decimal.text
-  dsimp only
-  split
-  · decide
-  · rw [String.toList_ofList]
-    refine List.forall_mem_append.mpr ⟨sign _, ?_⟩
-    split
-    · split
-      · exact List.forall_mem_append.mpr ⟨List.forall_mem_append.mpr ⟨digits, zeros _⟩, by decide⟩
-      · split
-        · exact List.forall_mem_append.mpr ⟨List.forall_mem_append.mpr ⟨taken _, by decide⟩, dropped _⟩
-        · exact List.forall_mem_append.mpr ⟨List.forall_mem_append.mpr ⟨by decide, zeros _⟩, digits⟩
-    · refine List.forall_mem_append.mpr ⟨List.forall_mem_append.mpr ⟨List.forall_mem_append.mpr
-        ⟨List.forall_mem_append.mpr ⟨taken _, by decide⟩, ?_⟩, by decide⟩, exponent⟩
-      split
-      · decide
-      · exact dropped _
-
-theorem decimalText_toList_ne_nil (d : Decimal) : d.text.toList ≠ [] := by
-  unfold Decimal.text
-  dsimp only
-  split
-  · decide
-  · rw [String.toList_ofList]
-    refine List.append_ne_nil_of_right_ne_nil _ ?_
-    split
-    · split
-      · simp
-      · split <;> simp
-    · simp
-
 private theorem span_loop_of_forall {α : Type u} {p : α → Bool} : ∀ (l acc : List α), (∀ x ∈ l, p x = true) →
     List.span.loop p l acc = (acc.reverse ++ l, [])
   | [], acc, _ => by simp [List.span.loop]

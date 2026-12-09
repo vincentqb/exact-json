@@ -146,27 +146,6 @@ private theorem toString_head (n : Int) : ∃ c, (toString n).toList.head? = som
       .inr (Nat.isDigit_of_mem_toDigits (b := 10) (n := n.toNat) (by decide) (by decide) (by rw [h]; simp))⟩
   · exact ⟨'-', by simp [String.toList_append], .inl rfl⟩
 
-private theorem decimalText_head (d : Decimal) :
-    ∃ c, d.text.toList.head? = some c ∧ (c = '-' ∨ c.isDigit = true) := by
-  obtain ⟨c0, t0, h0⟩ := List.exists_cons_of_ne_nil (Nat.toDigits_ne_nil (n := d.digits) (b := 10))
-  have hc0 : c0.isDigit = true :=
-    Nat.isDigit_of_mem_toDigits (b := 10) (n := d.digits) (by decide) (by decide) (by rw [h0]; simp)
-  unfold Decimal.text
-  dsimp only
-  split
-  · exact ⟨'0', by decide, .inr rfl⟩
-  cases d.negative
-  · simp only [Bool.false_eq_true, ite_false, List.nil_append]
-    rw [String.toList_ofList, h0]
-    split
-    · split
-      · exact ⟨c0, by simp, .inr hc0⟩
-      · split
-        · exact ⟨c0, by simp, .inr hc0⟩
-        · exact ⟨'0', by simp, .inr rfl⟩
-    · exact ⟨c0, by simp, .inr hc0⟩
-  · exact ⟨'-', by simp, .inl rfl⟩
-
 private theorem spec_value_numberText (f : Nat) (text rest : List Char)
     (htext : ∀ c ∈ text, Rfc8259.isNumberChar c = true) (hne : text ≠ []) (hrest : RestOk rest) :
     Rfc8259.value (f + 1) (text ++ rest) =
@@ -208,8 +187,7 @@ private theorem render_head (v : Value) : ∃ c t, (Value.render v).toList = c :
     obtain ⟨t, ht⟩ := exists_cons_of_head? hc
     exact ⟨c, t, by rw [render_integer_toList, ht], head_ok_of_number c hk⟩
   | decimal d =>
-    obtain ⟨c, hc, hk⟩ := decimalText_head d
-    obtain ⟨t, ht⟩ := exists_cons_of_head? hc
+    obtain ⟨c, t, ht, hk⟩ := Rfc8259.number_head (decimal_number d)
     exact ⟨c, t, by rw [render_decimal_toList, ht], head_ok_of_number c hk⟩
   | boolean b => cases b <;> exact ⟨_, _, Value.text_boolean _, by decide⟩
   | array items =>
@@ -356,8 +334,9 @@ private theorem spec_render : (v : Value) → ∀ (fuel : Nat) (rest : List Char
       (toString_toList_ne_nil n) hrest, numberValue_toString]
     rfl
   | .decimal d, f + 1, rest, hrest, _ => by
-    rw [render_decimal_toList, spec_value_numberText f _ rest (numberChars_decimalText d) (decimalText_toList_ne_nil d) hrest,
-      numberValue_text d]
+    obtain ⟨c, t, ht, -⟩ := Rfc8259.number_head (decimal_number d)
+    rw [render_decimal_toList, spec_value_numberText f _ rest (Rfc8259.number_chars (decimal_number d))
+      (ht ▸ List.cons_ne_nil c t) hrest, Rfc8259.number_value (decimal_number d)]
     rfl
   | .array ⟨[]⟩, f + 1, rest, _, _ => by
     rw [Value.text_array]

@@ -103,39 +103,30 @@ theorem intText_eq (n : Int) : intText n = toString n := by
   · rw [h]
 
 def decimalText (d : Decimal) : String :=
-  if d.digits = 0 then "0.0"
-  else
-    let sign : List Char := if d.negative then ['-'] else []
-    let ds := toDigitsFast d.digits
-    let n := ds.length
-    let sci : Int := d.exponent + n - 1
-    let body : List Char :=
-      if -4 ≤ sci ∧ sci < 16 then
-        if sci ≥ n - 1 then ds ++ Decimal.zeros (sci - (n - 1) : Int).toNat ++ ['.', '0']
-        else if 0 ≤ sci then ds.take (sci.toNat + 1) ++ ['.'] ++ ds.drop (sci.toNat + 1)
-        else ['0', '.'] ++ Decimal.zeros ((-sci).toNat - 1) ++ ds
-      else
-        ds.take 1 ++ ['.'] ++ (if n = 1 then ['0'] else ds.drop 1) ++ ['e'] ++ (intText sci).toList
-    String.ofList (sign ++ body)
+  let ds := toDigitsFast d.digits
+  let point : Int := ds.length + d.exponent
+  let orZero (cs : List Char) : List Char := if cs = [] then ['0'] else cs
+  String.ofList <| (if d.negative then ['-'] else []) ++
+    if 0 ≤ point ∧ d.exponent ≤ 0 then orZero (ds.take point.toNat) ++ '.' :: orZero (ds.drop point.toNat)
+    else ds ++ 'e' :: (intText d.exponent).toList
 
 @[simp] theorem decimalText_eq (d : Decimal) : decimalText d = d.text := by
   unfold decimalText Decimal.text
   simp only [toDigitsFast_eq, intText_eq]
 
-def floatOfFast? (negative : Bool) (m : Nat) (q : Int) : Option Float :=
+def floatOfFast? (m : Int) (q : Int) : Option Float :=
   let magnitude : Option Float :=
     if m = 0 then some 0.0
     else
-      let n : Int := (toDigitsFast m).length
+      let n : Int := (toDigitsFast m.natAbs).length
       if n + q > 309 then none
       else if n + q < -324 then some 0.0
-      else some (Float.ofScientific m (q < 0) q.natAbs)
-  match magnitude.map fun f => if negative then -f else f with
+      else some (Float.ofScientific m.natAbs (q < 0) q.natAbs)
+  match magnitude.map fun f => if m < 0 then -f else f with
   | some x => if finiteFloat x then some x else none
   | none => none
 
-@[simp] theorem floatOfFast?_eq (negative : Bool) (m : Nat) (q : Int) :
-    floatOfFast? negative m q = floatOf? negative m q := by
+@[simp] theorem floatOfFast?_eq (m : Int) (q : Int) : floatOfFast? m q = floatOf? m q := by
   unfold floatOfFast? floatOf?
   simp only [toDigitsFast_eq]
   rfl

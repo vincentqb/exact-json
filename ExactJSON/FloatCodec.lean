@@ -35,7 +35,8 @@ theorem codec_finiteFloat (x : FiniteFloat) :
       ∀ w : Value, FromValue.view (α := FiniteFloat) w = w := by
   have hx : finiteFloat x.val = true := (isFinite_eq_finiteFloat x.val) ▸ x.finite
   obtain ⟨D, hs⟩ := shortest_isSome x.val hx x.notNegZero
-  refine ⟨⟨D, toValue_finiteFloat hs, shortest_isShortest x.val hx D hs⟩, fun w => ?_, fun _ => rfl⟩
+  have hD := shortest_isShortest x.val hx D hs
+  refine ⟨⟨D, toValue_finiteFloat hs, hD⟩, fun w => ?_, fun _ => rfl⟩
   rw [toValue_finiteFloat hs]
   constructor
   · intro h
@@ -43,27 +44,22 @@ theorem codec_finiteFloat (x : FiniteFloat) :
     | decimal d =>
       simp only [fromValue?] at h
       split at h
-      · rename_i y hy
-        split at h
-        · rename_i f hf
+      · split at h
+        · rename_i hf hse
           split at h
-          · rename_i e he
-            split at h
-            · rename_i hed
-              simp only [pure_eq_ok, Except.ok.injEq] at h
-              subst h hed
-              rw [val_of_ofFloat? hf, he] at hs
-              cases hs
-              rfl
-            · cases h
+          · rename_i hed
+            simp only [pure_eq_ok, Except.ok.injEq] at h
+            subst h hed
+            rw [val_of_ofFloat? hf, hse] at hs
+            cases hs
+            rfl
           · cases h
         · cases h
       · cases h
     | _ => cases h
   · rintro rfl
-    simp only [fromValue?, floatOfFast?_eq]
-    rw [floatsReadBack x.val hx D hs]
-    simp only [FiniteFloat.ofFloat?_val, hs, ite_true, pure_eq_ok]
+    have hr : floatOf? D.mantissa D.exponent = some x.val := hD.1
+    simp only [fromValue?, floatOfFast?_eq, hr, FiniteFloat.ofFloat?_val, hs, ite_true, pure_eq_ok]
 
 theorem codec_finiteFloat_rejects_null : kill% codec_finiteFloat (instToValueFiniteFloat := ⟨fun _ => .null⟩) := by
   intro h

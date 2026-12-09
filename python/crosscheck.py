@@ -7,7 +7,8 @@
    accepts a line only if it is exactly how Lean writes that value: so the two writers agree byte
    for byte.
 2. ``json.loads`` reads every such line back as the same value, with integers from tokens without
-   a point and floats and decimals (``decimal.Decimal``, exactly) from tokens with one.
+   a point or an exponent and floats and decimals (``decimal.Decimal``, exactly) from tokens with
+   one.
 3. Other spellings of the same values (``json.dumps``'s spaces and ASCII escapes) are rejected.
 4. ``exactjson canon`` reads any JSON spelling of them (``json.dumps`` with spaces, ASCII escapes
    and keys in any order) and writes each one's canonical text, byte for byte as Python's writer.
@@ -129,13 +130,13 @@ def same(a, b):
 
 
 def read_typed(line):
-    """json.loads, asserting integer tokens have no point and float tokens have one."""
+    """json.loads, asserting integer tokens have no point or exponent and float tokens have one."""
     def as_int(token):
         assert not any(c in token for c in ".eE"), token
         return int(token)
 
     def as_float(token):
-        assert "." in token, token
+        assert any(c in token for c in ".eE"), token
         return decimal.Decimal(token)
 
     return json.loads(line, parse_int=as_int, parse_float=as_float)

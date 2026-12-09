@@ -77,16 +77,13 @@ instance : ToValue FiniteFloat := ⟨fun x => .decimal ((FloatText.shortest x.va
 instance : FromValue FiniteFloat where
   fromValue?
     | .decimal d =>
-      match floatOfFast? d.negative d.digits d.exponent with
+      match floatOfFast? d.mantissa d.exponent with
       | some x =>
-        match FiniteFloat.ofFloat? x with
-        | some f =>
-          match FloatText.shortest x with
-          | some e =>
-            if e = d then pure f
-            else .error s!"expected the shortest decimal of a float: write {decimalText e}, not {decimalText d}"
-          | none => .error s!"expected a float, found {decimalText d}"
-        | none => .error s!"a float -0.0, which is not a JSON number: {decimalText d}"
+        match FiniteFloat.ofFloat? x, FloatText.shortest x with
+        | some f, some e =>
+          if e = d then pure f
+          else .error s!"expected the shortest decimal of a float: write {decimalText e}, not {decimalText d}"
+        | _, _ => .error s!"a float -0.0, which is not a JSON number: {decimalText d}"
       | none => .error s!"a float beyond the range of binary64: {decimalText d}"
     | v => typeMismatch "a float" v
 

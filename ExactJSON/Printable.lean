@@ -100,37 +100,19 @@ private theorem printable_pushString {out : String} (s : String) (h : Printable 
 
 private theorem printable_decimalText (d : Decimal) : Printable d.text.toList := by
   have digits := printable_toDigits d.digits
-  have exponent := printable_intToString (d.exponent + (Nat.toDigits 10 d.digits).length - 1)
-  have zeros : ∀ n, Printable (Decimal.zeros n) := fun n c h => by
-    simp only [Decimal.zeros, List.mem_replicate] at h
-    rw [h.2]
-    decide
-  have taken : ∀ k, Printable ((Nat.toDigits 10 d.digits).take k) := fun _ c h =>
-    digits c (List.mem_of_mem_take h)
-  have dropped : ∀ k, Printable ((Nat.toDigits 10 d.digits).drop k) := fun _ c h =>
-    digits c (List.mem_of_mem_drop h)
+  have orZero : ∀ cs : List Char, Printable cs → Printable (if cs = [] then ['0'] else cs) := fun cs h => by
+    split
+    · decide
+    · exact h
   have sign : ∀ b : Bool, Printable (if b = true then ['-'] else []) := by decide
   unfold Decimal.text
   dsimp only
+  rw [String.toList_ofList]
+  refine printable_append (sign _) ?_
   split
-  · decide
-  · rw [String.toList_ofList]
-    refine printable_append (sign _) ?_
-    split
-    · split
-      · refine printable_append (printable_append digits (zeros _)) ?_
-        decide
-      · split
-        · refine printable_append (printable_append (taken _) ?_) (dropped _)
-          decide
-        · refine printable_append (printable_append ?_ (zeros _)) digits
-          decide
-    · refine printable_append (printable_append (printable_append (printable_append (taken _) ?_) ?_) ?_) exponent
-      · decide
-      · split
-        · decide
-        · exact dropped _
-      · decide
+  · exact printable_append (orZero _ fun c h => digits c (List.mem_of_mem_take h))
+      (List.forall_mem_cons.mpr ⟨by decide, orZero _ fun c h => digits c (List.mem_of_mem_drop h)⟩)
+  · exact printable_append digits (List.forall_mem_cons.mpr ⟨by decide, printable_intToString _⟩)
 
 mutual
 

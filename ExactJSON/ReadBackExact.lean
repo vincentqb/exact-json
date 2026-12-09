@@ -404,12 +404,13 @@ private theorem decompose_zero : decompose (0.0 : Float) = (false, 0, -1074) := 
 private theorem decompose_neg_zero : decompose (-0.0 : Float) = (true, 0, -1074) := by
   decide +kernel
 
-private theorem floatOf?_cases {neg : Bool} {m : Nat} {q : Int} {x : Float} (h : floatOf? neg m q = some x) :
-    x = (if neg then -0.0 else 0.0) ∨
-      (m ≠ 0 ∧ -324 ≤ ((Nat.toDigits 10 m).length : Int) + q ∧ ((Nat.toDigits 10 m).length : Int) + q ≤ 309 ∧
-        finiteFloat x = true ∧
-        x = if neg then -Float.ofScientific m (decide (q < 0)) q.natAbs
-          else Float.ofScientific m (decide (q < 0)) q.natAbs) := by
+private theorem floatOf?_cases {m q : Int} {x : Float} (h : floatOf? m q = some x) :
+    x = (if decide (m < 0) then -0.0 else 0.0) ∨
+      (m.natAbs ≠ 0 ∧ -324 ≤ ((Nat.toDigits 10 m.natAbs).length : Int) + q ∧
+        ((Nat.toDigits 10 m.natAbs).length : Int) + q ≤ 309 ∧ finiteFloat x = true ∧
+        x = if decide (m < 0) then -Float.ofScientific m.natAbs (decide (q < 0)) q.natAbs
+          else Float.ofScientific m.natAbs (decide (q < 0)) q.natAbs) := by
+  simp only [decide_eq_true_eq]
   have hsome : ∀ z : Float, (if finiteFloat z = true then some z else none) = some x → x = z := by
     intro z hz
     split at hz
@@ -421,25 +422,25 @@ private theorem floatOf?_cases {neg : Bool} {m : Nat} {q : Int} {x : Float} (h :
     rw [ite_eq_left hm0] at h
     simp only [Option.map_some] at h
     exact hsome _ h
-  · by_cases h2 : ((Nat.toDigits 10 m).length : Int) + q > 309
+  · by_cases h2 : ((Nat.toDigits 10 m.natAbs).length : Int) + q > 309
     · unfold floatOf? at h
       rw [ite_eq_right hm0] at h
       simp only [h2, ite_true, Option.map_none] at h
       cases h
-    · by_cases h1 : ((Nat.toDigits 10 m).length : Int) + q < -324
+    · by_cases h1 : ((Nat.toDigits 10 m.natAbs).length : Int) + q < -324
       · left
         unfold floatOf? at h
         rw [ite_eq_right hm0] at h
         simp only [h2, h1, ite_true, ite_false, Option.map_some] at h
         exact hsome _ h
       · right
-        rw [floatOf?_eq neg m q hm0 (by omega) (by omega)] at h
+        rw [floatOf?_eq m q hm0 (by omega) (by omega)] at h
         simp only at h
         have hx := hsome _ h
-        refine ⟨hm0, by omega, by omega, ?_, hx⟩
+        refine ⟨fun h0 => hm0 (Int.natAbs_eq_zero.mp h0), by omega, by omega, ?_, hx⟩
         rw [hx] at h ⊢
-        cases hf : finiteFloat (if neg = true then -Float.ofScientific m (decide (q < 0)) q.natAbs
-          else Float.ofScientific m (decide (q < 0)) q.natAbs)
+        cases hf : finiteFloat (if m < 0 then -Float.ofScientific m.natAbs (decide (q < 0)) q.natAbs
+          else Float.ofScientific m.natAbs (decide (q < 0)) q.natAbs)
         · rw [hf] at h
           cases h
         · rfl
@@ -451,8 +452,8 @@ namespace ExactJSON
 open FloatText Float.Model Float.Model.UnpackedFloat
 
 theorem floatOf?_sound {x : Float} (hx : finiteFloat x = true) {s : Bool} {M : Nat} {e : Int}
-    (hd : FloatText.decompose x = (s, M, e)) (hM : M ≠ 0) {neg : Bool} {m : Nat} {q : Int}
-    (h : floatOf? neg m q = some x) : neg = s ∧ FloatText.roundsTo M e m q = true := by
+    (hd : FloatText.decompose x = (s, M, e)) (hM : M ≠ 0) {m q : Int}
+    (h : floatOf? m q = some x) : decide (m < 0) = s ∧ FloatText.roundsTo M e m.natAbs q = true := by
   have hzero : ∀ b : Bool, x ≠ (if b then -0.0 else 0.0) := by
     intro b hb
     rw [hb] at hd
@@ -464,12 +465,14 @@ theorem floatOf?_sound {x : Float} (hx : finiteFloat x = true) {s : Bool} {M : N
       simp only [Prod.mk.injEq] at hd
       exact hM hd.2.1.symm
   rcases floatOf?_cases h with hz | ⟨hm0, h1, h2, -, hxy⟩
-  · exact absurd hz (hzero neg)
-  have hn := toDigits_length_le_log2 m
-  have hn1 : 1 ≤ (Nat.toDigits 10 m).length := List.length_pos_iff.mpr Nat.toDigits_ne_nil
+  · exact absurd hz (hzero _)
+  generalize decide (m < 0) = neg at hxy ⊢
+  generalize m.natAbs = n at hm0 h1 h2 hxy ⊢
+  have hn := toDigits_length_le_log2 n
+  have hn1 : 1 ≤ (Nat.toDigits 10 n).length := List.length_pos_iff.mpr Nat.toDigits_ne_nil
   obtain ⟨mant, ex, acc, N, D, hD, hrep, hmant, hprec, hv, hbits⟩ :=
-    ofScientific_round m q hm0 (by omega) (by omega)
-  generalize Float.ofScientific m (decide (q < 0)) q.natAbs = y at hxy hbits
+    ofScientific_round n q hm0 (by omega) (by omega)
+  generalize Float.ofScientific n (decide (q < 0)) q.natAbs = y at hxy hbits
   rcases roundWithAccuracy_sound .positive hD hrep hmant hprec with hz | ⟨M', e', hM', hfin', hM53, he1, hsub, hfits⟩
   · rw [hz, zero_bits] at hbits
     have hy0 : y = 0.0 := toBits_inj hbits

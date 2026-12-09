@@ -12,22 +12,28 @@ namespace ShortestLaws
 open FloatText
 
 private theorem floatOf?_of_roundsTo {x : Float} (hx : finiteFloat x = true) {s : Bool} {M : Nat} {e : Int}
-    (hd : decompose x = (s, M, e)) (hM : M ≠ 0) {m : Nat} {q : Int}
-    (h : roundsTo M e m q = true) : floatOf? s m q = some x := by
+    (hd : decompose x = (s, M, e)) (hM : M ≠ 0) {d : Decimal} (hneg : d.negative = s)
+    (h : roundsTo M e d.digits d.exponent = true) : d.ReadsBack x := by
   obtain ⟨-, hr⟩ := decompose_spec x hx s M e hd
   obtain ⟨hr1, hr2⟩ := hr hM
   obtain ⟨hm0, hc1, hc2⟩ := interval_bounds M e hM hr1 hr2 _ _ _ _ h
-  rw [floatOf?_eq _ _ _ hm0 hc1 hc2]
+  unfold Decimal.ReadsBack
+  rw [floatOf?_eq _ _ (Int.natAbs_ne_zero.mp hm0) hc1 hc2]
   cases s
-  · have := ofScientificRounds x M e _ _ hx hd hM h
-    simp only [Bool.false_eq_true, ite_false, this, hx, ite_true]
-  · have := ofScientificRounds (-x) M e _ _ (finiteFloat_neg hx) (by rw [decompose_neg hx hd]; rfl) hM h
-    simp only [ite_true, this, neg_neg_of_finite hx, hx]
+  · have hm : ¬d.mantissa < 0 := by simpa [Decimal.negative] using hneg
+    have : Float.ofScientific d.mantissa.natAbs (decide (d.exponent < 0)) d.exponent.natAbs = x :=
+      ofScientificRounds x M e _ _ hx hd hM h
+    simp only [hm, ite_false, this, hx, ite_true]
+  · have hm : d.mantissa < 0 := by simpa [Decimal.negative] using hneg
+    have : Float.ofScientific d.mantissa.natAbs (decide (d.exponent < 0)) d.exponent.natAbs = -x :=
+      ofScientificRounds (-x) M e _ _ (finiteFloat_neg hx) (by rw [decompose_neg hx hd]; rfl) hM h
+    simp only [hm, ite_true, this, neg_neg_of_finite hx, hx]
 
-private theorem floatOf?_zero {x : Float} {e : Int} (hd : decompose x = (false, 0, e)) : floatOf? false 0 0 = some x := by
-  rw [eq_zero_of_decompose hd]
+private theorem floatOf?_zero {x : Float} {e : Int} (hd : decompose x = (false, 0, e)) :
+    (⟨0, 0, by decide⟩ : Decimal).ReadsBack x := by
+  rw [Decimal.ReadsBack, eq_zero_of_decompose hd]
   unfold floatOf?
-  simp only [ite_true, Option.map, Bool.false_eq_true, ite_false]
+  simp only [ite_true, Option.map, Int.lt_irrefl, ite_false]
   rw [show finiteFloat 0.0 = true by decide +kernel]
   rfl
 
@@ -91,11 +97,9 @@ theorem shortest_isShortest (x : Float) (hx : finiteFloat x = true) (D : Decimal
     rw [hs, Option.some.injEq] at hs'
     subst hs'
     refine ⟨?_, ?_⟩
-    · show floatOf? D.negative D.digits D.exponent = some x
-      rw [hneg]
-      exact floatOf?_of_roundsTo hx hd hM hfit
+    · exact floatOf?_of_roundsTo hx hd hM hneg hfit
     · intro d' hd'
-      obtain ⟨hn', hr'⟩ := floatOf?_sound hx hd hM hd'
+      obtain ⟨hn', hr'⟩ : d'.negative = neg ∧ roundsTo M e d'.digits d'.exponent = true := floatOf?_sound hx hd hM hd'
       unfold Decimal.digitCount
       rw [value_dist D x hd hneg, value_dist d' x hd hn']
       rcases hall d'.digits d'.exponent hr' with h | ⟨h1, h | ⟨h2, h3⟩⟩
@@ -119,22 +123,6 @@ theorem shortest_isSome (x : Float) (hx : finiteFloat x = true) (hz : x.toBits �
       exact absurd (by decide +kernel) hz
   · obtain ⟨D, hs, -⟩ := shortest_strong x hx neg M e hd hM
     exact ⟨D, hs⟩
-
-theorem floatsReadBack (x : Float) (hx : finiteFloat x = true) (dd : Decimal) (hs : shortest x = some dd) :
-    floatOf? dd.negative dd.digits dd.exponent = some x := by
-  rcases hd : decompose x with ⟨neg, M, e⟩
-  by_cases hM : M = 0
-  · subst hM
-    rw [shortest_zero hx hd] at hs
-    cases neg
-    · cases hs
-      exact floatOf?_zero hd
-    · cases hs
-  · obtain ⟨D, hs', hneg, hround, -⟩ := shortest_strong x hx neg M e hd hM
-    rw [hs] at hs'
-    cases hs'
-    rw [hneg]
-    exact floatOf?_of_roundsTo hx hd hM hround
 
 end ShortestLaws
 

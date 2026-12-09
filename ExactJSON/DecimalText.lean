@@ -7,9 +7,6 @@ public section
 
 namespace ExactJSON
 
-private def decimalResult (negative : Bool) (m : Nat) (q : Int) : Except String Value :=
-  .ok (.decimal (Decimal.normalize (if negative then -(m : Int) else m) q))
-
 theorem span_loop_text (p : Char → Bool) : ∀ (text rest acc : List Char), (∀ c ∈ text, p c = true) →
     (∀ c t, rest = c :: t → p c = false) → List.span.loop p (text ++ rest) acc = (acc.reverse ++ text, rest)
   | [], rest, acc, _, hrest => by
@@ -40,252 +37,225 @@ theorem intToString_toList (s : Int) :
     congr 2
     omega
 
-private theorem numberValue_fixed (neg : Bool) (whole frac : List Char)
-    (hw : whole ≠ []) (hwd : ∀ c ∈ whole, c.isDigit = true) (hw0 : ¬(whole.head? = some '0' ∧ whole.length > 1))
-    (hf : frac ≠ []) (hfd : ∀ c ∈ frac, c.isDigit = true) :
-    Rfc8259.numberValue ((if neg then ['-'] else []) ++ (whole ++ '.' :: frac)) =
-      decimalResult neg (Rfc8259.digitsValue (whole ++ frac)) (-(frac.length : Int)) := by
-  obtain ⟨c, w, rfl⟩ := List.exists_cons_of_ne_nil hw
-  have hc : c.isDigit = true := hwd c (by simp)
-  have hcm : c ≠ '-' := by rintro rfl; simp at hc
-  have hspan1 := span_digits (c :: w) ('.' :: frac) hwd (fun d t h => by cases h; rfl)
-  have hspan2 := span_digits frac [] hfd (fun d t h => by cases h)
-  rw [List.append_nil] at hspan2
-  unfold Rfc8259.numberValue
-  split
-  rename_i signed t sign
-  have hst : signed = neg ∧ t = c :: w ++ '.' :: frac := by
-    unfold Rfc8259.numberSign at sign
-    cases neg <;> simp only [Bool.false_eq_true, ↓reduceIte, List.nil_append, List.singleton_append] at sign <;>
-      (try split at sign) <;> simp_all
-  obtain ⟨rfl, rfl⟩ := hst
-  rw [hspan1]
-  dsimp only
-  rw [ite_eq_right (by simp), ite_eq_right (by simpa using hw0)]
-  obtain ⟨f, fs, rfl⟩ := List.exists_cons_of_ne_nil hf
-  simp only [hspan2, List.isEmpty_cons, Bool.false_eq_true, ite_false]
-  simp only [decimalResult, List.cons_append, List.length_cons, Option.getD_some, Option.getD_none]
-  rw [show (0 : Int) - ((fs.length + 1 : Nat) : Int) = -((fs.length + 1 : Nat) : Int) by omega]
-  all_goals rfl
-
-private theorem numberValue_sci (neg : Bool) (whole frac : List Char) (s : Int)
-    (hw : whole ≠ []) (hwd : ∀ c ∈ whole, c.isDigit = true) (hw0 : ¬(whole.head? = some '0' ∧ whole.length > 1))
-    (hf : frac ≠ []) (hfd : ∀ c ∈ frac, c.isDigit = true) :
-    Rfc8259.numberValue ((if neg then ['-'] else []) ++ (whole ++ '.' :: (frac ++ 'e' :: (toString s).toList))) =
-      decimalResult neg (Rfc8259.digitsValue (whole ++ frac)) (s - frac.length) := by
-  obtain ⟨c, w, rfl⟩ := List.exists_cons_of_ne_nil hw
-  have hc : c.isDigit = true := hwd c (by simp)
-  have hcm : c ≠ '-' := by rintro rfl; simp at hc
-  have hspan1 := span_digits (c :: w) ('.' :: (frac ++ 'e' :: (toString s).toList)) hwd
-    (fun d t h => by cases h; rfl)
-  have hspan2 := span_digits frac ('e' :: (toString s).toList) hfd (fun d t h => by cases h; rfl)
-  have hdigits : ∀ c ∈ Nat.toDigits 10 s.natAbs, c.isDigit = true := fun c h =>
-    Nat.isDigit_of_mem_toDigits (by decide) (by decide) h
-  have hspan3 := span_digits (Nat.toDigits 10 s.natAbs) [] hdigits (fun d t h => by cases h)
-  rw [List.append_nil] at hspan3
-  obtain ⟨d0, ds0, hds⟩ := List.exists_cons_of_ne_nil (Nat.toDigits_ne_nil (n := s.natAbs) (b := 10))
-  have hd0 : d0.isDigit = true := hdigits d0 (by rw [hds]; simp)
-  have hd0m : d0 ≠ '-' := by rintro rfl; simp at hd0
-  have hd0p : d0 ≠ '+' := by rintro rfl; simp at hd0
-  unfold Rfc8259.numberValue
-  split
-  rename_i signed t sign
-  have hst : signed = neg ∧ t = c :: w ++ '.' :: (frac ++ 'e' :: (toString s).toList) := by
-    unfold Rfc8259.numberSign at sign
-    cases neg <;> simp only [Bool.false_eq_true, ↓reduceIte, List.nil_append, List.singleton_append] at sign <;>
-      (try split at sign) <;> simp_all
-  obtain ⟨rfl, rfl⟩ := hst
-  rw [hspan1]
-  dsimp only
-  rw [ite_eq_right (by simp), ite_eq_right (by simpa using hw0)]
-  obtain ⟨f, fs, rfl⟩ := List.exists_cons_of_ne_nil hf
-  simp only [hspan2, List.isEmpty_cons, Bool.false_eq_true, ite_false]
-  simp only [BEq.rfl, Bool.true_or, ite_true]
-  rw [intToString_toList]
-  have hsg : Rfc8259.exponentSign ((if 0 ≤ s then [] else ['-']) ++ Nat.toDigits 10 s.natAbs) =
-      (decide (s < 0), Nat.toDigits 10 s.natAbs) := by
-    by_cases hs0 : 0 ≤ s
-    · simp only [hs0, ite_true, List.nil_append]
-      rw [hds, Rfc8259.exponentSign.eq_3 _ (fun t h => hd0m (List.cons.inj h).1)
-        (fun t h => hd0p (List.cons.inj h).1)]
-      simp only [Prod.mk.injEq, and_true]
-      rw [eq_comm, decide_eq_false_iff_not]
-      omega
-    · simp only [hs0, ite_false, List.singleton_append, Rfc8259.exponentSign]
-      simp only [Prod.mk.injEq, and_true]
-      rw [eq_comm, decide_eq_true_eq]
-      omega
-  rw [hsg]
-  dsimp only
-  rw [hspan3, hds]
-  simp only [List.isEmpty_cons, Bool.false_eq_true, ite_false]
-  rw [← hds, show Rfc8259.digitsValue (Nat.toDigits 10 s.natAbs) = s.natAbs from
-    (Rfc8259.digitsValue_eq _).trans Nat.ofDigitChars_ten_toDigits]
-  have hsv : (if decide (s < 0) = true then -(s.natAbs : Int) else (s.natAbs : Int)) = s := by
-    by_cases h : s < 0 <;> simp [h] <;> omega
-  simp only [hsv, Option.getD_some, decimalResult, List.length_cons]
-  all_goals rfl
-
 theorem digitsValue_append (l1 l2 : List Char) :
     Rfc8259.digitsValue (l1 ++ l2) = Nat.ofDigitChars 10 l2 (Rfc8259.digitsValue l1) := by
   simp only [Rfc8259.digitsValue_eq]
   rw [Nat.ofDigitChars_append]
 
-private theorem digitsValue_zero_pad (ds : List Char) (z : Nat) :
-    Rfc8259.digitsValue (ds ++ Decimal.zeros z) = Rfc8259.digitsValue ds * 10 ^ z := by
-  rw [digitsValue_append]
-  unfold Decimal.zeros
-  rw [Nat.ofDigitChars_replicate_zero, Nat.mul_comm]
+namespace Rfc8259
 
-private theorem digitsValue_leading_zeros (z : Nat) (ds : List Char) :
-    Rfc8259.digitsValue ('0' :: (Decimal.zeros z ++ ds)) = Rfc8259.digitsValue ds := by
-  have : '0' :: (Decimal.zeros z ++ ds) = Decimal.zeros (z + 1) ++ ds := by
-    simp [Decimal.zeros, List.replicate_succ]
-  rw [this, digitsValue_append]
-  unfold Decimal.zeros
-  simp only [Rfc8259.digitsValue_eq]
-  rw [Nat.ofDigitChars_replicate_zero, Nat.mul_zero]
+private theorem digit_numberChar {c : Char} (h : c.isDigit = true) : isNumberChar c = true := by
+  simp [isNumberChar, h]
 
-private theorem zeros_digits (z : Nat) : ∀ c ∈ Decimal.zeros z, c.isDigit = true := by
-  intro c h
-  simp only [Decimal.zeros, List.mem_replicate] at h
-  rw [h.2]
-  rfl
+private theorem exponent_chars {e : List Char} {x : Option Int} (h : Exponent e x) :
+    ∀ c ∈ e, isNumberChar c = true := by
+  intro c hc
+  cases h with
+  | none => simp at hc
+  | plain he hd =>
+    simp only [List.mem_cons] at hc
+    rcases hc with rfl | hc
+    · rcases he with rfl | rfl <;> rfl
+    · exact digit_numberChar (hd.2 c hc)
+  | plus he hd =>
+    simp only [List.mem_cons] at hc
+    rcases hc with rfl | rfl | hc
+    · rcases he with rfl | rfl <;> rfl
+    · rfl
+    · exact digit_numberChar (hd.2 c hc)
+  | minus he hd =>
+    simp only [List.mem_cons] at hc
+    rcases hc with rfl | rfl | hc
+    · rcases he with rfl | rfl <;> rfl
+    · rfl
+    · exact digit_numberChar (hd.2 c hc)
 
-private theorem numberValue_decimalText (d : Decimal) (hd : d.digits ≠ 0) :
-    ∃ j : Nat, Rfc8259.numberValue d.text.toList =
-      decimalResult d.negative (d.digits * 10 ^ j) (d.exponent - j) := by
-  have hs : d.exponent + ((Nat.toDigits 10 d.digits).length : Int) - 1 =
-      d.exponent + ((Nat.toDigits 10 d.digits).length : Int) - 1 := rfl
-  have hdig : ∀ c ∈ Nat.toDigits 10 d.digits, c.isDigit = true := fun c h =>
-    Nat.isDigit_of_mem_toDigits (by decide) (by decide) h
-  have hhead := toDigits_head?_ne_zero d.digits (Nat.pos_of_ne_zero hd)
+theorem number_chars {cs : List Char} {v : Value} (h : Number cs v) : ∀ c ∈ cs, isNumberChar c = true := by
+  obtain ⟨neg, whole, f, e, fr, ex, rfl, hw, hf, he, -⟩ := h
+  intro c hc
+  simp only [List.mem_append] at hc
+  rcases hc with ((hc | hc) | hc) | hc
+  · cases neg <;> simp at hc
+    subst hc
+    rfl
+  · exact digit_numberChar (hw.1.2 c hc)
+  · cases hf with
+    | none => simp at hc
+    | some hd =>
+      simp only [List.mem_cons] at hc
+      rcases hc with rfl | hc
+      · rfl
+      · exact digit_numberChar (hd.2 c hc)
+  · exact exponent_chars he c hc
+
+theorem number_head {cs : List Char} {v : Value} (h : Number cs v) :
+    ∃ c t, cs = c :: t ∧ (c = '-' ∨ c.isDigit = true) := by
+  obtain ⟨neg, whole, f, e, fr, ex, rfl, hw, -, -, -⟩ := h
+  cases neg
+  · obtain ⟨c, t, rfl⟩ := List.exists_cons_of_ne_nil hw.1.1
+    exact ⟨c, t ++ f ++ e, by simp, .inr (hw.1.2 c List.mem_cons_self)⟩
+  · exact ⟨'-', whole ++ f ++ e, by simp, .inl rfl⟩
+
+theorem number_value {cs : List Char} {v : Value} (h : Number cs v) : numberValue cs = .ok v := by
+  obtain ⟨neg, whole, f, e, fr, ex, rfl, hw, hf, he, rfl⟩ := h
+  obtain ⟨c, w, rfl⟩ := List.exists_cons_of_ne_nil hw.1.1
+  have hc : c.isDigit = true := hw.1.2 c List.mem_cons_self
+  have hcm : c ≠ '-' := by rintro rfl; simp at hc
+  have he' : ∀ d t, e = d :: t → d.isDigit = false := by
+    intro d t hdt
+    cases he with
+    | none => cases hdt
+    | plain hx _ | plus hx _ | minus hx _ =>
+      simp only [List.cons.injEq] at hdt
+      obtain ⟨rfl, -⟩ := hdt
+      rcases hx with rfl | rfl <;> rfl
+  have hfe : ∀ d t, f ++ e = d :: t → d.isDigit = false := by
+    intro d t hdt
+    cases hf with
+    | none => exact he' d t hdt
+    | some _ =>
+      simp only [List.cons_append, List.cons.injEq] at hdt
+      obtain ⟨rfl, -⟩ := hdt
+      rfl
+  have hspan1 := span_digits (c :: w) (f ++ e) hw.1.2 hfe
+  unfold numberValue
+  split
+  rename_i signed t sign
+  have hst : signed = neg ∧ t = c :: w ++ f ++ e := by
+    unfold numberSign at sign
+    cases neg <;> simp only [Bool.false_eq_true, ↓reduceIte, List.nil_append,
+      List.append_assoc, List.cons_append] at sign <;> (try split at sign) <;> simp_all
+  obtain ⟨rfl, rfl⟩ := hst
+  rw [List.append_assoc, hspan1]
+  dsimp only
+  rw [ite_eq_right (by simp), ite_eq_right (by
+    have h0 := hw.2
+    intro hz
+    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hz
+    have := h0 hz.1
+    rw [this] at hz
+    simp at hz)]
+  have hsg : ∀ (d : Char) (ds : List Char), d.isDigit = true → exponentSign (d :: ds) = (false, d :: ds) := by
+    intro d ds hd
+    have hdm : d ≠ '-' := by rintro rfl; simp at hd
+    have hdp : d ≠ '+' := by rintro rfl; simp at hd
+    exact exponentSign.eq_3 _ (fun t h => hdm (List.cons.inj h).1) (fun t h => hdp (List.cons.inj h).1)
+  have hexp : ∀ {ds : List Char}, Digits ds → List.span Char.isDigit ds = (ds, []) := by
+    intro ds hd
+    have := span_digits ds [] hd.2 (fun _ _ h => nomatch h)
+    rwa [List.append_nil] at this
+  cases hf with
+  | none =>
+    cases he with
+    | none => rfl
+    | plain hx hd =>
+      obtain ⟨d, ds, rfl⟩ := List.exists_cons_of_ne_nil hd.1
+      rcases hx with rfl | rfl <;> simp [hsg d ds (hd.2 d List.mem_cons_self), hexp hd, numberOf]
+    | plus hx hd =>
+      rcases hx with rfl | rfl <;> simp [exponentSign, hexp hd, hd.1, numberOf]
+    | minus hx hd =>
+      rcases hx with rfl | rfl <;> simp [exponentSign, hexp hd, hd.1, numberOf]
+  | some hd =>
+    rename_i ds
+    have hsp := span_digits ds e hd.2 he'
+    cases he with
+    | none =>
+      rw [List.append_nil] at hsp
+      simp [hsp, hd.1, numberOf]
+    | plain hx hd2 =>
+      obtain ⟨d, ds2, rfl⟩ := List.exists_cons_of_ne_nil hd2.1
+      rcases hx with rfl | rfl <;> simp [hsp, hd.1, hsg d ds2 (hd2.2 d List.mem_cons_self), hexp hd2, numberOf]
+    | plus hx hd2 =>
+      rcases hx with rfl | rfl <;> simp [hsp, hd.1, exponentSign, hexp hd2, hd2.1, numberOf]
+    | minus hx hd2 =>
+      rcases hx with rfl | rfl <;> simp [hsp, hd.1, exponentSign, hexp hd2, hd2.1, numberOf]
+
+end Rfc8259
+
+private theorem toDigits_whole (m : Nat) : Rfc8259.Whole (Nat.toDigits 10 m) := by
+  refine ⟨⟨Nat.toDigits_ne_nil, fun c h => Nat.isDigit_of_mem_toDigits (by decide) (by decide) h⟩, fun h => ?_⟩
+  cases m with
+  | zero => exact Nat.toDigits_zero 10
+  | succ m => exact absurd h (toDigits_head?_ne_zero (m + 1) (by omega))
+
+private theorem whole_orZero_take {ds : List Char} (h : Rfc8259.Whole ds) (p : Nat) :
+    Rfc8259.Whole (if ds.take p = [] then ['0'] else ds.take p) := by
+  split
+  · exact ⟨⟨by simp, by decide⟩, fun _ => rfl⟩
+  · rename_i hne
+    refine ⟨⟨hne, fun c hc => h.1.2 c (List.mem_of_mem_take hc)⟩, fun h0 => ?_⟩
+    have hp : p ≠ 0 := by rintro rfl; simp at hne
+    rw [List.head?_take, ite_eq_right hp] at h0
+    rw [h.2 h0] at hne ⊢
+    cases p with
+    | zero => contradiction
+    | succ p => simp
+
+private theorem digits_orZero {cs : List Char} (h : ∀ c ∈ cs, c.isDigit = true) :
+    Rfc8259.Digits (if cs = [] then ['0'] else cs) := by
+  split
+  · exact ⟨by simp, by decide⟩
+  · rename_i hne
+    exact ⟨hne, h⟩
+
+/-- The `0` written on a side of the point with no digit adds nothing to the digits' value. -/
+private theorem digitsValue_orZero (A B : List Char) :
+    Rfc8259.digitsValue ((if A = [] then ['0'] else A) ++ B) = Rfc8259.digitsValue (A ++ B) := by
+  split
+  · rename_i h
+    rw [h, digitsValue_append, List.nil_append, Rfc8259.digitsValue_eq ['0'], Rfc8259.digitsValue_eq B]
+    simp [Nat.ofDigitChars_cons, Nat.ofDigitChars_nil]
+  · rfl
+
+private theorem exponent_toString (s : Int) : Rfc8259.Exponent ('e' :: (toString s).toList) (some s) := by
+  have hz := (toDigits_whole s.natAbs).1
+  have hev : Rfc8259.digitsValue (Nat.toDigits 10 s.natAbs) = s.natAbs :=
+    (Rfc8259.digitsValue_eq _).trans Nat.ofDigitChars_ten_toDigits
+  rw [intToString_toList]
+  by_cases hs : 0 ≤ s
+  · have h := Rfc8259.Exponent.plain (e := 'e') (.inl rfl) hz
+    rw [hev, show ((s.natAbs : Nat) : Int) = s by omega] at h
+    simpa [hs] using h
+  · have h := Rfc8259.Exponent.minus (e := 'e') (.inl rfl) hz
+    rw [hev, show -((s.natAbs : Nat) : Int) = s by omega] at h
+    simpa [hs] using h
+
+/-- A decimal's text is a number of RFC 8259's grammar, which holds the decimal. -/
+theorem decimal_number (d : Decimal) : Rfc8259.Number d.text.toList (.decimal d) := by
+  have hw := toDigits_whole d.digits
   have hval : Rfc8259.digitsValue (Nat.toDigits 10 d.digits) = d.digits :=
     (Rfc8259.digitsValue_eq _).trans Nat.ofDigitChars_ten_toDigits
-  have hne := Nat.toDigits_ne_nil (n := d.digits) (b := 10)
+  have hd : ∀ (j n : Nat) (q : Int), n = d.digits * 10 ^ j → q = d.exponent - j →
+      Value.decimal d = .decimal (Decimal.normalize (if d.negative then -(n : Int) else n) q) := by
+    rintro j n q rfl rfl
+    rw [show (if d.negative then -((d.digits * 10 ^ j : Nat) : Int) else ((d.digits * 10 ^ j : Nat) : Int)) =
+      d.mantissa * 10 ^ j by rw [← Decimal.signed_digits d]; cases d.negative <;> simp [Int.neg_mul],
+      Decimal.normalize_of_normal]
   unfold Decimal.text
-  simp only [hd, ite_false]
+  dsimp only
   rw [String.toList_ofList]
-  generalize Nat.toDigits 10 d.digits = ds at hdig hhead hval hne hs
-  generalize hn : ds.length = n at hs
-  have hn1 : 1 ≤ n := by rw [← hn]; exact List.length_pos_iff.mpr hne
-  generalize hsci : d.exponent + (n : Int) - 1 = sci at hs
-  obtain ⟨c0, ds', rfl⟩ := List.exists_cons_of_ne_nil hne
-  have hc0 : c0 ≠ '0' := by simpa using hhead
-  by_cases h1 : -4 ≤ sci ∧ sci < 16
-  · simp only [h1, and_self, ite_true]
-    by_cases h2 : sci ≥ (n : Int) - 1
-    · simp only [h2, ite_true]
-      refine ⟨(sci - (n - 1)).toNat + 1, ?_⟩
-      have h := numberValue_fixed d.negative (c0 :: ds' ++ Decimal.zeros (sci - (n - 1)).toNat) ['0']
-        (by simp) (by
-          intro c hc
-          rcases List.mem_append.mp hc with h | h
-          · exact hdig c h
-          · exact zeros_digits _ c h)
-        (by simp [hc0]) (by simp) (by simp)
-      rw [show c0 :: ds' ++ Decimal.zeros (sci - (↑n - 1)).toNat ++ ['.', '0'] =
-          c0 :: ds' ++ Decimal.zeros (sci - (↑n - 1)).toNat ++ '.' :: ['0'] by rfl, h,
-        digitsValue_append, digitsValue_zero_pad, hval]
-      simp only [Nat.ofDigitChars_cons, Nat.ofDigitChars_nil, List.length_cons, List.length_nil]
-      rw [show '0'.toNat - '0'.toNat = 0 by rfl, Nat.add_zero, Nat.pow_succ]
-      congr 1
-      · ac_rfl
-      · omega
-    · simp only [h2, ite_false]
-      by_cases h3 : 0 ≤ sci
-      · simp only [h3, ite_true]
-        refine ⟨0, ?_⟩
-        have hkn : sci.toNat + 1 < n := by omega
-        have hlen : (List.drop (sci.toNat + 1) (c0 :: ds')).length = n - (sci.toNat + 1) := by
-          rw [List.length_drop, hn]
-        have hfne : List.drop (sci.toNat + 1) (c0 :: ds') ≠ [] := by
-          intro h
-          rw [h] at hlen
-          simp at hlen
-          omega
-        have h := numberValue_fixed d.negative (List.take (sci.toNat + 1) (c0 :: ds'))
-          (List.drop (sci.toNat + 1) (c0 :: ds')) (by simp)
-          (fun c hc => hdig c (List.mem_of_mem_take hc)) (by simp [hc0]) hfne
-          (fun c hc => hdig c (List.mem_of_mem_drop hc))
-        rw [show List.take (sci.toNat + 1) (c0 :: ds') ++ ['.'] ++ List.drop (sci.toNat + 1) (c0 :: ds') =
-            List.take (sci.toNat + 1) (c0 :: ds') ++ '.' :: List.drop (sci.toNat + 1) (c0 :: ds') by simp,
-          h, List.take_append_drop, hval, hlen]
-        simp only [Nat.pow_zero, Nat.mul_one]
-        congr 1
-        omega
-      · simp only [h3, ite_false]
-        refine ⟨0, ?_⟩
-        have h := numberValue_fixed d.negative ['0'] (Decimal.zeros ((-sci).toNat - 1) ++ c0 :: ds')
-          (by simp) (by simp) (by simp) (by simp) (by
-            intro c hc
-            rcases List.mem_append.mp hc with h | h
-            · exact zeros_digits _ c h
-            · exact hdig c h)
-        rw [show ['0', '.'] ++ Decimal.zeros ((-sci).toNat - 1) ++ c0 :: ds' =
-            ['0'] ++ '.' :: (Decimal.zeros ((-sci).toNat - 1) ++ c0 :: ds') by simp,
-          h, List.singleton_append, digitsValue_leading_zeros, hval]
-        simp only [Nat.pow_zero, Nat.mul_one, List.length_append, hn]
-        congr 1
-        simp only [Decimal.zeros, List.length_replicate]
-        omega
-  · simp only [h1, ite_false]
-    simp only [List.take_succ_cons, List.take_zero, List.drop_succ_cons, List.drop_zero]
-    by_cases h4 : n = 1
-    · simp only [h4, ite_true]
-      have hds' : ds' = [] := by
-        rw [← hn] at h4
-        simpa using h4
-      subst hds'
-      refine ⟨1, ?_⟩
-      have h := numberValue_sci d.negative [c0] ['0'] sci (by simp) (fun c hc => hdig c (by simp at hc; simp [hc]))
-        (by simp) (by simp)
-        (by simp)
-      rw [show [c0] ++ ['.'] ++ ['0'] ++ ['e'] ++ (toString sci).toList =
-          [c0] ++ '.' :: (['0'] ++ 'e' :: (toString sci).toList) by simp, h]
-      congr 1
-      · rw [← hval]
-        simp [Rfc8259.digitsValue_eq, Nat.ofDigitChars_cons]
-        omega
-      · simp only [List.length_singleton]
-        omega
-    · simp only [h4, ite_false]
-      refine ⟨0, ?_⟩
-      have hne' : ds' ≠ [] := by
-        rintro rfl
-        simp at hn
-        omega
-      have h := numberValue_sci d.negative [c0] ds' sci (by simp) (fun c hc => hdig c (by simp at hc; simp [hc]))
-        (by simp) hne'
-        (fun c hc => hdig c (by simp [hc]))
-      rw [show [c0] ++ ['.'] ++ ds' ++ ['e'] ++ (toString sci).toList =
-          [c0] ++ '.' :: (ds' ++ 'e' :: (toString sci).toList) by simp, h, List.singleton_append, hval]
-      simp only [Nat.pow_zero, Nat.mul_one]
-      congr 1
-      simp only [List.length_cons] at hn
+  generalize Nat.toDigits 10 d.digits = ds at hw hval
+  by_cases hfix : 0 ≤ (ds.length : Int) + d.exponent ∧ d.exponent ≤ 0
+  · rw [ite_eq_left hfix]
+    have hlen : (ds.drop ((ds.length : Int) + d.exponent).toNat).length = (-d.exponent).toNat := by
+      rw [List.length_drop]
       omega
-
-theorem numberValue_text (d : Decimal) :
-    Rfc8259.numberValue d.text.toList = .ok (.decimal d) := by
-  by_cases hd : d.digits = 0
-  · have hread := numberValue_fixed false ['0'] ['0'] (by simp) (by decide) (by decide) (by simp) (by decide)
-    have h00 : Rfc8259.digitsValue (['0'] ++ ['0']) = 0 := by
-      rw [show (['0'] ++ ['0'] : List Char) = List.replicate 2 '0' by simp [List.replicate]]
-      simp only [Rfc8259.digitsValue_eq]
-      rw [Nat.ofDigitChars_replicate_zero]
-    unfold Decimal.text
-    rw [ite_eq_left hd]
-    refine hread.trans ?_
-    unfold decimalResult
-    rw [h00, Decimal.eq_zero hd]
-    rfl
-  · obtain ⟨j, hj⟩ := numberValue_decimalText d hd
-    have hm : (if d.negative then -((d.digits * 10 ^ j : Nat) : Int) else ((d.digits * 10 ^ j : Nat) : Int)) =
-        d.mantissa * 10 ^ j := by
-      rw [← Decimal.signed_digits d]
-      cases d.negative <;> simp [Int.neg_mul]
-    rw [hj]
-    unfold decimalResult
-    rw [hm, Decimal.normalize_of_normal]
+    generalize ((ds.length : Int) + d.exponent).toNat = p at hlen
+    refine ⟨d.negative, _, _, [], some (if ds.drop p = [] then ['0'] else ds.drop p), none, by simp,
+      whole_orZero_take hw p, .some (digits_orZero fun c h => hw.1.2 c (List.mem_of_mem_drop h)), .none, ?_⟩
+    simp only [Rfc8259.numberOf, Option.getD_some, Option.getD_none]
+    by_cases hb : ds.drop p = []
+    · rw [hb] at hlen
+      rw [List.take_of_length_le (List.drop_eq_nil_iff.mp hb), hb, ite_eq_right hw.1.1, ite_eq_left rfl,
+        digitsValue_append, hval]
+      refine hd 1 _ _ (by simp [Nat.ofDigitChars_cons, Nat.ofDigitChars_nil, Nat.mul_comm]) ?_
+      simp only [List.length_nil, List.length_singleton] at hlen ⊢
+      omega
+    · rw [ite_eq_right hb, digitsValue_orZero, List.take_append_drop, hval, hlen]
+      exact hd 0 _ _ (by simp) (by omega)
+  · rw [ite_eq_right hfix]
+    refine ⟨d.negative, ds, [], _, none, _, by simp, hw, .none, exponent_toString d.exponent, ?_⟩
+    simp only [Rfc8259.numberOf, Option.getD_some, Option.getD_none, List.append_nil, List.length_nil, hval]
+    exact hd 0 _ _ (by simp) (by simp)
 
 end ExactJSON
