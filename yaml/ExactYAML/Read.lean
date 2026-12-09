@@ -37,25 +37,25 @@ def flowNode (n : Int) (inFlow : Bool) (d : Nat) (s₀ s : List Char) (hs : s.le
   | '[' :: t, hs =>
     if d = 0 then none
     else
-      match h : sepF n t with
-      | ']' :: r => some (.array #[], ⟨r, by have := sepF_lt h; simp only [List.length_cons] at hs; omega⟩)
+      match h : sep n t with
+      | ']' :: r => some (.array #[], ⟨r, by have := sep_lt h; simp only [List.length_cons] at hs; omega⟩)
       | _ =>
-        have hw : (sepF n t).length < ('[' :: t).length := by
-          have := sepF_length n t
+        have hw : (sep n t).length < ('[' :: t).length := by
+          have := sep_length n t
           simp only [List.length_cons]
           omega
-        (flowEntries n (d - 1) s₀ (sepF n t) (by omega) []).map fun p => (.array p.1.toArray, p.2)
+        (flowEntries n (d - 1) s₀ (sep n t) (by omega) []).map fun p => (.array p.1.toArray, p.2)
   | '{' :: t, hs =>
     if d = 0 then none
     else
-      match h : sepF n t with
-      | '}' :: r => some (.table #[], ⟨r, by have := sepF_lt h; simp only [List.length_cons] at hs; omega⟩)
+      match h : sep n t with
+      | '}' :: r => some (.table #[], ⟨r, by have := sep_lt h; simp only [List.length_cons] at hs; omega⟩)
       | _ =>
-        have hw : (sepF n t).length < ('{' :: t).length := by
-          have := sepF_length n t
+        have hw : (sep n t).length < ('{' :: t).length := by
+          have := sep_length n t
           simp only [List.length_cons]
           omega
-        (flowPairs n (d - 1) s₀ (sepF n t) (by omega) []).bind fun p => (table? p.1).map fun v => (v, p.2)
+        (flowPairs n (d - 1) s₀ (sep n t) (by omega) []).bind fun p => (table? p.1).map fun v => (v, p.2)
   | s, hs =>
     ((match hq : quotedF? s with
       | some (t, r) => some (.string (String.ofList t), ⟨r, by have := quotedF?_length hq; omega⟩)
@@ -72,17 +72,17 @@ def flowEntries (n : Int) (d : Nat) (s₀ s : List Char) (hs : s.length ≤ s₀
   match flowNode n true d s s (Nat.le_refl _) with
   | none => none
   | some (x, ⟨t, ht⟩) =>
-    match h : sepF n t with
-    | ']' :: r => some ((x :: acc).reverse, ⟨r, by have := sepF_lt h; omega⟩)
+    match h : sep n t with
+    | ']' :: r => some ((x :: acc).reverse, ⟨r, by have := sep_lt h; omega⟩)
     | ',' :: u =>
-      match h' : sepF n u with
-      | ']' :: r => some ((x :: acc).reverse, ⟨r, by have := sepF_lt h; have := sepF_lt h'; omega⟩)
+      match h' : sep n u with
+      | ']' :: r => some ((x :: acc).reverse, ⟨r, by have := sep_lt h; have := sep_lt h'; omega⟩)
       | _ =>
-        have hw : (sepF n u).length < s.length := by
-          have := sepF_lt h
-          have := sepF_length n u
+        have hw : (sep n u).length < s.length := by
+          have := sep_lt h
+          have := sep_length n u
           omega
-        flowEntries n d s₀ (sepF n u) (by omega) (x :: acc)
+        flowEntries n d s₀ (sep n u) (by omega) (x :: acc)
     | _ => none
 termination_by (s.length, 1)
 decreasing_by
@@ -95,17 +95,17 @@ def flowPairs (n : Int) (d : Nat) (s₀ s : List Char) (hs : s.length ≤ s₀.l
   match flowPair n d s s (Nat.le_refl _) with
   | none => none
   | some (m, ⟨t, ht⟩) =>
-    match h : sepF n t with
-    | '}' :: r => some ((m :: acc).reverse, ⟨r, by have := sepF_lt h; omega⟩)
+    match h : sep n t with
+    | '}' :: r => some ((m :: acc).reverse, ⟨r, by have := sep_lt h; omega⟩)
     | ',' :: u =>
-      match h' : sepF n u with
-      | '}' :: r => some ((m :: acc).reverse, ⟨r, by have := sepF_lt h; have := sepF_lt h'; omega⟩)
+      match h' : sep n u with
+      | '}' :: r => some ((m :: acc).reverse, ⟨r, by have := sep_lt h; have := sep_lt h'; omega⟩)
       | _ =>
-        have hw : (sepF n u).length < s.length := by
-          have := sepF_lt h
-          have := sepF_length n u
+        have hw : (sep n u).length < s.length := by
+          have := sep_lt h
+          have := sep_length n u
           omega
-        flowPairs n d s₀ (sepF n u) (by omega) (m :: acc)
+        flowPairs n d s₀ (sep n u) (by omega) (m :: acc)
     | _ => none
 termination_by (s.length, 1)
 decreasing_by
@@ -117,30 +117,30 @@ def flowPair (n : Int) (d : Nat) (s₀ s : List Char) (hs : s.length ≤ s₀.le
     Option ((String × Value) × Rest s₀) :=
   ((match hq : quotedF? s with
     | some (t, u) =>
-      match h : sepF n u with
+      match h : sep n u with
       | ':' :: w =>
-        have hw : (sepF n w).length < s.length := by
+        have hw : (sep n w).length < s.length := by
           have := quotedF?_length hq
-          have := sepF_lt h
-          have := sepF_length n w
+          have := sep_lt h
+          have := sep_length n w
           omega
-        (flowNode n true d s₀ (sepF n w) (by omega)).map fun p => ((String.ofList t, p.1), p.2)
+        (flowNode n true d s₀ (sep n w) (by omega)).map fun p => ((String.ofList t, p.1), p.2)
       | _ => none
     | none => none : Option ((String × Value) × Rest s₀))).orElse fun _ =>
   match hp : plainF? true s with
   | some (t, u) =>
     match resolveF t with
     | some (.string k) =>
-      match h : sepF n u with
+      match h : sep n u with
       | ':' :: w =>
         if w.head?.any (plainSafe true) then none
         else
-          match hx : separateF? n w with
+          match hx : separate? n w with
           | some x =>
             have hw : x.length < s.length := by
               have := plainF?_length hp
-              have := sepF_lt h
-              have := separateF?_length hx
+              have := sep_lt h
+              have := separate?_length hx
               omega
             (flowNode n true d s₀ x (by omega)).map fun p => ((k, p.1), p.2)
           | none => none
@@ -168,17 +168,17 @@ def blockAfter (n : Int) (out : Bool) (d : Nat) (s₀ s : List Char) (hs : s.len
      match flowNode (n + 1) false d s₀ (s.dropWhile white) (by omega) with
      | some (v, ⟨u, hu⟩) =>
        match hr : restOfLine? false u with
-       | some w => some (v, ⟨skipLines w, by have := skipLines_length w; have := restOfLine?_length_le hr; omega⟩)
+       | some w => some (v, ⟨commentLines w, by have := commentLines_length w; have := restOfLine?_length_le hr; omega⟩)
        | none => none
      | none => none
    else none : Option (Value × Rest s₀))).orElse fun _ =>
   match hr : restOfLine? false s with
   | some t =>
-    have hlt : (skipLines t).length ≤ s.length := by
-      have := skipLines_length t
+    have hlt : (commentLines t).length ≤ s.length := by
+      have := commentLines_length t
       have := restOfLine?_length_le hr
       omega
-    blockLines n out d s₀ (skipLines t) (by omega)
+    blockLines n out d s₀ (commentLines t) (by omega)
   | none => none
 termination_by (s.length, 2)
 decreasing_by all_goals first | exact lex_left hlt | exact lex_right hlt (by decide)
@@ -211,7 +211,7 @@ def blockLines (n : Int) (out : Bool) (d : Nat) (s₀ s : List Char) (hs : s.len
      match flowNode (n + 1) false d s₀ t (by omega) with
      | some (v, ⟨u, hu⟩) =>
        match hr : restOfLine? false u with
-       | some w => some (v, ⟨skipLines w, by have := skipLines_length w; have := restOfLine?_length_le hr; omega⟩)
+       | some w => some (v, ⟨commentLines w, by have := commentLines_length w; have := restOfLine?_length_le hr; omega⟩)
        | none => none
      | none => none
    | none => none : Option (Value × Rest s₀))).orElse fun _ =>
@@ -285,7 +285,7 @@ end
 
 /-- The value that `o` reads, if it leaves only blank and comment lines. -/
 def finish {s₀ : List Char} (o : Option (Value × Rest s₀)) : Option Value :=
-  o.bind fun p => if skipLines p.2.1 = [] then some p.1 else none
+  o.bind fun p => if commentLines p.2.1 = [] then some p.1 else none
 
 /-- `Document`, within depth `d`. -/
 def document (d : Nat) (s : List Char) : Option Value :=
@@ -303,12 +303,12 @@ def ends (s : List Char) : Bool :=
   | '.' :: '.' :: '.' :: t =>
     match h : restOfLine? false t with
     | some r =>
-      have : (skipLines r).length < ('.' :: '.' :: '.' :: t).length := by
-        have := skipLines_length r
+      have : (commentLines r).length < ('.' :: '.' :: '.' :: t).length := by
+        have := commentLines_length r
         have := restOfLine?_length_le h
         simp only [List.length_cons]
         omega
-      ends (skipLines r)
+      ends (commentLines r)
     | none => false
   | _ => false
 termination_by s.length
@@ -320,7 +320,7 @@ def dropBom : List Char → List Char
 
 /-- `Text`, within depth `d`: the value of the text `cs`. -/
 def text (d : Nat) (cs : List Char) : Option Value :=
-  match splitLoop (skipLines (dropBom cs)) [] with
+  match splitLoop (commentLines (dropBom cs)) [] with
   | (doc, rest) => if ends rest then document d doc else none
 
 /-- The number of bytes of the UTF-8 encoding of `cs`. -/
@@ -339,7 +339,7 @@ termination_by b.size - i
 one nested deeper than `d` share a message, since telling them apart would take reading without the bound, which is
 there so that no text makes reading recurse deeper than it. -/
 def refusal (d : Nat) (cs : List Char) : ReadError :=
-  let body := skipLines (dropBom cs)
+  let body := commentLines (dropBom cs)
   let at_ (r : List Char) : Nat := utf8Length cs - utf8Length r
   match splitLoop body [] with
   | (doc, rest) =>

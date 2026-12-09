@@ -93,12 +93,35 @@ def restOfLine? (sol : Bool) (s : List Char) : Option (List Char) :=
   | '#' :: u => if sol || s.head?.any white then lineEnd? (u.dropWhile nbChar) else none
   | t => lineEnd? t
 
+theorem restOfLine?_length {sol : Bool} {s r : List Char} (h : restOfLine? sol s = some r) (hs : s ≠ []) :
+    r.length < s.length := by
+  unfold restOfLine? at h
+  have hd := (List.dropWhile_suffix (l := s) white).length_le
+  have hpos : 0 < s.length := List.length_pos_iff.mpr hs
+  split at h
+  · rename_i u hu
+    split at h
+    · rcases lineEnd?_length h with h' | ⟨-, rfl⟩
+      · have := (List.dropWhile_suffix (l := u) nbChar).length_le
+        rw [hu] at hd
+        simp only [List.length_cons] at hd
+        omega
+      · simpa using hpos
+    · cases h
+  · rcases lineEnd?_length h with h' | ⟨-, rfl⟩
+    · omega
+    · simpa using hpos
+
 /-- l-comment* ([78]) from the start of a line: the input after its blank and comment lines. -/
 def commentLines (s : List Char) : List Char :=
-  match restOfLine? true s with
-  | some r => if r.length < s.length then commentLines r else s
-  | none => s
+  match s with
+  | [] => []
+  | c :: t =>
+    match _h : restOfLine? true (c :: t) with
+    | some r => commentLines r
+    | none => c :: t
 termination_by s.length
+decreasing_by exact restOfLine?_length _h (List.cons_ne_nil c t)
 
 /-- The number of spaces that start `s`. -/
 def indentOf (s : List Char) : Nat := (s.takeWhile (· == ' ')).length

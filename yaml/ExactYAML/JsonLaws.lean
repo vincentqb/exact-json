@@ -176,17 +176,32 @@ private theorem restOfLine?_ws : ∀ (w : List Char), Rfc8259.Ws w → ∃ u, re
 
 private theorem commentLines_nil : commentLines [] = [] := by
   rw [commentLines]
-  rfl
 
 private theorem commentLines_of_rest {s r : List Char} (h : restOfLine? true s = some r) (hl : r.length < s.length) :
     commentLines s = commentLines r := by
-  rw [commentLines]
-  simp only [h]
-  rw [ite_eq_left hl]
+  match s with
+  | [] => simp at hl
+  | c :: t =>
+    rw [commentLines]
+    split
+    · rename_i r' h'
+      rw [h] at h'
+      cases h'
+      rfl
+    · rename_i h'
+      rw [h] at h'
+      cases h'
 
 private theorem commentLines_of_none {s : List Char} (h : restOfLine? true s = none) : commentLines s = s := by
-  rw [commentLines]
-  simp only [h]
+  match s with
+  | [] => simp [restOfLine?, lineEnd?] at h
+  | c :: t =>
+    rw [commentLines]
+    split
+    · rename_i r' h'
+      rw [h] at h'
+      cases h'
+    · rfl
 
 private theorem commentLines_lf {p s : List Char} (hp : AllWhite p) :
     commentLines (p ++ '\n' :: s) = commentLines s :=

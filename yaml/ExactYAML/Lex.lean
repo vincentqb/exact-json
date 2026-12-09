@@ -15,25 +15,6 @@ namespace ExactJSON.YAML
 theorem dropWhile_length_le (p : Char → Bool) (s : List Char) : (s.dropWhile p).length ≤ s.length :=
   (List.dropWhile_suffix p).length_le
 
-theorem restOfLine?_length {sol : Bool} {s r : List Char} (h : restOfLine? sol s = some r) (hs : s ≠ []) :
-    r.length < s.length := by
-  unfold restOfLine? at h
-  have hd := dropWhile_length_le white s
-  have hpos : 0 < s.length := List.length_pos_iff.mpr hs
-  split at h
-  · rename_i u hu
-    split at h
-    · rcases lineEnd?_length h with h' | ⟨-, rfl⟩
-      · have := dropWhile_length_le nbChar u
-        rw [hu] at hd
-        simp only [List.length_cons] at hd
-        omega
-      · simpa using hpos
-    · cases h
-  · rcases lineEnd?_length h with h' | ⟨-, rfl⟩
-    · omega
-    · simpa using hpos
-
 theorem restOfLine?_length_le {sol : Bool} {s r : List Char} (h : restOfLine? sol s = some r) :
     r.length ≤ s.length := by
   cases s with
@@ -41,46 +22,6 @@ theorem restOfLine?_length_le {sol : Bool} {s r : List Char} (h : restOfLine? so
     simp only [restOfLine?, List.dropWhile_nil, lineEnd?, Option.some.injEq] at h
     simp [← h]
   | cons c t => exact Nat.le_of_lt (restOfLine?_length h (List.cons_ne_nil c t))
-
-/-- `commentLines`: the input after its blank and comment lines. -/
-def skipLines (s : List Char) : List Char :=
-  match s with
-  | [] => []
-  | c :: t =>
-    match _h : restOfLine? true (c :: t) with
-    | some r => skipLines r
-    | none => c :: t
-termination_by s.length
-decreasing_by exact restOfLine?_length _h (List.cons_ne_nil c t)
-
-theorem skipLines_eq (s : List Char) : skipLines s = commentLines s := by
-  match s with
-  | [] => rw [skipLines, commentLines]; simp [restOfLine?, lineEnd?]
-  | c :: t =>
-    rw [skipLines, commentLines]
-    split
-    · rename_i r h
-      simp only [h]
-      rw [ite_eq_left (restOfLine?_length h (List.cons_ne_nil c t)), skipLines_eq r]
-    · rename_i h
-      simp only [h]
-termination_by s.length
-decreasing_by exact restOfLine?_length ‹_› (List.cons_ne_nil c t)
-
-/-- `separate?`. -/
-def separateF? (n : Int) (s : List Char) : Option (List Char) :=
-  match restOfLine? false s with
-  | some r => linePrefix? n (skipLines r)
-  | none => if s.head?.any white then some (s.dropWhile white) else none
-
-/-- `sep`. -/
-def sepF (n : Int) (s : List Char) : List Char := (separateF? n s).getD s
-
-theorem separateF?_eq (n : Int) (s : List Char) : separateF? n s = separate? n s := by
-  cases h : restOfLine? false s <;> simp [separateF?, separate?, h, skipLines_eq]
-
-theorem sepF_eq (n : Int) (s : List Char) : sepF n s = sep n s := by
-  simp only [sepF, sep, separateF?_eq]
 
 /-- `plainRest` after the text `acc`, reversed. -/
 def plainLoop (inFlow : Bool) (s acc : List Char) : List Char × List Char :=
@@ -218,14 +159,6 @@ def literalLoop (ind : Nat) (s acc : List Char) (text : Bool) : Option (List Cha
 termination_by s.length
 decreasing_by all_goals exact line_length _h
 
-/-- `trail`. -/
-def trailF (ind : Nat) (s : List Char) : List Char :=
-  if indentOf s < ind ∧ (s.drop (indentOf s)).head? = some '#' then
-    match restOfLine? true s with
-    | some r => skipLines r
-    | none => s
-  else s
-
 /-- `literal?`. -/
 def literalF? (n : Int) (s : List Char) : Option (String × List Char) := do
   let u ← restOfLine? false (header s).2.2
@@ -233,7 +166,7 @@ def literalF? (n : Int) (s : List Char) : Option (String × List Char) := do
     | some m => if 0 ≤ n then some (n.toNat + m) else none
     | none => detect n u 0
   let lines ← literalLoop ind u [] false
-  return (String.ofList (chomp (header s).2.1 lines.1 lines.2.1), trailF ind lines.2.2)
+  return (String.ofList (chomp (header s).2.1 lines.1 lines.2.1), trail ind lines.2.2)
 
 /-- `splitDocument` after the input `acc`, reversed. -/
 def splitLoop : List Char → List Char → List Char × List Char
@@ -686,15 +619,12 @@ theorem literalLoop_eq (ind : Nat) (s acc : List Char) (text : Bool) :
 termination_by s.length
 decreasing_by all_goals exact line_length h
 
-theorem trailF_eq (ind : Nat) (s : List Char) : trailF ind s = trail ind s := by
-  cases h : restOfLine? true s <;> simp [trailF, trail, h, skipLines_eq]
-
-private theorem map_literalLines (o : Option (List Char × Bool × List Char)) :
+theorem map_literalLines (o : Option (List Char × Bool × List Char)) :
     o.map (fun p => ([].reverse ++ p.1, false || p.2.1, p.2.2)) = o := by
   cases o <;> rfl
 
 theorem literalF?_eq (n : Int) (s : List Char) : literalF? n s = literal? n s := by
-  simp only [literalF?, literal?, literalLoop_eq, trailF_eq, map_literalLines]
+  simp only [literalF?, literal?, literalLoop_eq, map_literalLines]
   rfl
 
 theorem splitDocument_some {s l r : List Char} (h : line s = (l, some r)) :
@@ -787,16 +717,18 @@ decreasing_by all_goals (rw [List.takeWhile_append_dropWhile] at hlen; exact hle
 /-! ### What the lexical functions leave of their input -/
 
 theorem commentLines_length (s : List Char) : (commentLines s).length ≤ s.length := by
-  rw [commentLines]
-  split
-  · split
-    · rename_i r _ h
+  match s with
+  | [] => simp [commentLines]
+  | c :: t =>
+    rw [commentLines]
+    split
+    · rename_i r h
       have := commentLines_length r
+      have := restOfLine?_length h (List.cons_ne_nil c t)
       omega
     · exact Nat.le_refl _
-  · exact Nat.le_refl _
 termination_by s.length
-decreasing_by assumption
+decreasing_by exact restOfLine?_length ‹_› (List.cons_ne_nil c t)
 
 theorem linePrefix?_length {n : Int} {s t : List Char} (h : linePrefix? n s = some t) : t.length ≤ s.length := by
   unfold linePrefix? at h
@@ -994,22 +926,10 @@ theorem literal?_length {n : Int} {s r : List Char} {text : String} (h : literal
       obtain ⟨ind, -, h⟩ := h
       exact key ind h
 
-theorem skipLines_length (s : List Char) : (skipLines s).length ≤ s.length := by
-  rw [skipLines_eq]
-  exact commentLines_length s
-
-theorem sepF_length (n : Int) (s : List Char) : (sepF n s).length ≤ s.length := by
-  rw [sepF_eq]
-  exact sep_length n s
-
-theorem sepF_lt {n : Int} {s r : List Char} {c : Char} (h : sepF n s = c :: r) : r.length < s.length := by
-  have := sepF_length n s
+theorem sep_lt {n : Int} {s r : List Char} {c : Char} (h : sep n s = c :: r) : r.length < s.length := by
+  have := sep_length n s
   rw [h, List.length_cons] at this
   omega
-
-theorem separateF?_length {n : Int} {s t : List Char} (h : separateF? n s = some t) : t.length ≤ s.length := by
-  rw [separateF?_eq] at h
-  exact separate?_length h
 
 theorem quotedF?_length {s t r : List Char} (h : quotedF? s = some (t, r)) : r.length < s.length := by
   rw [quotedF?_eq] at h
