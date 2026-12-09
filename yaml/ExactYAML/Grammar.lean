@@ -431,10 +431,9 @@ inductive FlowNode : Int → Bool → List Char → Value → List Char → Prop
   | sequence {n : Int} {inFlow : Bool} {s r : List Char} {xs : List Value} :
       FlowEntries n (sep n s) xs r → FlowNode n inFlow ('[' :: s) (.array xs.toArray) r
   | emptyMapping {n : Int} {inFlow : Bool} {s r : List Char} :
-      sep n s = '}' :: r → FlowNode n inFlow ('{' :: s) (.table #[]) r
-  | mapping {n : Int} {inFlow : Bool} {s r : List Char} {ms sorted : List (String × Value)} :
-      FlowPairs n (sep n s) ms r → sorted.Perm ms → (sorted.map (·.1)).Pairwise (· < ·) →
-      FlowNode n inFlow ('{' :: s) (.table sorted.toArray) r
+      sep n s = '}' :: r → FlowNode n inFlow ('{' :: s) (.table .nil) r
+  | mapping {n : Int} {inFlow : Bool} {s r : List Char} {ms : List (String × Value)} {t : Members none} :
+      FlowPairs n (sep n s) ms r → t.toList.Perm ms → FlowNode n inFlow ('{' :: s) (.table t) r
 
 /-- ns-s-flow-seq-entries(n,c) ([138]) and the `]` after them: flow nodes separated by commas, and a comma after
 the last one allowed. -/
@@ -491,9 +490,9 @@ inductive BlockLines : Int → Bool → List Char → Value → List Char → Pr
   | sequence {n : Int} {out : Bool} {s r : List Char} {xs : List Value} :
       seqStart (s.drop (indentOf s)) = true → n + (if out then 0 else 1) ≤ indentOf s →
       SeqFrom (indentOf s) (s.drop (indentOf s)) xs r → BlockLines n out s (.array xs.toArray) r
-  | mapping {n : Int} {out : Bool} {s r : List Char} {ms sorted : List (String × Value)} :
-      n + 1 ≤ indentOf s → MapFrom (indentOf s) (s.drop (indentOf s)) ms r → sorted.Perm ms →
-      (sorted.map (·.1)).Pairwise (· < ·) → BlockLines n out s (.table sorted.toArray) r
+  | mapping {n : Int} {out : Bool} {s r : List Char} {ms : List (String × Value)} {t : Members none} :
+      n + 1 ≤ indentOf s → MapFrom (indentOf s) (s.drop (indentOf s)) ms r → t.toList.Perm ms →
+      BlockLines n out s (.table t) r
   | flow {n : Int} {out : Bool} {s t u w : List Char} {v : Value} :
       linePrefix? (n + 1) s = some t → FlowNode (n + 1) false t v u → restOfLine? false u = some w →
       BlockLines n out s v (commentLines w)
@@ -516,9 +515,9 @@ inductive SeqEntry : Nat → List Char → Value → List Char → Prop
   | sequence {k : Nat} {s r : List Char} {xs : List Value} :
       1 ≤ indentOf s → seqStart (s.drop (indentOf s)) = true → SeqFrom (k + 1 + indentOf s) (s.drop (indentOf s)) xs r →
       SeqEntry k s (.array xs.toArray) r
-  | mapping {k : Nat} {s r : List Char} {ms sorted : List (String × Value)} :
-      1 ≤ indentOf s → MapFrom (k + 1 + indentOf s) (s.drop (indentOf s)) ms r → sorted.Perm ms →
-      (sorted.map (·.1)).Pairwise (· < ·) → SeqEntry k s (.table sorted.toArray) r
+  | mapping {k : Nat} {s r : List Char} {ms : List (String × Value)} {t : Members none} :
+      1 ≤ indentOf s → MapFrom (k + 1 + indentOf s) (s.drop (indentOf s)) ms r → t.toList.Perm ms →
+      SeqEntry k s (.table t) r
   | node {k : Nat} {s r : List Char} {v : Value} : BlockAfter k false s v r → SeqEntry k s v r
 
 /-- A block mapping at indentation k from its first key ([187] l+block-mapping, [195] ns-l-compact-mapping): its

@@ -37,20 +37,20 @@ structure Error where
   message : String
   data? : Option Value := none
 
-/-- The value of an error object, its members in key order, without data when there is none. -/
+/-- The value of an error object, without data when there is none. -/
 def Error.value (e : Error) : Value :=
-  .table (#[("code", .integer e.code)] ++ (match e.data? with | none => #[] | some d => #[("data", d)]) ++
-    #[("message", .string e.message)])
+  .tableOf ([("code", .integer e.code)] ++ (match e.data? with | none => [] | some d => [("data", d)]) ++
+    [("message", .string e.message)])
 
 /-- The response object (§5) to the request whose id is `id`: its result, or its error. -/
 def response (id : RequestId) : Except Error Value → Value
-  | .ok r => .table #[("id", id.value), ("jsonrpc", .string "2.0"), ("result", r)]
-  | .error e => .table #[("error", e.value), ("id", id.value), ("jsonrpc", .string "2.0")]
+  | .ok r => .tableOf [("id", id.value), ("jsonrpc", .string "2.0"), ("result", r)]
+  | .error e => .tableOf [("error", e.value), ("id", id.value), ("jsonrpc", .string "2.0")]
 
 /-- §5.1, -32700: the text is not JSON. The data says where reading stopped and why. -/
 def parseError (e : ReadError) : Error :=
   { code := -32700, message := "Parse error"
-    data? := some (.table #[("message", .string e.message), ("offset", .integer e.offset)]) }
+    data? := some (.tableOf [("message", .string e.message), ("offset", .integer e.offset)]) }
 
 /-- §5.1, -32600: the JSON is not a request object. -/
 def invalidRequest : Error := { code := -32600, message := "Invalid Request" }
@@ -63,7 +63,7 @@ def invalidParams (why : String) : Error := { code := -32602, message := "Invali
 
 /-- The params of a request object (§4.2): a structured value, a table or an array, and `{}` when omitted. -/
 def params? : Option Value → Option Value
-  | none => some (.table #[])
+  | none => some (.table .nil)
   | some (.table ms) => some (.table ms)
   | some (.array xs) => some (.array xs)
   | some _ => none
@@ -77,12 +77,10 @@ def id? : Option Value → Option (Option RequestId)
 /-- A request object (§4): a table whose `jsonrpc` is `"2.0"`, whose `method` is a string, whose `params`, if
 present, is structured, and whose `id`, if present, is a string, a number, or null. Its other members are left
 out. Gives its id, if any, its method, and its params. -/
-def request? : Value → Option (Option RequestId × String × Value)
-  | .table ⟨ms⟩ =>
-    match ms.lookup "jsonrpc", ms.lookup "method", params? (ms.lookup "params"), id? (ms.lookup "id") with
-    | some (.string "2.0"), some (.string method), some params, some id => some (id, method, params)
-    | _, _, _, _ => none
-  | _ => none
+def request? (v : Value) : Option (Option RequestId × String × Value) :=
+  match v.get? "jsonrpc", v.get? "method", params? (v.get? "params"), id? (v.get? "id") with
+  | some (.string "2.0"), some (.string method), some params, some id => some (id, method, params)
+  | _, _, _, _ => none
 
 /-- The call of `method` with `params` as the server's type of calls `α` reads it. A call is read from the table
 of one member, the method, that holds the params: so ExactJSON writes a constructor of named arguments, which
@@ -90,11 +88,11 @@ makes each constructor of `α` a method whose parameters are by name (§4.2). A 
 does not is of an unknown method when `α` sees nothing of it (-32601), and else has invalid params (-32602). -/
 def call {m : Type → Type} [Monad m] {α : Type} [FromValue α] (handle : α → m (Except Error Value))
     (method : String) (params : Value) : m (Except Error Value) :=
-  let c := Value.table #[(method, params)]
+  let c := Value.tableOf [(method, params)]
   match fromValue? (α := α) c with
   | .ok a => handle a
   | .error why => pure (.error (match FromValue.view (α := α) c with
-    | .table ⟨[]⟩ => methodNotFound
+    | .table .nil => methodNotFound
     | _ => invalidParams why))
 
 /-- The response to one message (§4, §5): to a request object, the call's response, carrying the request's id;

@@ -343,7 +343,7 @@ mutual
 /-- The value of a node, the elements of an array of tables oldest first. -/
 def Node.toValue : Node → Value
   | .value v => v
-  | .table _ ms => .table (Node.membersValue ms).toArray
+  | .table _ ms => .tableOf (Node.membersValue ms)
   | .tables es => .array (Node.elementsValue es).reverse.toArray
 
 /-- The values of the members of a table. -/
@@ -354,7 +354,7 @@ def Node.membersValue : List (String × Node) → List (String × Value)
 /-- The values of the elements of an array of tables. -/
 def Node.elementsValue : List (List (String × Node)) → List Value
   | [] => []
-  | ms :: rest => .table (Node.membersValue ms).toArray :: Node.elementsValue rest
+  | ms :: rest => .tableOf (Node.membersValue ms) :: Node.elementsValue rest
 
 end
 
@@ -499,9 +499,9 @@ def State.step (st : State) : Expression → Option State
   | .table k => (underHeader defineTable k st.root).map fun root => ⟨root, k, st.headers + 1⟩
   | .arrayTable k => (underHeader appendTable k st.root).map fun root => ⟨root, k, st.headers + 1⟩
 
-/-- The table that the expressions build, its members, and those of the tables in it, sorted by key. -/
+/-- The table that the expressions build. -/
 def build (es : List Expression) : Option Value :=
-  (es.foldlM State.step ⟨[], [], 0⟩).map fun st => (Node.table .header st.root).toValue.sorted
+  (es.foldlM State.step ⟨[], [], 0⟩).map fun st => (Node.table .header st.root).toValue
 
 /-! ### Texts -/
 
@@ -519,7 +519,7 @@ mutual
 def noNull : Value → Bool
   | .null => false
   | .array ⟨items⟩ => itemsNoNull items
-  | .table ⟨members⟩ => membersNoNull members
+  | .table members => membersNoNull members
   | _ => true
 
 /-- Whether no null is in the items. -/
@@ -528,9 +528,9 @@ def itemsNoNull : List Value → Bool
   | v :: rest => noNull v && itemsNoNull rest
 
 /-- Whether no null is in the members' values. -/
-def membersNoNull : List (String × Value) → Bool
-  | [] => true
-  | (_, v) :: rest => noNull v && membersNoNull rest
+def membersNoNull {lo : Option String} : Members lo → Bool
+  | .nil => true
+  | .cons _ _ v rest => noNull v && membersNoNull rest
 
 end
 
