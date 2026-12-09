@@ -12,9 +12,6 @@ def readText (s : String) : Except String Value := (Value.read 10000 s.toUTF8).m
 def decodeText {α : Type} [ToValue α] [FromValue α] (s : String) : Except String α :=
   (decode 10000 s.toUTF8).mapError DecodeError.text
 
-def linesText (s : String) : Except String (Array Value) :=
-  (readEachLine (Value.readCanonical 10000) s.toUTF8).mapError (LinesError.text ReadError.text)
-
 structure Rng where
   state : UInt64
 

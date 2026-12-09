@@ -192,8 +192,15 @@ def encodeLines {α : Type u} [ToValue α] (as : Array α) : String :=
   as.foldl (fun out a => (Value.renderTo out (toValue a)).push '\n') ""
 
 def decodeLines {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) :
-    Except (LinesError DecodeError) (Array α) :=
-  (decoder maxDepth).eachLine b
+    Array (Except (FrameError DecodeError) α) :=
+  (decoder maxDepth).lines.runFeed b
+
+def encodeSeq {α : Type u} [ToValue α] (as : Array α) : String :=
+  as.foldl (fun out a => (Value.renderTo (out.push '\x1e') (toValue a)).push '\n') ""
+
+def decodeSeq {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) :
+    Array (Except (FrameError DecodeError) α) :=
+  (decoder maxDepth).seq.runFeed b
 
 theorem LawfulValue.fromValue_toValue {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] (a : α) :
     fromValue? (toValue a) = .ok a :=

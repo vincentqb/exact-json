@@ -445,9 +445,7 @@ theorem readCanonical_ok (maxDepth : Nat) (b : ByteArray) (v : Value) :
       rintro rfl
       exact h
 
-theorem read_streams (maxDepth : Nat) (b : ByteArray) :
-    Value.read maxDepth b =
-      b.foldlM (Value.reader maxDepth).step (Value.reader maxDepth).start >>= (Value.reader maxDepth).finish := by
+theorem read_streams (maxDepth : Nat) (b : ByteArray) : Value.read maxDepth b = (Value.reader maxDepth).run b := by
   rw [Value.read_eq]
   rfl
 
@@ -502,7 +500,7 @@ theorem read_streams_rejects_constant :
       { State := Unit, start := (), step := fun r _ => .ok r, finish := fun _ => .ok .null }) := by
   intro h
   have := h 0 ⟨#[93]⟩
-  rw [byteArray_foldlM] at this
+  rw [ByteReader.run, byteArray_foldlM] at this
   exact not_holds_close .null ((read_text 0 _ .null).mp this).1
 
 theorem read_begins_rejects_constant :

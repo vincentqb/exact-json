@@ -744,8 +744,9 @@ def Value.readCanonical (maxDepth : Nat) (b : ByteArray) : Except ReadError Valu
 
 def ReadError.text (e : ReadError) : String := s!"at byte {e.offset}: {e.message}"
 
-def LinesError.text {ε : Type} (text : ε → String) : LinesError ε → String
-  | .line i e => s!"line {i + 1}: {text e}"
-  | .unended => "the last line has no line feed at its end"
+def FrameError.text {ε : Type} (text : ε → String) : FrameError ε → String
+  | .refused e => text e
+  | .unended => "no line feed at its end"
+  | .unstarted => "bytes come before the first record separator"
 
 end ExactJSON

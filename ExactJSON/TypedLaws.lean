@@ -21,8 +21,18 @@ theorem decode_eq {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) 
   rfl
 
 theorem decodeLines_eq {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) :
-    (decodeLines maxDepth b : Except (LinesError DecodeError) (Array α)) = readEachLine (decode maxDepth) b :=
-  ByteReader.eachLine_eq (decoder maxDepth) (decode maxDepth) (decode_stream maxDepth) b
+    (decodeLines maxDepth b : Array (Except (FrameError DecodeError) α)) = readEachLine (decode maxDepth) b := by
+  rw [decodeLines, FramedReader.runFeed_eq, lines_stream]
+  congr
+  funext b
+  exact (decode_stream maxDepth b).symm
+
+theorem decodeSeq_eq {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) :
+    (decodeSeq maxDepth b : Array (Except (FrameError DecodeError) α)) = readEachElement (decode maxDepth) b := by
+  rw [decodeSeq, FramedReader.runFeed_eq, seq_stream]
+  congr
+  funext b
+  exact (decode_stream maxDepth b).symm
 
 theorem decode_ok {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) (a : α) :
     decode maxDepth b = .ok a ↔ ∃ v, Value.read maxDepth b = .ok v ∧ fromValue? v = .ok a := by
@@ -84,37 +94,42 @@ private theorem utf8_lines (l : List String) :
       List.flatten_cons, List.append_assoc]
     rfl
 
-private theorem eachLine_renderLines {ε : Type} {β : Type u} (f : ByteArray → Except ε β) (vs : Array Value)
-    (ws : List β) (h : (vs.toList.map fun v => v.render.toUTF8).mapM f = .ok ws) :
-    readEachLine f (Value.renderLines vs).toUTF8 = .ok ws.toArray := by
-  rw [readEachLine_ok]
-  refine ⟨vs.toList.map fun v => v.render.toUTF8, ?_, ?_, by simpa using h⟩
-  · rw [renderLines_eq, show (String.join (vs.toList.map fun v => v.render ++ "\n")) =
+private theorem splitOn_lines : ∀ ls : List (List UInt8), (∀ l ∈ ls, (10 : UInt8) ∉ l) →
+    ((ls.map (· ++ [10])).flatten).splitOn 10 = ls ++ [[]]
+  | [], _ => List.splitOn_nil _
+  | l :: ls, h => by
+    rw [List.map_cons, List.flatten_cons, List.append_assoc, List.singleton_append,
+      List.splitOn_append_cons_self_of_not_mem (h l List.mem_cons_self),
+      splitOn_lines ls fun m hm => h m (List.mem_cons_of_mem _ hm)]
+    rfl
+
+private theorem eachLine_renderLines {ε : Type} {β : Type u} (f : ByteArray → Except ε β) (vs : Array Value) :
+    readEachLine f (Value.renderLines vs).toUTF8 =
+      (vs.toList.map fun v => (f v.render.toUTF8).mapError FrameError.refused).toArray := by
+  have hb : (Value.renderLines vs).toUTF8.data.toList =
+      ((vs.toList.map fun v => v.render.toUTF8.data.toList).map (· ++ [10])).flatten := by
+    rw [renderLines_eq, show (String.join (vs.toList.map fun v => v.render ++ "\n")) =
       String.join ((vs.toList.map Value.render).map (· ++ "\n")) by simp [Function.comp_def]]
     show (String.join _).toByteArray.data.toList = _
     rw [utf8_lines]
     simp [Function.comp_def]
-  · intro l hl
+  have hno : ∀ l ∈ vs.toList.map fun v => v.render.toUTF8.data.toList, (10 : UInt8) ∉ l := by
+    intro l hl
     obtain ⟨v, -, rfl⟩ := List.mem_map.mp hl
     exact bytes_no_lf (fun hc => absurd (printable_render v '\n' hc) (by decide))
-
-private theorem mapM_decode {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] (maxDepth : Nat) :
-    ∀ (as : List α), (∀ a ∈ as, (toValue a).depth ≤ maxDepth) →
-      ((as.map toValue).map fun v => v.render.toUTF8).mapM (decode maxDepth) = .ok as
-  | [], _ => rfl
-  | a :: as, h => by
-    simp only [List.map_cons, List.mapM_cons]
-    rw [show (toValue a).render = encode a from rfl, decode_encode maxDepth a (h a List.mem_cons_self),
-      mapM_decode maxDepth as (fun b hb => h b (List.mem_cons_of_mem _ hb))]
-    rfl
+  rw [readEachLine, hb, splitOn_lines _ hno]
+  simp [Function.comp_def]
 
 theorem decodeLines_encode {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] (maxDepth : Nat) (as : Array α)
-    (h : ∀ a ∈ as, (toValue a).depth ≤ maxDepth) : decodeLines maxDepth (encodeLines as).toUTF8 = .ok as := by
-  rw [decodeLines_eq, encodeLines_eq]
-  have := eachLine_renderLines (decode maxDepth) (as.map toValue) as.toList (by
-    rw [Array.toList_map]
-    exact mapM_decode maxDepth as.toList (fun a ha => h a (by simpa using ha)))
-  simpa using this
+    (h : ∀ a ∈ as, (toValue a).depth ≤ maxDepth) : decodeLines maxDepth (encodeLines as).toUTF8 = as.map .ok := by
+  rw [decodeLines_eq, encodeLines_eq, eachLine_renderLines]
+  apply Array.toList_inj.mp
+  simp only [Array.toList_map, List.map_map]
+  apply List.map_congr_left
+  intro a ha
+  show (decode maxDepth (encode a).toUTF8).mapError FrameError.refused = .ok a
+  rw [decode_encode maxDepth a (h a (by simpa using ha))]
+  rfl
 
 theorem encode_eq_rejects_empty : kill% encode_eq (encode := fun _ => "") := by
   intro h
@@ -128,8 +143,17 @@ theorem decode_eq_rejects_failure : kill% decode_eq (decode := fun _ _ => .error
   rw [read_render (v := .null) rfl (Nat.zero_le _)] at this
   cases this
 
-theorem decodeLines_eq_rejects_failure : kill% decodeLines_eq (decodeLines := fun _ _ => .error .unended) := by
+theorem decodeLines_eq_rejects_failure : kill% decodeLines_eq (decodeLines := fun _ _ => #[.error .unended]) := by
   intro h
-  cases @h PUnit ⟨fun _ => .ok ⟨⟩, id⟩ 0 ByteArray.empty
+  have := congrArg Array.size ((@h PUnit ⟨fun _ => .ok ⟨⟩, id⟩ 0 ByteArray.empty).trans (readEachLine_empty _))
+  revert this
+  decide
+
+theorem decodeSeq_eq_rejects_unstarted :
+    kill% decodeSeq_eq (decodeSeq := fun _ _ => #[.error .unstarted]) := by
+  intro h
+  have := congrArg Array.size ((@h PUnit ⟨fun _ => .ok ⟨⟩, id⟩ 0 ByteArray.empty).trans (readEachElement_empty _))
+  revert this
+  decide
 
 end ExactJSON

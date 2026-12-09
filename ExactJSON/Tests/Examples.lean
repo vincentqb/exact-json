@@ -19,8 +19,15 @@ def offsetOf (s : String) : Option Nat :=
 def decodeText {α : Type} [ToValue α] [FromValue α] (s : String) : Except String α :=
   (decode 10000 s.toUTF8).mapError DecodeError.text
 
-def linesText (s : String) : Except String (Array Value) :=
-  (readEachLine (Value.readCanonical 10000) s.toUTF8).mapError (LinesError.text ReadError.text)
+/-- What each part of a framed text reads as: its canonical text, or why it has none. -/
+def shownParts (rs : Array (Except (FrameError ReadError) Value)) : Array String :=
+  rs.map fun
+    | .ok v => v.render
+    | .error e => e.text ReadError.text
+
+def linesText (s : String) : Array String := shownParts (readEachLine (Value.readCanonical 10000) s.toUTF8)
+
+def seqText (s : String) : Array String := shownParts (readEachElement (Value.read 10000) s.toUTF8)
 
 def check (s : String) : String :=
   match parseText s with
@@ -169,14 +176,24 @@ def canon (s : String) : String :=
 #guard canon "[\"\uFFFF\",\"\\ufdd0\"]" == "[\"\uFFFF\",\"\uFDD0\"]"
 #guard canon "[1,]" == "at byte 3: no JSON text within the depth limit goes on with this character"
 
-#guard gives ((linesText "{\"a\":1}\n[2]\n").map (·.map Value.render)) #["{\"a\":1}", "[2]"]
-#guard gives ((linesText "").map (·.size)) 0
-#guard errorOf (linesText "{\"a\":1}\n[2]") == "the last line has no line feed at its end"
-#guard errorOf (linesText "1\n[\n3") == "line 2: at byte 1: the text ends early"
-#guard errorOf (linesText "1\n[2]\n3") == "the last line has no line feed at its end"
-#guard errorOf (linesText "1\n[\n3\n") == "line 2: at byte 1: the text ends early"
-#guard errorOf (linesText "1\n\n2\n") == "line 2: at byte 0: the text ends early"
-#guard errorOf (linesText "1\r\n") == "line 1: at byte 1: not canonical: the canonical text ends here"
+#guard linesText "{\"a\":1}\n[2]\n" == #["{\"a\":1}", "[2]"]
+#guard linesText "" == #[]
+#guard linesText "{\"a\":1}\n[2]" == #["{\"a\":1}", "no line feed at its end"]
+#guard linesText "1\n[\n3" == #["1", "at byte 1: the text ends early", "no line feed at its end"]
+#guard linesText "1\n[2]\n3" == #["1", "[2]", "no line feed at its end"]
+#guard linesText "1\n[\n3\n" == #["1", "at byte 1: the text ends early", "3"]
+#guard linesText "1\n\n2\n" == #["1", "at byte 0: the text ends early", "2"]
+#guard linesText "1\r\n" == #["at byte 1: not canonical: the canonical text ends here"]
+
+#guard seqText "\x1e{\"b\":1,\"a\":2}\n\x1e[2]\n" == #["{\"a\":2,\"b\":1}", "[2]"]
+#guard seqText "" == #[]
+#guard seqText "\x1e" == #[]
+#guard seqText "\x1e\x1e1\n\x1e" == #["1"]
+#guard seqText "\x1e[1,\n2]\n" == #["[1,2]"]
+#guard seqText "1\n\x1e2\n" == #["bytes come before the first record separator", "2"]
+#guard seqText "\x1e1\n\x1e2" == #["1", "no line feed at its end"]
+#guard seqText "\x1e1 \n" == #["1"]
+#guard seqText "\x1e1\n2\n" == #["at byte 2: no JSON text within the depth limit goes on with this character"]
 
 structure Run where
   name : String
@@ -338,8 +355,8 @@ derive_json ToValue, FromValue for Bench
   ("[1] x", 4), ("[é]", 1), ("\"é", 3), ("\"\\ud800\\u0041\"", 9), ("{\"a\":1,\"a\"", 9), ("{\"a\":1,\"a", 9)].all
   fun (s, k) => offsetOf s == some k
 #guard offsetOf " [ 1 ] " == none
-#guard gives ((Value.readLines 10 " 1 \r\n{ }\n".toUTF8).map (·.map Value.render)) #["1", "{}"]
-#guard !(readEachLine (Value.readCanonical 10) " 1 \r\n{ }\n".toUTF8).isOk
+#guard shownParts (Value.readLines 10 " 1 \r\n{ }\n".toUTF8) == #["1", "{}"]
+#guard (readEachLine (Value.readCanonical 10) " 1 \r\n{ }\n".toUTF8).all (!·.isOk)
 
 def canonicalOffset (s : String) : Option Nat :=
   match Value.readCanonical 10000 s.toUTF8 with

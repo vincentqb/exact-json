@@ -83,7 +83,7 @@ example (t : Triple) (h : (toValue t).depth ≤ 64) : decode 64 (encode t).toUTF
 example (b : UBox (Array Op)) (h : (toValue b).depth ≤ 64) : decode 64 (encode b).toUTF8 = .ok b := decode_encode 64 b h
 example (w : Wide) (h : (toValue w).depth ≤ 64) : decode 64 (encode w).toUTF8 = .ok w := decode_encode 64 w h
 example (ws : Array Wide) (h : ∀ w ∈ ws, (toValue w).depth ≤ 64) :
-    decodeLines 64 (encodeLines ws).toUTF8 = .ok ws := decodeLines_encode 64 ws h
+    decodeLines 64 (encodeLines ws).toUTF8 = ws.map .ok := decodeLines_encode 64 ws h
 example (e : Empty0) (h : (toValue e).depth ≤ 64) : decode 64 (encode e).toUTF8 = .ok e := decode_encode 64 e h
 
 structure Tagged where

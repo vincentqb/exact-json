@@ -23,6 +23,12 @@ name = "exactjson"
 git = "<this repository>"
 ```
 
+JSON Lines and JSON text sequences (RFC 7464) read as their bytes arrive, with one result per line or element, so
+a part that fails does not end the rest. `lake exe exactjson check < input.jsonl` reports each line that is not
+canonical, by its number, and `lake exe exactjson canon --lines` writes the canonical text of each line;
+`check --seq` and `canon --seq` do the same for the elements of a JSON text sequence. `lake exe exactjson` lists the
+other modes.
+
 ## JSON-RPC 2.0
 
 [`rpc/`](rpc) is a second package, `exactjson_rpc`, with its own challenge,

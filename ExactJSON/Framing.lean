@@ -8,31 +8,23 @@ namespace ExactJSON
 
 universe u v w
 
-variable {σ : Type u} {ε : Type v} {β : Type w}
+/-- How a framed reader cuts bytes into parts at a separator byte, and reads each part: the state of the first part
+and of each later part at its start, a byte of a part, a run of a part's bytes with no separator in it, at once,
+and what a part yields when its separator comes and when the bytes end in it. -/
+structure Frames (P : Type u) (ο : Type v) where
+  sep : UInt8
+  first : P
+  next : P
+  push : P → UInt8 → P
+  pushRun : P → ByteArray → P
+  pushRun_eq : ∀ p b, pushRun p b = b.data.toList.foldl push p
+  cut : P → Option ο
+  close : P → Option ο
 
-inductive LinesState (σ : Type u) where
-  | reading (start current : σ) (pending : Bool)
-  | failed (start before : σ) (byte : UInt8)
-
-abbrev Lines (σ : Type u) : Type u := LinesState σ
-
-def Lines.start (s : σ) : Lines σ := .reading s s false
-
-@[inline] def Lines.step (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) :
-    Lines σ → UInt8 → Lines σ × Option (Except ε β)
-  | .reading s₀ s _, x =>
-    if x = 10 then (.reading s₀ s₀ false, some (finish s))
-    else
-      match step s x with
-      | .ok s' => (.reading s₀ s' true, none)
-      | .error _ => (.failed s₀ s x, none)
-  | .failed s₀ b y, x =>
-    if x = 10 then (.reading s₀ s₀ false, some ((step b y).bind finish)) else (.failed s₀ b y, none)
-
-def Lines.finish (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) :
-    Lines σ → Option (Except ε β)
-  | .reading _ s p => if p then some (finish s) else none
-  | .failed _ b y => some ((step b y).bind finish)
+/-- A byte: at the separator, the part ends with what it yields, and the next part starts; any other byte goes to
+the part. -/
+@[inline] def Frames.step {P : Type u} {ο : Type v} (f : Frames P ο) (p : P) (x : UInt8) : P × Option ο :=
+  if x = f.sep then (f.next, f.cut p) else (f.push p x, none)
 
 end ExactJSON
 
@@ -42,59 +34,44 @@ public section
 
 namespace ExactJSON
 
-universe u v w
+universe u v
 
-variable {σ : Type u} {ε : Type v} {β : Type w}
+variable {P : Type u} {ο : Type v}
 
-private def segEnd (b : ByteArray) (i : Nat) : Nat :=
-  if h : i < b.size then (if b[i] = 10 then i else segEnd b (i + 1)) else i
+private def sepEnd (sep : UInt8) (b : ByteArray) (i : Nat) : Nat :=
+  if h : i < b.size then (if b[i] = sep then i else sepEnd sep b (i + 1)) else i
 termination_by b.size - i
 
-@[inline] private def segFeed (feed : σ → ByteArray → σ × Option Nat) (b : ByteArray) (i j : Nat) (l : Lines σ) :
-    Lines σ :=
-  if i < j then
-    match l with
-    | .reading s₀ s _ =>
-      let seg := b.extract i j
-      match feed s seg with
-      | (s', none) => .reading s₀ s' true
-      | (c, some k) => if h : k < seg.size then .failed s₀ c seg[k] else .reading s₀ c true
-    | .failed s₀ c y => .failed s₀ c y
-  else l
-
-@[specialize] private def feedLoop (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β)
-    (feed : σ → ByteArray → σ × Option Nat) (b : ByteArray) (i : Nat) (l : Lines σ) (acc : Array (Except ε β)) :
-    Lines σ × Array (Except ε β) :=
+@[specialize] private def feedLoop (f : Frames P ο) (b : ByteArray) (i : Nat) (p : P) (acc : Array ο) :
+    P × Array ο :=
   if i < b.size then
-    let j := segEnd b i
-    let l' := segFeed feed b i j l
-    if hj : i ≤ j ∧ j < b.size then
-      let r := Lines.step step finish l' 10
-      feedLoop step finish feed b (j + 1) r.1 (r.2.elim acc acc.push)
-    else (l', acc)
-  else (l, acc)
+    let j := sepEnd f.sep b i
+    let p' := f.pushRun p (b.extract i j)
+    if hj : i ≤ j ∧ j < b.size then feedLoop f b (j + 1) f.next ((f.cut p').elim acc acc.push)
+    else (p', acc)
+  else (p, acc)
 termination_by b.size - i
 
-def Lines.feed (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (feed : σ → ByteArray → σ × Option Nat)
-    (l : Lines σ) (b : ByteArray) : Lines σ × Array (Except ε β) :=
-  feedLoop step finish feed b 0 l #[]
+/-- The steps on all of `b`, a run of bytes between separators at a time. -/
+def Frames.feed (f : Frames P ο) (p : P) (b : ByteArray) : P × Array ο :=
+  feedLoop f b 0 p #[]
 
 private theorem drop_cons {b : ByteArray} {i : Nat} (h : i < b.size) :
     b.data.toList.drop i = b[i] :: b.data.toList.drop (i + 1) := by
   rw [List.drop_eq_getElem_cons (by simpa using h)]
   rfl
 
-private theorem segEnd_spec (b : ByteArray) (i : Nat) :
-    i ≤ segEnd b i ∧ segEnd b i ≤ max i b.size ∧ 10 ∉ (b.data.toList.drop i).take (segEnd b i - i) ∧
-      (segEnd b i < b.size → b.data.toList.drop (segEnd b i) = 10 :: b.data.toList.drop (segEnd b i + 1)) := by
-  fun_induction segEnd b i with
+private theorem sepEnd_spec (sep : UInt8) (b : ByteArray) (i : Nat) :
+    i ≤ sepEnd sep b i ∧ sepEnd sep b i ≤ max i b.size ∧ sep ∉ (b.data.toList.drop i).take (sepEnd sep b i - i) ∧
+      (sepEnd sep b i < b.size → b.data.toList.drop (sepEnd sep b i) = sep :: b.data.toList.drop (sepEnd sep b i + 1)) := by
+  fun_induction sepEnd sep b i with
   | case1 i h hb =>
     refine ⟨Nat.le_refl i, by omega, by simp, fun _ => ?_⟩
     rw [drop_cons h, hb]
   | case2 i h hb ih =>
     obtain ⟨h1, h2, h3, h4⟩ := ih
     refine ⟨by omega, by omega, ?_, h4⟩
-    rw [drop_cons h, show segEnd b (i + 1) - i = (segEnd b (i + 1) - (i + 1)) + 1 by omega, List.take_succ_cons]
+    rw [drop_cons h, show sepEnd sep b (i + 1) - i = (sepEnd sep b (i + 1) - (i + 1)) + 1 by omega, List.take_succ_cons]
     intro hm
     rcases List.mem_cons.mp hm with he | hm
     · exact hb he.symm
@@ -105,149 +82,63 @@ private theorem extract_toList (b : ByteArray) (i j : Nat) :
     (b.extract i j).data.toList = (b.data.toList.drop i).take (j - i) := by
   simp [ByteArray.extract, ByteArray.copySlice, Array.toList_extract, List.extract]
 
-private abbrev fstep (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) :
-    Lines σ × Array (Except ε β) → UInt8 → Lines σ × Array (Except ε β) := fun acc x =>
-  let r := Lines.step step finish acc.1 x
+private abbrev fstep (f : Frames P ο) : P × Array ο → UInt8 → P × Array ο := fun acc x =>
+  let r := f.step acc.1 x
   (r.1, r.2.elim acc.2 acc.2.push)
 
-private theorem fold_quiet (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) :
-    ∀ (xs : List UInt8) (l : Lines σ) (acc : Array (Except ε β)), 10 ∉ xs →
-      xs.foldl (fstep step finish) (l, acc) = (xs.foldl (fun l x => (Lines.step step finish l x).1) l, acc)
-  | [], l, acc, _ => rfl
-  | x :: xs, l, acc, hx => by
-    have hx0 : x ≠ 10 := fun h => hx (h ▸ List.mem_cons_self ..)
-    have hxs : 10 ∉ xs := fun h => hx (List.mem_cons_of_mem _ h)
-    have hn : (Lines.step step finish l x).2 = none := by
-      cases l with
-      | reading s₀ s p =>
-        simp only [Lines.step, hx0, ite_false]
-        cases step s x <;> rfl
-      | failed s₀ c y => simp [Lines.step, hx0]
+private theorem fold_quiet (f : Frames P ο) :
+    ∀ (xs : List UInt8) (p : P) (acc : Array ο), f.sep ∉ xs →
+      xs.foldl (fstep f) (p, acc) = (xs.foldl f.push p, acc)
+  | [], _, _, _ => rfl
+  | x :: xs, p, acc, hx => by
+    have hx0 : x ≠ f.sep := fun h => hx (h ▸ List.mem_cons_self ..)
     rw [List.foldl_cons, List.foldl_cons]
-    show xs.foldl (fstep step finish) ((Lines.step step finish l x).1,
-      (Lines.step step finish l x).2.elim acc acc.push) = _
-    rw [hn]
-    exact fold_quiet step finish xs _ acc hxs
+    simp only [fstep, Frames.step, hx0, ite_false, Option.elim_none]
+    exact fold_quiet f xs _ acc fun h => hx (List.mem_cons_of_mem _ h)
 
-private theorem fold_failed (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ c : σ) (y : UInt8) :
-    ∀ xs : List UInt8, 10 ∉ xs →
-      xs.foldl (fun l x => (Lines.step step finish l x).1) (.failed s₀ c y) = .failed s₀ c y
-  | [], _ => rfl
-  | x :: xs, hx => by
-    have hx0 : x ≠ 10 := fun h => hx (h ▸ List.mem_cons_self ..)
-    rw [List.foldl_cons]
-    simp only [Lines.step, hx0, ite_false]
-    exact fold_failed step finish s₀ c y xs (fun h => hx (List.mem_cons_of_mem _ h))
-
-private theorem fold_reach (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (s₀ : σ) :
-    ∀ (xs : List UInt8) (s : σ) (p : Bool), xs ≠ [] → 10 ∉ xs →
-      xs.foldl (fun l x => (Lines.step step finish l x).1) (.reading s₀ s p) =
-        match ByteReader.reach step s xs with
-        | (s', none) => .reading s₀ s' true
-        | (c, some k) => match xs[k]? with
-          | some y => .failed s₀ c y
-          | none => .reading s₀ c true
-  | [], _, _, h, _ => absurd rfl h
-  | x :: xs, s, p, _, hx => by
-    have hx0 : x ≠ 10 := fun h => hx (h ▸ List.mem_cons_self ..)
-    have hxs : 10 ∉ xs := fun h => hx (List.mem_cons_of_mem _ h)
-    rw [List.foldl_cons]
-    simp only [ByteReader.reach]
-    cases hs : step s x with
-    | error e =>
-      simp only [Lines.step, hx0, ite_false, hs, List.getElem?_cons_zero]
-      exact fold_failed step finish s₀ s x xs hxs
-    | ok s1 =>
-      simp only [Lines.step, hx0, ite_false, hs]
-      cases xs with
-      | nil => rfl
-      | cons z zs =>
-        refine (fold_reach step finish s₀ (z :: zs) s1 true (List.cons_ne_nil _ _) hxs).trans ?_
-        cases ByteReader.reach step s1 (z :: zs) with
-        | mk c o => cases o <;> rfl
-
-private theorem segFeed_eq (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β)
-    (feed : σ → ByteArray → σ × Option Nat) (hfeed : ∀ s b, feed s b = ByteReader.reach step s b.data.toList)
-    (b : ByteArray) (i j : Nat) (l : Lines σ) (hseg : 10 ∉ (b.data.toList.drop i).take (j - i)) (hj : j ≤ b.size) :
-    segFeed feed b i j l = ((b.data.toList.drop i).take (j - i)).foldl (fun l x => (Lines.step step finish l x).1) l := by
-  unfold segFeed
-  split
-  · next hij =>
-    have hne : (b.data.toList.drop i).take (j - i) ≠ [] := by
-      intro h
-      have := congrArg List.length h
-      simp only [List.length_take, List.length_drop, Array.length_toList, List.length_nil] at this
-      have hs : b.size = b.data.size := rfl
-      omega
-    cases l with
-    | reading s₀ s p =>
-      dsimp only
-      rw [← extract_toList] at hne hseg ⊢
-      rw [fold_reach step finish s₀ _ s p hne hseg, hfeed]
-      generalize b.extract i j = seg
-      cases hr : ByteReader.reach step s seg.data.toList with
-      | mk c o =>
-        cases o with
-        | none => rfl
-        | some k =>
-          have hk := ByteReader.reach_lt hr
-          have hk' : k < seg.size := hk
-          simp only [dite_eq_left hk']
-          rw [List.getElem?_eq_getElem hk]
-          rfl
-    | failed s₀ c y => exact (fold_failed step finish s₀ c y _ hseg).symm
-  · next hij =>
-    rw [show j - i = 0 by omega, List.take_zero]
-    rfl
-
-private theorem feedLoop_eq (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β)
-    (feed : σ → ByteArray → σ × Option Nat) (hfeed : ∀ s b, feed s b = ByteReader.reach step s b.data.toList)
-    (b : ByteArray) (i : Nat) (l : Lines σ) (acc : Array (Except ε β)) :
-    feedLoop step finish feed b i l acc = (b.data.toList.drop i).foldl (fstep step finish) (l, acc) := by
+private theorem feedLoop_eq (f : Frames P ο) (b : ByteArray) (i : Nat) (p : P) (acc : Array ο) :
+    feedLoop f b i p acc = (b.data.toList.drop i).foldl (fstep f) (p, acc) := by
   have hsize : b.size = b.data.toList.length := (Array.length_toList (xs := b.data)).symm
-  fun_induction feedLoop step finish feed b i l acc with
-  | case1 i l acc h j l' hj r ih =>
+  fun_induction feedLoop f b i p acc with
+  | case1 i p acc h j p' hj ih =>
     rw [ih]
-    obtain ⟨h1, h2, h3, h4⟩ := segEnd_spec b i
+    obtain ⟨h1, h2, h3, h4⟩ := sepEnd_spec f.sep b i
     have hd : b.data.toList.drop i =
-        (b.data.toList.drop i).take (segEnd b i - i) ++ b.data.toList.drop (segEnd b i) := by
-      have := List.take_append_drop (segEnd b i - i) (b.data.toList.drop i)
-      rw [List.drop_drop, show i + (segEnd b i - i) = segEnd b i by omega] at this
+        (b.data.toList.drop i).take (sepEnd f.sep b i - i) ++ b.data.toList.drop (sepEnd f.sep b i) := by
+      have := List.take_append_drop (sepEnd f.sep b i - i) (b.data.toList.drop i)
+      rw [List.drop_drop, show i + (sepEnd f.sep b i - i) = sepEnd f.sep b i by omega] at this
       exact this.symm
-    rw [hd, List.foldl_append, h4 hj.2, List.foldl_cons, fold_quiet step finish _ l acc h3,
-      ← segFeed_eq step finish feed hfeed b i (segEnd b i) l h3 (by omega)]
-  | case2 i l acc h j l' hj =>
-    obtain ⟨h1, h2, h3, h4⟩ := segEnd_spec b i
-    have hje : segEnd b i = b.size := by omega
-    have ht : (b.data.toList.drop i).take (segEnd b i - i) = b.data.toList.drop i := by
+    rw [hd, List.foldl_append, h4 hj.2, List.foldl_cons, fold_quiet f _ p acc h3, ← extract_toList,
+      ← f.pushRun_eq]
+    simp [fstep, Frames.step, j, p']
+  | case2 i p acc h j p' hj =>
+    obtain ⟨h1, h2, h3, h4⟩ := sepEnd_spec f.sep b i
+    have hje : sepEnd f.sep b i = b.size := by omega
+    have ht : (b.data.toList.drop i).take (sepEnd f.sep b i - i) = b.data.toList.drop i := by
       apply List.take_of_length_le
       simp only [List.length_drop]
       omega
-    have h3' : 10 ∉ b.data.toList.drop i := by rw [← ht]; exact h3
-    rw [fold_quiet step finish _ l acc h3', ← ht, ← segFeed_eq step finish feed hfeed b i (segEnd b i) l h3 (by omega)]
-  | case3 i l acc h =>
+    have h3' : f.sep ∉ b.data.toList.drop i := by rw [← ht]; exact h3
+    rw [fold_quiet f _ p acc h3', ← ht, ← extract_toList, ← f.pushRun_eq]
+  | case3 i p acc h =>
     rw [List.drop_eq_nil_of_le (by omega)]
     rfl
 
-private theorem feed_list (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) :
-    ∀ (xs : List UInt8) (l : Lines σ) (acc : Array (Except ε β)),
-      xs.foldl (fstep step finish) (l, acc) =
-        ((FramedReader.outputs (Lines.step step finish) l xs).1,
-          acc ++ (FramedReader.outputs (Lines.step step finish) l xs).2.toArray)
-  | [], l, acc => by simp [FramedReader.outputs]
-  | x :: xs, l, acc => by
+private theorem fold_outputs (f : Frames P ο) :
+    ∀ (xs : List UInt8) (p : P) (acc : Array ο),
+      xs.foldl (fstep f) (p, acc) =
+        ((FramedReader.outputs f.step p xs).1, acc ++ (FramedReader.outputs f.step p xs).2.toArray)
+  | [], p, acc => by simp [FramedReader.outputs]
+  | x :: xs, p, acc => by
     rw [List.foldl_cons]
     simp only [fstep]
-    rw [feed_list step finish xs]
-    cases h : (Lines.step step finish l x).2 <;> simp [FramedReader.outputs, h]
+    rw [fold_outputs f xs]
+    cases h : (f.step p x).2 <;> simp [FramedReader.outputs, h]
 
-theorem Lines.feed_eq (step : σ → UInt8 → Except ε σ) (finish : σ → Except ε β) (feed : σ → ByteArray → σ × Option Nat)
-    (hfeed : ∀ s b, feed s b = ByteReader.reach step s b.data.toList) (l : Lines σ) (b : ByteArray) :
-    Lines.feed step finish feed l b =
-      let r := FramedReader.outputs (Lines.step step finish) l b.data.toList
-      (r.1, r.2.toArray) := by
-  unfold Lines.feed
-  rw [feedLoop_eq step finish feed hfeed, List.drop_zero, feed_list]
+theorem Frames.feed_eq (f : Frames P ο) (p : P) (b : ByteArray) :
+    f.feed p b = let r := FramedReader.outputs f.step p b.data.toList; (r.1, r.2.toArray) := by
+  unfold Frames.feed
+  rw [feedLoop_eq, List.drop_zero, fold_outputs]
   simp
 
 end ExactJSON
@@ -260,25 +151,164 @@ namespace ExactJSON
 
 universe u v w
 
-variable {ε : Type v} {β : Type w}
+/-- A framed reader that cuts its bytes as `f` does. -/
+@[inline] def Frames.reader {P : Type u} {ε : Type v} {β : Type w} (f : Frames P (Except ε β)) :
+    FramedReader.{u} ε β where
+  State := P
+  start := f.first
+  step := f.step
+  feed := f.feed
+  finish := f.close
+  feed_eq := f.feed_eq
 
-@[inline] def ByteReader.lines (r : ByteReader.{u} ε β) : FramedReader.{u} ε β where
-  State := Lines r.State
-  start := Lines.start r.start
-  step := Lines.step r.step r.finish
-  feed := Lines.feed r.step r.finish r.feed
-  finish := Lines.finish r.step r.finish
-  feed_eq := Lines.feed_eq r.step r.finish r.feed r.feed_eq
+/-- A part of a framed text read so far: the state of a reader after its bytes, or why it refused them, and the
+part's last byte, if any. -/
+structure Part (ε : Type) (σ : Type u) where
+  state : Except ε σ
+  last : Option UInt8
 
-def ByteReader.eachLine {ε : Type} (r : ByteReader.{u} ε β) (b : ByteArray) : Except (LinesError ε) (Array β) :=
-  let fed := r.lines.feed r.lines.start b
-  match fed.2.zipIdx.mapM fun (o, i) => o.mapError (LinesError.line i) with
-  | .error e => .error e
-  | .ok vs => if (r.lines.finish fed.1).isNone then .ok vs else .error .unended
+/-- A part with no bytes yet. -/
+@[inline] def Part.start {ε : Type} {σ : Type u} (s : σ) : Part ε σ := ⟨.ok s, none⟩
 
-/-- Reads JSON Lines: a JSON text on each line, every line ended by a line feed. -/
-def Value.readLines (maxDepth : Nat) (b : ByteArray) : Except (LinesError ReadError) (Array Value) :=
-  (Value.reader maxDepth).eachLine b
+/-- A part with one more byte, which the reader steps on. -/
+@[inline] def Part.push {ε : Type} {σ : Type u} (step : σ → UInt8 → Except ε σ) (p : Part ε σ) (x : UInt8) :
+    Part ε σ :=
+  ⟨p.state.bind (step · x), some x⟩
+
+/-- A part with a run of more bytes, which the reader takes at once. -/
+@[inline] def Part.pushRun {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (p : Part ε r.State) (b : ByteArray) :
+    Part ε r.State :=
+  ⟨p.state.bind (r.fold · b), if h : 0 < b.size then some b[b.size - 1] else p.last⟩
+
+theorem Part.foldl_push {ε : Type} {σ : Type u} (step : σ → UInt8 → Except ε σ) :
+    ∀ (xs : List UInt8) (p : Part ε σ),
+      xs.foldl (Part.push step) p = ⟨p.state.bind (xs.foldlM step ·), xs.getLast?.or p.last⟩
+  | [], ⟨s, l⟩ => by cases s <;> rfl
+  | x :: xs, ⟨s, l⟩ => by
+    rw [List.foldl_cons, Part.foldl_push step xs]
+    simp only [Part.push, Part.mk.injEq]
+    constructor
+    · cases s <;> rfl
+    · cases xs <;> simp [List.getLast?_cons]
+
+theorem Part.pushRun_eq {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (p : Part ε r.State) (b : ByteArray) :
+    Part.pushRun r p b = b.data.toList.foldl (Part.push r.step) p := by
+  have hsize : b.size = b.data.toList.length := (Array.length_toList (xs := b.data)).symm
+  rw [Part.foldl_push, Part.pushRun]
+  congr 1
+  · congr 1
+    funext s
+    rw [ByteReader.fold_eq, byteArray_foldlM]
+  · rw [List.getLast?_eq_getElem?]
+    split
+    · next h =>
+      rw [List.getElem?_eq_getElem (by omega)]
+      simp only [Option.some_or, ← hsize]
+      rfl
+    · next h =>
+      rw [List.getElem?_eq_none (by omega)]
+      rfl
+
+/-- How JSON Lines frame texts for `r`: each line is a part, ended by a line feed, and yields `r`'s result on its
+bytes; the bytes after the last line feed, if any, yield that they have none (`unended`). -/
+@[inline] def ByteReader.lineFrames {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) :
+    Frames (Part ε r.State) (Except (FrameError ε) β) where
+  sep := 10
+  first := .start r.start
+  next := .start r.start
+  push := Part.push r.step
+  pushRun := Part.pushRun r
+  pushRun_eq := Part.pushRun_eq r
+  cut p := some ((p.state.bind r.finish).mapError .refused)
+  close p := p.last.map fun _ => .error .unended
+
+/-- Reads JSON Lines by `r` as their bytes arrive: at each line feed, `r`'s result on the line it ends; at the end,
+that the bytes after the last line feed, if any, have none. After each line feed it is back at its start. -/
+@[inline] def ByteReader.lines {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) : FramedReader.{u} (FrameError ε) β :=
+  r.lineFrames.reader
+
+/-- A part of a JSON text sequence read so far: the bytes before its first record separator, of which it keeps
+whether there are any, or an element. -/
+inductive SeqPart (ε : Type) (σ : Type u) where
+  | before (any : Bool)
+  | element (part : Part ε σ)
+
+/-- A part of a JSON text sequence with one more byte. -/
+@[inline] def SeqPart.push {ε : Type} {σ : Type u} (step : σ → UInt8 → Except ε σ) : SeqPart ε σ → UInt8 → SeqPart ε σ
+  | .before _, _ => .before true
+  | .element p, x => .element (p.push step x)
+
+/-- A part of a JSON text sequence with a run of more bytes. -/
+@[inline] def SeqPart.pushRun {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) :
+    SeqPart ε r.State → ByteArray → SeqPart ε r.State
+  | .before any, b => .before (any || b.size != 0)
+  | .element p, b => .element (p.pushRun r b)
+
+theorem SeqPart.foldl_before {ε : Type} {σ : Type u} (step : σ → UInt8 → Except ε σ) :
+    ∀ (xs : List UInt8) (any : Bool), xs.foldl (SeqPart.push step) (.before any) = .before (any || !xs.isEmpty)
+  | [], any => by simp
+  | x :: xs, any => by simp [SeqPart.push, SeqPart.foldl_before step xs]
+
+theorem SeqPart.foldl_element {ε : Type} {σ : Type u} (step : σ → UInt8 → Except ε σ) :
+    ∀ (xs : List UInt8) (p : Part ε σ), xs.foldl (SeqPart.push step) (.element p) = .element (xs.foldl (Part.push step) p)
+  | [], _ => rfl
+  | x :: xs, p => SeqPart.foldl_element step xs (p.push step x)
+
+theorem SeqPart.pushRun_eq {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (p : SeqPart ε r.State) (b : ByteArray) :
+    SeqPart.pushRun r p b = b.data.toList.foldl (SeqPart.push r.step) p := by
+  cases p with
+  | before any =>
+    rw [SeqPart.foldl_before, SeqPart.pushRun]
+    have hsize : b.size = b.data.toList.length := (Array.length_toList (xs := b.data)).symm
+    cases h : b.data.toList <;> simp_all
+  | element q => rw [SeqPart.foldl_element, SeqPart.pushRun, Part.pushRun_eq]
+
+/-- What a part of a JSON text sequence yields when it ends: for bytes before the first record separator, that
+they come before it (`unstarted`); for an element, nothing when it has no bytes, else `finish`'s result on it when
+its last byte is a line feed, and else that it has none (`unended`). -/
+def SeqPart.cut {ε : Type} {σ : Type u} {β : Type w} (finish : σ → Except ε β) :
+    SeqPart ε σ → Option (Except (FrameError ε) β)
+  | .before any => if any then some (.error .unstarted) else none
+  | .element ⟨_, none⟩ => none
+  | .element ⟨s, some x⟩ => some (if x = 10 then (s.bind finish).mapError .refused else .error .unended)
+
+/-- How a JSON text sequence (RFC 7464) frames texts for `r`: each element is a part, from a record separator
+(0x1E) up to the next one, and the bytes before the first separator are a part too. -/
+@[inline] def ByteReader.seqFrames {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) :
+    Frames (SeqPart ε r.State) (Except (FrameError ε) β) where
+  sep := 30
+  first := .before false
+  next := .element (.start r.start)
+  push := SeqPart.push r.step
+  pushRun := SeqPart.pushRun r
+  pushRun_eq := SeqPart.pushRun_eq r
+  cut := SeqPart.cut r.finish
+  close := SeqPart.cut r.finish
+
+/-- Reads a JSON text sequence by `r` as its bytes arrive: at each record separator, what the part it ends yields;
+at the end, what the last part yields. After each record separator it is where it was after the first. -/
+@[inline] def ByteReader.seq {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) : FramedReader.{u} (FrameError ε) β :=
+  r.seqFrames.reader
+
+/-- What the reader yields from all of `b`, fed at once: its run (`FramedReader.runFeed_eq`). -/
+def FramedReader.runFeed {ε : Type v} {β : Type w} (r : FramedReader.{u} ε β) (b : ByteArray) : Array (Except ε β) :=
+  let fed := r.feed r.start b
+  (r.finish fed.1).elim fed.2 fed.2.push
+
+theorem FramedReader.runFeed_eq {ε : Type v} {β : Type w} (r : FramedReader.{u} ε β) (b : ByteArray) :
+    r.runFeed b = r.run b := by
+  rw [FramedReader.runFeed, FramedReader.run, r.feed_eq]
+  cases r.finish (FramedReader.outputs r.step r.start b.data.toList).1 <;> simp
+
+/-- Reads JSON Lines: for each line, ended by a line feed, the value of its JSON text or why it has none; and that
+the bytes after the last line feed, if any, have none. -/
+def Value.readLines (maxDepth : Nat) (b : ByteArray) : Array (Except (FrameError ReadError) Value) :=
+  (Value.reader maxDepth).lines.runFeed b
+
+/-- Reads a JSON text sequence: for each element, after a record separator, the value of its JSON text or why it
+has none; and whether bytes come before the first record separator. -/
+def Value.readSeq (maxDepth : Nat) (b : ByteArray) : Array (Except (FrameError ReadError) Value) :=
+  (Value.reader maxDepth).seq.runFeed b
 
 end ExactJSON
 

@@ -88,26 +88,31 @@ def familyInputs : List (String × Bool × Nat × String) :=
   [(250000, inputsAt 250000), (10, inputsAt 10), (0, inputsAt 0)].flatMap fun (n, inputs) =>
     inputs.map fun (name, canonical, maxDepth, text) => (s!"{name} at {n}", canonical, maxDepth, text)
 
-def streamInputs : List (String × Nat × String) :=
+def streamInputs : List (String × Nat × Nat × String) :=
   [(1000, 100), (10, 10), (0, 1)].flatMap fun (n, lines) =>
-    ((inputsAt n).filter (!·.2.1)).map fun (name, _, maxDepth, text) =>
-      (s!"{name} at {n}, {lines} lines", maxDepth, String.join (List.replicate lines (text ++ "\n")))
+    ((inputsAt n).filter (!·.2.1)).map fun (name, _, maxDepth, text) => (s!"{name} at {n}, {lines} texts", maxDepth, lines, text)
 
-def shown : Except ReadError Value → String
+def shown : Except (FrameError ReadError) Value → String
   | .ok v => v.render
-  | .error e => e.text
+  | .error e => e.text ReadError.text
 
 @[tests] def familiesRead : IO Unit := do
   for (name, canonical, maxDepth, text) in familyInputs do
     checkFamily name canonical maxDepth text.toUTF8
 
-@[tests] def streamsReadEachLine : IO Unit := do
-  for (name, maxDepth, text) in streamInputs do
-    let r := (Value.reader maxDepth).lines
-    let (s, outs) := r.feed r.start text.toUTF8
-    let alone := (text.splitOn "\n").dropLast.map fun l => shown (Value.read maxDepth l.toUTF8)
-    unless outs.toList.map shown == alone && (r.finish s).isNone do
+/-- A framed reader fed `n` copies of a text, each framed, reads each copy as the text alone, framed so. -/
+@[tests] def streamsReadEachPart : IO Unit := do
+  for (name, maxDepth, n, text) in streamInputs do
+    let lines := (Value.reader maxDepth).lines
+    let (s, outs) := lines.feed lines.start (String.join (List.replicate n (text ++ "\n"))).toUTF8
+    let alone := shown ((Value.read maxDepth text.toUTF8).mapError .refused)
+    unless outs.toList.map shown == List.replicate n alone && (lines.finish s).isNone do
       throw (IO.userError s!"stream {name}: the lines are not read as each line alone")
+    let seq := (Value.reader maxDepth).seq
+    let (s, outs) := seq.feed seq.start (String.join (List.replicate n ("\x1e" ++ text ++ "\n"))).toUTF8
+    let alone := shown ((Value.read maxDepth (text ++ "\n").toUTF8).mapError .refused)
+    unless outs.toList.map shown ++ (seq.finish s).toList.map shown == List.replicate n alone do
+      throw (IO.userError s!"stream {name}: the elements are not read as each element alone")
 
 def longLine (n : Nat) (bad : Nat := n) : ByteArray := Id.run do
   let mut b := ByteArray.emptyWithCapacity (n + 3)
@@ -117,37 +122,60 @@ def longLine (n : Nat) (bad : Nat := n) : ByteArray := Id.run do
   b := b.push 34
   return b.push 10
 
-def shortLines (n : Nat) : ByteArray := Id.run do
-  let mut b := ByteArray.emptyWithCapacity (2 * n)
+def manyParts (n : Nat) (part : ByteArray) : ByteArray := Id.run do
+  let mut b := ByteArray.emptyWithCapacity (part.size * n)
   for _ in [0:n] do
-    b := (b.push 49).push 10
+    b := b ++ part
   return b
+
+def isOne : Except (FrameError ReadError) Value → Bool
+  | .ok (.integer 1) => true
+  | _ => false
 
 @[tests] def linesReadAtScale : IO Unit := do
   let n := 24 * 1024 * 1024
   let long := longLine n
   let readLong : Bool := match Value.readLines 10 long with
-    | .ok vs => vs.size == 1
-    | .error _ => false
+    | #[.ok (.string s)] => s.utf8ByteSize == n
+    | _ => false
   unless readLong do throw (IO.userError "readLines: a line of 24 MiB is not read")
   let decodedLong : Bool := match decodeLines (α := String) 10 long with
-    | .ok ss => ss.size == 1 && ss[0]!.utf8ByteSize == n
-    | .error _ => false
+    | #[.ok s] => s.utf8ByteSize == n
+    | _ => false
   unless decodedLong do throw (IO.userError "decodeLines: a line of 24 MiB is not read")
   match Value.readLines 10 (longLine n (n - 5)) with
-  | .error (.line 0 e) =>
+  | #[.error (.refused e)] =>
     unless e.offset == n - 4 do throw (IO.userError s!"readLines: a long line fails at {e.offset}, not {n - 4}")
   | _ => throw (IO.userError "readLines: a long line with a control character is not refused at it")
   match Value.readLines 10 (long.extract 0 (long.size - 1)) with
-  | .error .unended => pure ()
+  | #[.error .unended] => pure ()
   | _ => throw (IO.userError "readLines: a last line without a line feed is read")
   let m := 4 * 1024 * 1024
-  let many := shortLines m
-  let readMany : Bool := match Value.readLines 10 many with
-    | .ok vs => vs.size == m && vs.all (· == .integer 1)
-    | .error _ => false
+  let many := manyParts m "1\n".toUTF8
+  let readMany : Bool := (Value.readLines 10 many).size == m && (Value.readLines 10 many).all isOne
   unless readMany do throw (IO.userError "readLines: 4 Mi lines are not read")
-  let decodedMany : Bool := match decodeLines (α := Nat) 10 many with
-    | .ok ns => ns.size == m && ns.all (· == 1)
-    | .error _ => false
+  let decoded := decodeLines (α := Nat) 10 many
+  let decodedMany : Bool := decoded.size == m && decoded.all fun | .ok 1 => true | _ => false
   unless decodedMany do throw (IO.userError "decodeLines: 4 Mi lines are not read")
+
+@[tests] def seqReadAtScale : IO Unit := do
+  let n := 24 * 1024 * 1024
+  let long := ByteArray.mk #[30] ++ longLine n
+  let readLong : Bool := match Value.readSeq 10 long with
+    | #[.ok (.string s)] => s.utf8ByteSize == n
+    | _ => false
+  unless readLong do throw (IO.userError "readSeq: an element of 24 MiB is not read")
+  match Value.readSeq 10 (ByteArray.mk #[30] ++ longLine n (n - 5)) with
+  | #[.error (.refused e)] =>
+    unless e.offset == n - 4 do throw (IO.userError s!"readSeq: a long element fails at {e.offset}, not {n - 4}")
+  | _ => throw (IO.userError "readSeq: a long element with a control character is not refused at it")
+  match Value.readSeq 10 (long.extract 0 (long.size - 1)) with
+  | #[.error .unended] => pure ()
+  | _ => throw (IO.userError "readSeq: an element without a line feed is read")
+  let m := 4 * 1024 * 1024
+  let many := manyParts m "\x1e1\n".toUTF8
+  let read := Value.readSeq 10 many
+  unless read.size == m && read.all isOne do throw (IO.userError "readSeq: 4 Mi elements are not read")
+  let decoded := decodeSeq (α := Nat) 10 many
+  unless decoded.size == m && decoded.all (fun | .ok 1 => true | _ => false) do
+    throw (IO.userError "decodeSeq: 4 Mi elements are not read")

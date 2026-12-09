@@ -10,11 +10,13 @@ import ExactJSON.Solution
 open ExactJSON
 
 def usage : String :=
-  "usage: exactjson check [--depth N] [--value] [--as TYPE] < input.jsonl\n" ++
-  "  exit 1 at the first line that is not canonical JSON Lines (of a value of TYPE)\n" ++
-  "  with --value, unless the input is the canonical text of one value (of TYPE)\n" ++
-  "       exactjson canon [--depth N] [--lines] < input.json\n" ++
-  "  write the canonical text of the JSON text (or of each line)\n" ++
+  "usage: exactjson check [--depth N] [--value | --seq] [--as TYPE] < input.jsonl\n" ++
+  "  report each line that is not canonical JSON Lines (of a value of TYPE), and exit 1 if there is one\n" ++
+  "  with --value, exit 1 unless the input is the canonical text of one value (of TYPE)\n" ++
+  "  with --seq, report each element of a JSON text sequence that is not canonical (of a value of TYPE)\n" ++
+  "       exactjson canon [--depth N] [--lines | --seq] < input.json\n" ++
+  "  write the canonical text of the JSON text, or of each line, or of each element of a JSON text\n" ++
+  "  sequence as one; report each line or element that has none, and exit 1 if there is one\n" ++
   "  values nested deeper than N (by default 1000) are rejected\n"
 
 def readValue (maxDepth : Nat) : IO (Except String Value) := do
@@ -29,79 +31,111 @@ def readValue (maxDepth : Nat) : IO (Except String Value) := do
     | .error _ => break
   return (state.bind reader.finish).mapError ReadError.text
 
-def readLinesStream (maxDepth : Nat) (emit : Value → IO Unit) : IO (Except String Nat) := do
+/-- A framing error, with its inner error as text. -/
+def shownFrame {ε : Type} (text : ε → String) : FrameError ε → FrameError String
+  | .refused e => .refused (text e)
+  | .unended => .unended
+  | .unstarted => .unstarted
+
+/-- Takes the results of parts in turn: writes each value by `emit`, or reports why a part has none. The parts are
+numbered on from `count`, as the `noun` names them, except bytes before the first record separator of a JSON text
+sequence. The new count, and whether every part so far has a value. -/
+def takeParts {β : Type} (noun : String) (emit : β → IO Unit) (results : Array (Except (FrameError String) β)) :
+    Nat × Bool → IO (Nat × Bool)
+  | (count, ok) => do
+    let mut count := count
+    let mut ok := ok
+    for result in results do
+      match result with
+      | .ok b =>
+        count := count + 1
+        emit b
+      | .error .unstarted =>
+        IO.eprintln s!"exactjson: {FrameError.text id .unstarted}"
+        ok := false
+      | .error e =>
+        count := count + 1
+        IO.eprintln s!"exactjson: {noun} {count}: {e.text id}"
+        ok := false
+    return (count, ok)
+
+/-- Reads standard input by `reader` as its bytes arrive, and takes the result of each part in turn. The number of
+parts, and whether each has a value. -/
+def readFramed (reader : FramedReader.{0} (FrameError ReadError) Value) (noun : String) (emit : Value → IO Unit) :
+    IO (Nat × Bool) := do
   let stdin ← IO.getStdin
-  let reader := (Value.reader maxDepth).lines
-  let mut lines : Lines Reader := reader.start
-  let mut count := 0
+  let shown := Array.map (Except.mapError (shownFrame ReadError.text))
+  let mut state := reader.start
+  let mut tally := (0, true)
   repeat
     let chunk ← stdin.read 65536
     if chunk.isEmpty then break
-    let (next, results) := reader.feed lines chunk
-    lines := next
-    for result in results do
-      match result with
-      | .ok v =>
-        emit v
-        count := count + 1
-      | .error e => return .error ((LinesError.line count e).text ReadError.text)
-  match reader.finish lines with
-  | none => return .ok count
-  | some _ => return .error ((LinesError.unended (ε := ReadError)).text ReadError.text)
+    let (next, results) := reader.feed state chunk
+    state := next
+    tally ← takeParts noun emit (shown results) tally
+  takeParts noun emit (shown (reader.finish state).toArray) tally
 
-/-- Checks that standard input is canonical JSON Lines, a line at a time. -/
-def checkLinesStream (maxDepth : Nat) : IO (Except String Nat) := do
+/-- Folds `take` over the parts of standard input as its bytes arrive: the input cut after each line feed, or with
+`seq` before each record separator. -/
+def foldParts {σ : Type} (seq : Bool) (init : σ) (take : σ → ByteArray → IO σ) : IO σ := do
   let stdin ← IO.getStdin
-  let mut line := ByteArray.empty
-  let mut count := 0
+  let sep : UInt8 := if seq then 30 else 10
+  let mut acc := init
+  let mut part := ByteArray.empty
   repeat
     let chunk ← stdin.read 65536
     if chunk.isEmpty then break
     let mut start := 0
     for h : i in [0:chunk.size] do
-      if chunk[i]'h.2.1 = 10 then
-        line := line ++ chunk.extract start i
-        match Value.readCanonical maxDepth line with
-        | .ok _ => count := count + 1
-        | .error e => return .error ((LinesError.line count e).text ReadError.text)
-        line := .empty
-        start := i + 1
-    line := line ++ chunk.extract start chunk.size
-  if line.isEmpty then return .ok count
-  else return .error ((LinesError.unended (ε := ReadError)).text ReadError.text)
-
-/-- The lines of `b`, each without its line feed. -/
-def lineSlices (b : ByteArray) : Array ByteArray := Id.run do
-  let mut out := #[]
-  let mut start := 0
-  for h : i in [0:b.size] do
-    if b[i]'h.2.1 = 10 then
-      out := out.push (b.extract start i)
-      start := i + 1
-  return out
+      if chunk[i]'h.2.1 = sep then
+        let cut := if seq then i else i + 1
+        acc ← take acc (part ++ chunk.extract start cut)
+        part := .empty
+        start := cut
+    part := part ++ chunk.extract start chunk.size
+  take acc part
 
 public section
 
-def checkAs (α : Type) [ToValue α] [FromValue α] (value : Bool) (maxDepth : Nat) (b : ByteArray) :
-    Except String Nat :=
-  if value then do
-    let a ← (decode (α := α) maxDepth b).mapError DecodeError.text
-    if (encode a).toUTF8 = b then return 1
-    let v ← (Value.readCanonical maxDepth b).mapError ReadError.text
-    if toValue a == v then throw "the decoded value is written differently"
-    throw s!"not the text of a value of this type: it would be written {encode a}"
-  else do
-    let as ← (decodeLines (α := α) maxDepth b).mapError (LinesError.text DecodeError.text)
-    if (encodeLines as).toUTF8 = b then return as.size
-    let vs ← (Value.readLines maxDepth b).mapError (LinesError.text ReadError.text)
-    for ((a, v), l, i) in (as.zip vs).zip ((lineSlices b).zipIdx) do
-      let c := v.render.toUTF8
-      if c ≠ l then throw ((LinesError.line i (notCanonical c l)).text ReadError.text)
-      if !(toValue a == v) then
-        throw s!"line {i + 1}: not the text of a value of this type: it would be written {encode a}"
-    throw "the decoded lines are written differently"
+/-- A part's text without the bytes that frame it: a line's line feed, or an element's record separator and line
+feed. -/
+def unframed (seq : Bool) (b : ByteArray) : ByteArray := b.extract (if seq then 1 else 0) (b.size - 1)
 
-def typedCheck : String → Option (Bool → Nat → ByteArray → Except String Nat)
+/-- Whether `b` is canonical, and if not, why: as one text (`frame = none`), or as JSON Lines (`some false`) or a JSON
+text sequence (`some true`) that holds at most one part, as `foldParts` cuts the input. A part is canonical when it is
+what `Value.renderLines` or `Value.renderSeq` writes for its value. -/
+def canonical (frame : Option Bool) (maxDepth : Nat) (b : ByteArray) : Array (Except (FrameError String) Unit) :=
+  match frame with
+  | none => #[((Value.readCanonical maxDepth b).map fun _ => ()).mapError fun e => .refused e.text]
+  | some seq => (if seq then Value.readSeq maxDepth b else Value.readLines maxDepth b).map fun
+    | .ok v =>
+      if (if seq then Value.renderSeq #[v] else Value.renderLines #[v]).toUTF8 = b then .ok () else
+        .error (.refused (notCanonical v.render.toUTF8 (unframed seq b)).text)
+    | .error e => .error (shownFrame ReadError.text e)
+
+/-- Whether `b` is the canonical text of a value of type `α`, and if not, why. -/
+def checkText (α : Type) [ToValue α] [FromValue α] (maxDepth : Nat) (b : ByteArray) : Except String Unit := do
+  let a ← (decode (α := α) maxDepth b).mapError DecodeError.text
+  if (encode a).toUTF8 = b then return
+  let v ← (Value.readCanonical maxDepth b).mapError ReadError.text
+  if toValue a == v then throw "the decoded value is written differently"
+  throw s!"not the text of a value of this type: it would be written {encode a}"
+
+/-- `canonical` for the canonical text of a value of type `α`: a part is canonical when it is what `encodeLines` or
+`encodeSeq` writes for the value that `decodeLines` or `decodeSeq` reads from it. -/
+def checkAs (α : Type) [ToValue α] [FromValue α] (frame : Option Bool) (maxDepth : Nat) (b : ByteArray) :
+    Array (Except (FrameError String) Unit) :=
+  match frame with
+  | none => #[(checkText α maxDepth b).mapError .refused]
+  | some seq => (if seq then decodeSeq (α := α) maxDepth b else decodeLines maxDepth b).map fun
+    | .ok a =>
+      if (if seq then encodeSeq #[a] else encodeLines #[a]).toUTF8 = b then .ok () else
+        .error (.refused (match checkText α maxDepth (unframed seq b) with
+          | .error why => why
+          | .ok () => "the decoded value is written differently"))
+    | .error e => .error (shownFrame DecodeError.text e)
+
+def typedCheck : String → Option (Option Bool → Nat → ByteArray → Array (Except (FrameError String) Unit))
   | "String" => some (checkAs String)
   | "Bool" => some (checkAs Bool)
   | "Int" => some (checkAs Int)
@@ -151,38 +185,43 @@ def main (args : List String) : IO UInt32 := do
   match args with
   | "canon" :: flags =>
     let some (maxDepth, flags) := depthFlag flags | do IO.eprint usage; return 2
-    let some lines := (match flags with
-      | [] => some false
-      | ["--lines"] => some true
-      | _ => none)
-      | do IO.eprint usage; return 2
-    let result : Except String Unit ←
-      if lines then (·.map fun _ => ()) <$> readLinesStream maxDepth fun v => IO.print (Value.renderLines #[v])
-      else do
-        match ← readValue maxDepth with
-        | .ok v =>
-          IO.print (Value.renderLines #[v])
-          pure (.ok ())
-        | .error e => pure (.error e)
-    match result with
-    | .ok () => return 0
-    | .error e =>
-      IO.eprintln s!"exactjson: {e}"
-      return 1
-  | "check" :: flags =>
-    let some (maxDepth, flags) := depthFlag flags | do IO.eprint usage; return 2
-    let (value, flags) := match flags with
-      | "--value" :: rest => (true, rest)
-      | rest => (false, rest)
     match flags with
     | [] =>
-      if value then finish (((Value.readCanonical maxDepth (← readStdin)).map fun _ => 1).mapError ReadError.text)
-      else finish (← checkLinesStream maxDepth)
-    | ["--as", type] =>
-      match typedCheck type with
-      | some check => finish (check value maxDepth (← readStdin))
-      | none => do IO.eprint usage; return 2
+      match ← readValue maxDepth with
+      | .ok v =>
+        IO.print (Value.renderLines #[v])
+        return 0
+      | .error e =>
+        IO.eprintln s!"exactjson: {e}"
+        return 1
+    | ["--lines"] =>
+      let (_, ok) ← readFramed (Value.reader maxDepth).lines "line" fun v => IO.print (Value.renderLines #[v])
+      return if ok then 0 else 1
+    | ["--seq"] =>
+      let (_, ok) ← readFramed (Value.reader maxDepth).seq "element" fun v => IO.print (Value.renderSeq #[v])
+      return if ok then 0 else 1
     | _ => do IO.eprint usage; return 2
+  | "check" :: flags =>
+    let some (maxDepth, flags) := depthFlag flags | do IO.eprint usage; return 2
+    let (frame, flags) : Option Bool × List String := match flags with
+      | "--value" :: rest => (none, rest)
+      | "--seq" :: rest => (some true, rest)
+      | rest => (some false, rest)
+    let check? := match flags with
+      | [] => some canonical
+      | ["--as", type] => typedCheck type
+      | _ => none
+    let some check := check? | do IO.eprint usage; return 2
+    match frame with
+    | none =>
+      let results := check none maxDepth (← readStdin)
+      finish (match results with
+        | #[.error e] => .error (e.text id)
+        | _ => .ok 1)
+    | some seq =>
+      let (count, ok) ← foldParts seq (0, true) fun tally b =>
+        takeParts (if seq then "element" else "line") (fun _ => pure ()) (check frame maxDepth b) tally
+      if ok then finish (.ok count) else return 1
   | _ =>
     IO.eprint usage
     return 2
