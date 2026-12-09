@@ -37,10 +37,6 @@ def shownFrame {ε : Type} (text : ε → String) : FrameError ε → FrameError
   | .unended => .unended
   | .unstarted => .unstarted
 
-/-- A part's result, with its error as text. -/
-def shown {β : Type} : Except (FrameError ReadError) β → Except (FrameError String) β :=
-  Except.mapError (shownFrame ReadError.text)
-
 /-- Takes the results of parts in turn: writes each value by `emit`, or reports why a part has none. The parts are
 numbered on from `count`, as the `noun` names them, except bytes before the first record separator of a JSON text
 sequence. The new count, and whether every part so far has a value. -/
@@ -63,28 +59,25 @@ def takeParts {β : Type} (noun : String) (emit : β → IO Unit) (results : Arr
         ok := false
     return (count, ok)
 
-/-- Folds `take` over the parts of standard input as its bytes arrive: the input cut after each line feed, or with
-`seq` before each record separator. -/
-def foldParts {σ : Type} (seq : Bool) (init : σ) (take : σ → ByteArray → IO σ) : IO σ := do
+/-- Reads standard input by `reader` as its bytes arrive, and takes the result of each part in turn. The number of
+parts, and whether each has a value. -/
+def readFramed (reader : FramedReader.{0} (FrameError ReadError) Value) (noun : String) (emit : Value → IO Unit) :
+    IO (Nat × Bool) := do
   let stdin ← IO.getStdin
-  let sep : UInt8 := if seq then 30 else 10
-  let mut acc := init
-  let mut part := ByteArray.empty
+  let shown := Array.map (Except.mapError (shownFrame ReadError.text))
+  let mut state := reader.start
+  let mut tally := (0, true)
   repeat
     let chunk ← stdin.read 65536
     if chunk.isEmpty then break
-    let mut start := 0
-    for h : i in [0:chunk.size] do
-      if chunk[i]'h.2.1 = sep then
-        let cut := if seq then i else i + 1
-        acc ← take acc (part ++ chunk.extract start cut)
-        part := .empty
-        start := cut
-    part := part ++ chunk.extract start chunk.size
-  take acc part
+    let (next, results) := reader.feed state chunk
+    state := next
+    tally ← takeParts noun emit (shown results) tally
+  takeParts noun emit (shown (reader.finish state).toArray) tally
 
-/-- Folds `take` over standard input as its bytes arrive, cut where `foldParts` cuts it, but only at the last such
-place in each read, so that each cut holds whole parts; the last cut holds the bytes left at the end. -/
+/-- Folds `take` over standard input as its bytes arrive, cut at the last place in each read where a part ends:
+after a line feed, or with `seq` before a record separator. So each cut holds whole parts, but for the last, which
+holds the bytes left at the end. -/
 def foldBlocks {σ : Type} (seq : Bool) (init : σ) (take : σ → ByteArray → IO σ) : IO σ := do
   let stdin ← IO.getStdin
   let sep : UInt8 := if seq then 30 else 10
@@ -109,24 +102,32 @@ public section
 feed. -/
 def unframed (seq : Bool) (b : ByteArray) : ByteArray := b.extract (if seq then 1 else 0) (b.size - 1)
 
-/-- The text of a part of standard input, as `foldParts` cuts it, when the part is a whole line, or with `seq` a
-whole element of a JSON text sequence: the part without the bytes that frame it. Else why it is none: bytes after
-the last line feed, or an element that no line feed ends, are `unended`, and bytes before the first record separator
-`unstarted`. Nothing for a part with no bytes. -/
-def partText (seq : Bool) (b : ByteArray) : Option (Except (FrameError String) ByteArray) :=
-  if b.isEmpty then none
-  else if seq && b[0]? != some 30 then some (.error .unstarted)
-  else if (if seq then 1 else 0) < b.size && b[b.size - 1]? == some 10 then some (.ok (unframed seq b))
-  else some (.error .unended)
+/-- The parts of `b`, one for each result that `readEachLine` gives on it, or with `seq` `readEachElement`: each line
+with its line feed, and the bytes after the last one, if any; or the bytes before the first record separator, if
+any, and each element from its record separator on. -/
+def parts (seq : Bool) (b : ByteArray) : Array ByteArray := Id.run do
+  let sep : UInt8 := if seq then 30 else 10
+  let mut out := #[]
+  let mut start := 0
+  for h : i in [0:b.size] do
+    if b[i]'h.2.1 = sep then
+      let cut := if seq then i else i + 1
+      if start < cut then out := out.push (b.extract start cut)
+      start := cut
+  if start < b.size then out := out.push (b.extract start b.size)
+  return out
 
-/-- Whether `b` is canonical, and if not, why: as one text (`frame = none`), or as a part of JSON Lines (`some false`)
-or of a JSON text sequence (`some true`), as `foldParts` cuts the input. `Value.readCanonical` reads each text. -/
+/-- Whether `b` is canonical, and if not, why: as one text (`frame = none`), or part by part as JSON Lines
+(`some false`) or a JSON text sequence (`some true`). A part is canonical when it is what `Value.renderLines` or
+`Value.renderSeq` writes for the value that `Value.readLines` or `Value.readSeq` reads from it (`read_canonical`). -/
 def canonical (frame : Option Bool) (maxDepth : Nat) (b : ByteArray) : Array (Except (FrameError String) Unit) :=
-  let read (t : ByteArray) : Except (FrameError String) Unit :=
-    ((Value.readCanonical maxDepth t).map fun _ => ()).mapError fun e => .refused e.text
   match frame with
-  | none => #[read b]
-  | some seq => (partText seq b).toArray.map (·.bind read)
+  | none => #[((Value.readCanonical maxDepth b).map fun _ => ()).mapError fun e => .refused e.text]
+  | some seq => ((if seq then Value.readSeq maxDepth b else Value.readLines maxDepth b).zip (parts seq b)).map fun
+    | (.ok v, p) =>
+      if (if seq then Value.renderSeq #[v] else Value.renderLines #[v]).toUTF8 = p then .ok () else
+        .error (.refused (notCanonical v.render.toUTF8 (unframed seq p)).text)
+    | (.error e, _) => .error (shownFrame ReadError.text e)
 
 /-- Whether `b` is the canonical text of a value of type `α`, and if not, why. -/
 def checkText (α : Type) [ToValue α] [FromValue α] (maxDepth : Nat) (b : ByteArray) : Except String Unit := do
@@ -142,13 +143,13 @@ def checkAs (α : Type) [ToValue α] [FromValue α] (frame : Option Bool) (maxDe
     Array (Except (FrameError String) Unit) :=
   match frame with
   | none => #[(checkText α maxDepth b).mapError .refused]
-  | some seq => (if seq then decodeSeq (α := α) maxDepth b else decodeLines maxDepth b).map fun
-    | .ok a =>
-      if (if seq then encodeSeq #[a] else encodeLines #[a]).toUTF8 = b then .ok () else
-        .error (.refused (match checkText α maxDepth (unframed seq b) with
+  | some seq => ((if seq then decodeSeq (α := α) maxDepth b else decodeLines maxDepth b).zip (parts seq b)).map fun
+    | (.ok a, p) =>
+      if (if seq then encodeSeq #[a] else encodeLines #[a]).toUTF8 = p then .ok () else
+        .error (.refused (match checkText α maxDepth (unframed seq p) with
           | .error why => why
           | .ok () => "the decoded value is written differently"))
-    | .error e => .error (shownFrame DecodeError.text e)
+    | (.error e, _) => .error (shownFrame DecodeError.text e)
 
 def typedCheck : String → Option (Option Bool → Nat → ByteArray → Array (Except (FrameError String) Unit))
   | "String" => some (checkAs String)
@@ -210,12 +211,10 @@ def main (args : List String) : IO UInt32 := do
         IO.eprintln s!"exactjson: {e}"
         return 1
     | ["--lines"] =>
-      let (_, ok) ← foldBlocks false (0, true) fun tally b =>
-        takeParts "line" (fun v => IO.print (Value.renderLines #[v])) ((Value.readLines maxDepth b).map shown) tally
+      let (_, ok) ← readFramed (Value.reader maxDepth).lines "line" fun v => IO.print (Value.renderLines #[v])
       return if ok then 0 else 1
     | ["--seq"] =>
-      let (_, ok) ← foldBlocks true (0, true) fun tally b =>
-        takeParts "element" (fun v => IO.print (Value.renderSeq #[v])) ((Value.readSeq maxDepth b).map shown) tally
+      let (_, ok) ← readFramed (Value.reader maxDepth).seq "element" fun v => IO.print (Value.renderSeq #[v])
       return if ok then 0 else 1
     | _ => do IO.eprint usage; return 2
   | "check" :: flags =>
@@ -236,7 +235,7 @@ def main (args : List String) : IO UInt32 := do
         | #[.error e] => .error (e.text id)
         | _ => .ok 1)
     | some seq =>
-      let (count, ok) ← foldParts seq (0, true) fun tally b =>
+      let (count, ok) ← foldBlocks seq (0, true) fun tally b =>
         takeParts (if seq then "element" else "line") (fun _ => pure ()) (check frame maxDepth b) tally
       if ok then finish (.ok count) else return 1
   | _ =>

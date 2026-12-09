@@ -2,14 +2,11 @@ module
 
 import ExactJSON
 import ExactJSON.FramingLaws
-public import ExactJSON.Canonical
 meta import ExactJSON
 
 open ExactJSON
 
--- FrameError derives DecidableEq; so that the tests compare results whole, the errors it holds, and Except, do here.
-deriving instance DecidableEq for ReadError
-deriving instance DecidableEq for DecodeError
+-- So that the tests compare results whole: core's Except derives no DecidableEq.
 deriving instance DecidableEq for Except
 
 /-- What a framed reader of values yields for a part. -/
