@@ -2,7 +2,7 @@ module
 
 public import ExactYAML.Lex
 public import ExactJSON.Scanner
-public import ExactJSON.Utf8
+public import ExactJSON.TextReader
 
 /-!
 The reader of the YAML texts of `ExactYAML.Grammar`: a function for each relation, which tries the relation's
@@ -14,19 +14,9 @@ called on, and `s`, no longer, where it reads, so that what it leaves is no long
 
 namespace ExactJSON.YAML
 
-/-- What a function leaves of its input `s₀`: a list no longer than `s₀`. -/
-abbrev Rest (s₀ : List Char) : Type := {r : List Char // r.length ≤ s₀.length}
-
 /-- The table of the members `ms`, in key order, unless a key repeats. -/
 def table? (ms : List (String × Value)) : Option Value :=
   if keysIncrease ((Scan.sortMembers ms).map (·.1)) then some (.table (Scan.sortMembers ms).toArray) else none
-
-theorem lex_left {a b i j : Nat} (h : a < b) : Prod.Lex (· < ·) (· < ·) (a, i) (b, j) := Prod.Lex.left _ _ h
-
-theorem lex_right {a b i j : Nat} (h : a ≤ b) (hij : i < j) : Prod.Lex (· < ·) (· < ·) (a, i) (b, j) := by
-  rcases Nat.lt_or_eq_of_le h with h | rfl
-  · exact Prod.Lex.left _ _ h
-  · exact Prod.Lex.right _ hij
 
 mutual
 
@@ -323,39 +313,24 @@ def text (d : Nat) (cs : List Char) : Option Value :=
   match splitLoop (commentLines (dropBom cs)) [] with
   | (doc, rest) => if ends rest then document d doc else none
 
-/-- The number of bytes of the UTF-8 encoding of `cs`. -/
-def utf8Length (cs : List Char) : Nat := cs.foldl (fun n c => n + c.utf8Size) 0
-
-/-- The offset of the first byte from `i` on at which `b` stops being UTF-8, after the bytes that `st` holds. -/
-def utf8Stop (b : ByteArray) (i : Nat) (st : Utf8.State) : Nat :=
-  if h : i < b.size then
-    match Utf8.step st b[i] with
-    | none => i
-    | some (st', _) => utf8Stop b (i + 1) st'
-  else i
-termination_by b.size - i
-
 /-- Why `text d cs` refuses `cs`: an error at the byte offset of what it concerns. A document outside the subset and
 one nested deeper than `d` share a message, since telling them apart would take reading without the bound, which is
 there so that no text makes reading recurse deeper than it. -/
 def refusal (d : Nat) (cs : List Char) : ReadError :=
   let body := commentLines (dropBom cs)
-  let at_ (r : List Char) : Nat := utf8Length cs - utf8Length r
   match splitLoop body [] with
   | (doc, rest) =>
-    if doc.isEmpty then ⟨at_ body, "the text holds no document"⟩
+    if doc.isEmpty then .atRest cs body "the text holds no document"
     else if (document d doc).isNone then
-      ⟨at_ body, s!"the document is not in the subset of YAML that this reader reads, or nests deeper than {d}"⟩
-    else ⟨at_ rest, "the text goes on after its document"⟩
+      .atRest cs body s!"the document is not in the subset of YAML that this reader reads, or nests deeper than {d}"
+    else .atRest cs rest "the text goes on after its document"
 
 /-- The value that the bytes `b` hold as a YAML text, read within depth `maxDepth`. -/
 def read (maxDepth : Nat) (b : ByteArray) : Except ReadError Value :=
-  match String.fromUTF8? b with
-  | some s =>
-    match text maxDepth s.toList with
+  readUtf8 b fun cs =>
+    match text maxDepth cs with
     | some v => .ok v
-    | none => .error (refusal maxDepth s.toList)
-  | none => .error ⟨utf8Stop b 0 .idle, "not UTF-8"⟩
+    | none => .error (refusal maxDepth cs)
 
 end ExactJSON.YAML
 

@@ -36,19 +36,6 @@ theorem isSome_orElse_right {α : Type} {a : Option α} {f : Unit → Option α}
   | none => exact h
   | some => rfl
 
-private theorem mem_eq_of_key {l : List (String × Value)} (h : (l.map (·.1)).Nodup) :
-    ∀ {a b : String × Value}, a ∈ l → b ∈ l → a.1 = b.1 → a = b := by
-  induction l with
-  | nil => intro a b ha; cases ha
-  | cons x l ih =>
-    intro a b ha hb hab
-    simp only [List.map_cons, List.nodup_cons, List.mem_map, not_exists, not_and] at h
-    rcases List.mem_cons.mp ha with rfl | ha' <;> rcases List.mem_cons.mp hb with rfl | hb'
-    · rfl
-    · exact absurd hab.symm (h.1 b hb')
-    · exact absurd hab (h.1 a ha')
-    · exact ih h.2 ha' hb' hab
-
 private theorem pairwise_sortMembers (ms : List (String × Value)) :
     (Scan.sortMembers ms).Pairwise (fun a b => a.1 ≤ b.1) := by
   rw [Scan.sortMembers_eq_mergeSort]
@@ -71,7 +58,7 @@ theorem sortMembers_eq_of {ms sorted : List (String × Value)} (hperm : sorted.P
   refine List.Perm.eq_of_pairwise (le := fun a b : String × Value => a.1 ≤ b.1) (fun a b ha hb hab hba => ?_)
     (pairwise_sortMembers ms) (hlt.imp Std.le_of_lt) ((sortMembers_perm ms).trans hperm.symm)
   have ha' : a ∈ sorted := hperm.symm.subset ((sortMembers_perm ms).subset ha)
-  exact mem_eq_of_key hnd ha' hb (Std.le_antisymm hab hba)
+  exact eq_of_mem_of_key hnd ha' hb (Std.le_antisymm hab hba)
 
 theorem table?_some {ms : List (String × Value)} {v : Value} (h : table? ms = some v) :
     ∃ sorted : List (String × Value), v = .table sorted.toArray ∧ sorted.Perm ms ∧
@@ -87,32 +74,6 @@ theorem table?_of {ms sorted : List (String × Value)} (hperm : sorted.Perm ms)
     (hs : (sorted.map (·.1)).Pairwise (· < ·)) : table? ms = some (.table sorted.toArray) := by
   unfold table?
   rw [sortMembers_eq_of hperm hs, ite_eq_left ((keysIncrease_iff _).mpr hs)]
-
-theorem itemsDepth_le {d : Nat} : ∀ {xs : List Value}, (∀ x ∈ xs, x.depth ≤ d) → itemsDepth xs ≤ d
-  | [], _ => Nat.zero_le _
-  | x :: xs, h => by
-    simp only [itemsDepth]
-    exact Nat.max_le.mpr ⟨h x List.mem_cons_self, itemsDepth_le fun y hy => h y (List.mem_cons_of_mem _ hy)⟩
-
-theorem membersDepth_le {d : Nat} : ∀ {ms : List (String × Value)}, (∀ m ∈ ms, m.2.depth ≤ d) → membersDepth ms ≤ d
-  | [], _ => Nat.zero_le _
-  | (k, x) :: ms, h => by
-    simp only [membersDepth]
-    exact Nat.max_le.mpr ⟨h (k, x) List.mem_cons_self, membersDepth_le fun y hy => h y (List.mem_cons_of_mem _ hy)⟩
-
-theorem le_itemsDepth : ∀ {xs : List Value} {x : Value}, x ∈ xs → x.depth ≤ itemsDepth xs
-  | y :: ys, x, h => by
-    simp only [itemsDepth]
-    rcases List.mem_cons.mp h with rfl | h
-    · exact Nat.le_max_left _ _
-    · exact Nat.le_trans (le_itemsDepth h) (Nat.le_max_right _ _)
-
-theorem le_membersDepth : ∀ {ms : List (String × Value)} {m : String × Value}, m ∈ ms → m.2.depth ≤ membersDepth ms
-  | (k, y) :: ys, m, h => by
-    simp only [membersDepth]
-    rcases List.mem_cons.mp h with rfl | h
-    · exact Nat.le_max_left _ _
-    · exact Nat.le_trans (le_membersDepth h) (Nat.le_max_right _ _)
 
 theorem depth_array_le {xs : List Value} {d : Nat} (h : ∀ x ∈ xs, x.depth ≤ d) :
     (Value.array xs.toArray).depth ≤ d + 1 := by
@@ -1394,21 +1355,12 @@ theorem text_complete {cs : List Char} {v : Value} (h : Text cs v) {d : Nat} (hd
 the bound. -/
 theorem read_text (maxDepth : Nat) (b : ByteArray) (v : Value) :
     read maxDepth b = .ok v ↔ Holds b v ∧ v.depth ≤ maxDepth := by
-  unfold read
-  constructor
-  · intro h
-    split at h
-    · rename_i s hs
-      split at h
-      · rename_i v' hv
-        cases h
-        obtain ⟨ht, hd⟩ := text_sound hv
-        exact ⟨⟨s, hs, ht⟩, hd⟩
-      · cases h
-    · cases h
-  · rintro ⟨⟨s, hs, ht⟩, hd⟩
-    rw [hs]
-    simp only [text_complete ht hd]
+  refine readUtf8_iff fun {cs w} => ⟨fun h => ?_, fun ⟨ht, hd⟩ => by simp only [text_complete ht hd]⟩
+  split at h
+  · rename_i hv
+    cases h
+    exact text_sound hv
+  · cases h
 
 /-! ### Kills of read_text -/
 

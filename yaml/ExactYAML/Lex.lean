@@ -1,6 +1,7 @@
 module
 
 public import ExactYAML.Grammar
+public import ExactJSON.TextReader
 
 /-!
 The lexical functions that the reader runs: each in time linear in what it reads, or about so for the digits of a
@@ -11,9 +12,6 @@ each line, recurses once a character, or multiplies once a digit.
 @[expose] public section
 
 namespace ExactJSON.YAML
-
-theorem dropWhile_length_le (p : Char → Bool) (s : List Char) : (s.dropWhile p).length ≤ s.length :=
-  (List.dropWhile_suffix p).length_le
 
 theorem restOfLine?_length_le {sol : Bool} {s r : List Char} (h : restOfLine? sol s = some r) :
     r.length ≤ s.length := by
