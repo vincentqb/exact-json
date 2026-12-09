@@ -46,27 +46,31 @@ private theorem run_framed {m : Type → Type} [Monad m] [LawfulMonad m] {ε β 
       filterMapM_append, map_bind, Functor.map_map, bind_pure_comp]
     simp [Array.append_assoc]
 
+private theorem lineRead?_refused (o : Except ReadError Value) : lineRead? (o.mapError FrameError.refused) = some o := by
+  cases o <;> rfl
+
 theorem serveLines_run {m : Type → Type} [Monad m] [LawfulMonad m] {α : Type} [FromValue α]
     (handle : α → m (Except Error Value)) (maxDepth : Nat) (chunks : List ByteArray) :
     (serveLines handle maxDepth).run chunks =
-      (fun rs => rs.toArray) <$> (splitLines (chunks.flatMap (·.data.toList))).1.filterMapM
+      (fun rs => rs.toArray) <$> ((chunks.flatMap (·.data.toList)).splitOn 10).dropLast.filterMapM
         fun l => serve handle maxDepth ⟨l.toArray⟩ := by
   show (·.2) <$> chunks.foldlM (fun (acc : (Value.reader maxDepth).lines.State × Array String) c =>
       (fun x => (x.1, acc.2 ++ x.2)) <$> ((fun rs => (((Value.reader maxDepth).lines.feed acc.1 c).1, rs.toArray)) <$>
         ((Value.reader maxDepth).lines.feed acc.1 c).2.toList.filterMapM
-          fun o => (fun x => x.map Value.render) <$> respond handle o))
+          fun o => match lineRead? o with
+            | some x => (fun (x : Option Value) => x.map Value.render) <$> respond handle x
+            | none => pure none))
       ((Value.reader maxDepth).lines.start, #[]) = _
   simp only [(Value.reader maxDepth).lines.feed_eq, List.toList_toArray, Functor.map_map]
-  rw [run_framed]
-  obtain ⟨hb, hlines, hrest⟩ := splitLines_sound (chunks.flatMap (·.data.toList))
-  rw [hb, lines_stream _ _ _ hlines hrest, ← hb, filterMapM_map]
+  rw [run_framed, lines_outputs, filterMapM_map]
   simp only [Functor.map_map, Array.empty_append]
   congr 2
   funext l
-  show (fun x => x.map Value.render) <$> respond handle _ =
-    (fun x => x.map Value.render) <$> respond handle (Value.read maxDepth ⟨l.toArray⟩)
-  rw [read_streams, byteArray_foldlM]
-  rfl
+  show (match lineRead? (((Value.reader maxDepth).run ⟨l.toArray⟩).mapError FrameError.refused) with
+      | some x => (fun (x : Option Value) => x.map Value.render) <$> respond handle x
+      | none => pure none) =
+    (fun (x : Option Value) => x.map Value.render) <$> respond handle (Value.read maxDepth ⟨l.toArray⟩)
+  rw [lineRead?_refused, read_streams]
 
 private theorem head_response (e : Except Error Value) (id : RequestId) :
     (Value.render (response id e)).toList.head? = some '{' := by
@@ -96,5 +100,6 @@ theorem serveLines_run_rejects_silent :
   intro h
   have := congrArg Array.size (@h Id _ _ Nat _ nothing 0 [⟨#[49, 10]⟩])
   revert this
-  rw [show (splitLines (([⟨#[49, 10]⟩] : List ByteArray).flatMap (·.data.toList))).1 = [[49]] from rfl]
+  rw [show ((([⟨#[49, 10]⟩] : List ByteArray).flatMap (·.data.toList)).splitOn 10).dropLast = [[49]] by
+    simp [List.splitOn_cons_eq_ite_modifyHead]]
   simp [LineServer.run, serve, read_one, respond, respondTo, request?]
