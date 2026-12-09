@@ -100,17 +100,17 @@ def write : Value → String
   | .decimal d => d.text
   | .string s => stringText s
   | .array ⟨items⟩ => "[" ++ writeItems items ++ "]"
-  | .table ⟨members⟩ => "{" ++ writeMembers members ++ "}"
+  | .table members => "{" ++ writeMembers members ++ "}"
 
 def writeItems : List Value → String
   | [] => ""
   | [v] => write v
   | v :: vs => write v ++ "," ++ writeItems vs
 
-def writeMembers : List (String × Value) → String
-  | [] => ""
-  | [(k, v)] => stringText k ++ ":" ++ write v
-  | (k, v) :: ms => stringText k ++ ":" ++ write v ++ "," ++ writeMembers ms
+def writeMembers {lo : Option String} : Members lo → String
+  | .nil => ""
+  | .cons k _ v .nil => stringText k ++ ":" ++ write v
+  | .cons k _ v rest => stringText k ++ ":" ++ write v ++ "," ++ writeMembers rest
 
 end
 

@@ -15,16 +15,16 @@ theorem read_text (maxDepth : Nat) (b : ByteArray) (v : Value) :
   sorry
 
 theorem read_values (maxDepth : Nat) (v : Value) :
-    (∃ b, read maxDepth b = .ok v) ↔ (∃ ms, v = .table ms) ∧ v.Valid ∧ noNull v = true ∧ v.depth ≤ maxDepth := by
+    (∃ b, read maxDepth b = .ok v) ↔ (∃ ms, v = .table ms) ∧ noNull v = true ∧ v.depth ≤ maxDepth := by
   sorry
 
-theorem read_text_rejects_empty : kill read_text (read := fun _ _ => .ok (.table #[])) := by
+theorem read_text_rejects_empty : kill read_text (read := fun _ _ => .ok (.table .nil)) := by
   sorry
 
 theorem read_text_rejects_json : kill read_text (read := Value.read) := by
   sorry
 
-theorem read_values_rejects_empty : kill read_values (read := fun _ _ => .ok (.table #[])) := by
+theorem read_values_rejects_empty : kill read_values (read := fun _ _ => .ok (.table .nil)) := by
   sorry
 
 theorem read_values_rejects_json : kill read_values (read := Value.read) := by

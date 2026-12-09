@@ -37,6 +37,8 @@ namespace Decimal
 
 end Decimal
 
+mutual
+
 inductive Value where
   | null
   | string (s : String)
@@ -44,92 +46,64 @@ inductive Value where
   | decimal (d : Decimal)
   | boolean (b : Bool)
   | array (items : Array Value)
-  | table (members : Array (String × Value))
-  deriving Inhabited, Repr
+  | table (members : Members none)
 
-@[expose] def keysIncreaseFrom (previous : String) : List String → Bool
-  | [] => true
-  | k :: rest => decide (previous < k) && keysIncreaseFrom k rest
-
-@[expose] def keysIncrease : List String → Bool
-  | [] => true
-  | k :: rest => keysIncreaseFrom k rest
-
-mutual
-
-@[expose] def Value.isValid : Value → Bool
-  | .null | .string _ | .integer _ | .boolean _ => true
-  | .decimal _ => true
-  | .array ⟨items⟩ => itemsValid items
-  | .table ⟨members⟩ => keysIncrease (members.map (·.1)) && membersValid members
-
-@[expose] def itemsValid : List Value → Bool
-  | [] => true
-  | v :: rest => v.isValid && itemsValid rest
-
-@[expose] def membersValid : List (String × Value) → Bool
-  | [] => true
-  | (_, v) :: rest => v.isValid && membersValid rest
+/-- The members of a table, their keys strictly increasing in code points, each above `lo` when `lo` is a key. So a
+table holds each key once, in key order, by construction, as a decimal is in normal form by construction. -/
+inductive Members : Option String → Type where
+  | nil {lo : Option String} : Members lo
+  | cons {lo : Option String} (key : String) (above : lo.all (· < key) = true) (value : Value)
+      (rest : Members (some key)) : Members lo
 
 end
 
-abbrev Value.Valid (v : Value) : Prop := v.isValid = true
+deriving instance Repr for Value, Members
+
+instance : Inhabited Value := ⟨.null⟩
+
+namespace Members
+
+/-- The members, in key order. -/
+@[expose] def toList {lo : Option String} : Members lo → List (String × Value)
+  | .nil => []
+  | .cons key _ value rest => (key, value) :: rest.toList
+
+/-- The members of `ms` whose keys increase from `lo` on: each one whose key is above the last one kept. -/
+@[expose] def ofSorted : (lo : Option String) → List (String × Value) → Members lo
+  | _, [] => .nil
+  | lo, (key, value) :: rest =>
+    if h : lo.all (· < key) = true then .cons key h value (ofSorted (some key) rest) else ofSorted lo rest
+
+/-- The members, each value replaced by `f` of it. -/
+@[expose] def map (f : Value → Value) {lo : Option String} : Members lo → Members lo
+  | .nil => .nil
+  | .cons key h value rest => .cons key h (f value) (rest.map f)
+
+end Members
+
+/-- The table of the members `ms` in key order, the first of those with a key kept. -/
+@[expose] def Value.tableOf (ms : List (String × Value)) : Value :=
+  .table (Members.ofSorted none (ms.mergeSort fun a b => decide (a.1 ≤ b.1)))
 
 @[expose] def Value.get? (v : Value) (key : String) : Option Value :=
   match v with
-  | .table members => (members.find? (·.1 == key)).map (·.2)
+  | .table members => members.toList.lookup key
   | _ => none
 
 mutual
 
 @[expose] def Value.depth : Value → Nat
   | .array ⟨items⟩ => itemsDepth items + 1
-  | .table ⟨members⟩ => membersDepth members + 1
+  | .table members => membersDepth members + 1
   | _ => 0
 
 @[expose] def itemsDepth : List Value → Nat
   | [] => 0
   | v :: rest => max v.depth (itemsDepth rest)
 
-@[expose] def membersDepth : List (String × Value) → Nat
-  | [] => 0
-  | (_, v) :: rest => max v.depth (membersDepth rest)
-
-end
-
-mutual
-
-@[expose] def Value.isDistinct : Value → Bool
-  | .array ⟨items⟩ => itemsDistinct items
-  | .table ⟨members⟩ => decide ((members.map (·.1)).Nodup) && membersDistinct members
-  | _ => true
-
-@[expose] def itemsDistinct : List Value → Bool
-  | [] => true
-  | v :: rest => v.isDistinct && itemsDistinct rest
-
-@[expose] def membersDistinct : List (String × Value) → Bool
-  | [] => true
-  | (_, v) :: rest => v.isDistinct && membersDistinct rest
-
-end
-
-abbrev Value.Distinct (v : Value) : Prop := v.isDistinct = true
-
-mutual
-
-@[expose] def Value.sorted : Value → Value
-  | .array ⟨items⟩ => .array ⟨itemsSorted items⟩
-  | .table ⟨members⟩ => .table ⟨(membersSorted members).mergeSort fun a b => decide (a.1 ≤ b.1)⟩
-  | v => v
-
-@[expose] def itemsSorted : List Value → List Value
-  | [] => []
-  | v :: rest => v.sorted :: itemsSorted rest
-
-@[expose] def membersSorted : List (String × Value) → List (String × Value)
-  | [] => []
-  | (k, v) :: rest => (k, v.sorted) :: membersSorted rest
+@[expose] def membersDepth {lo : Option String} : Members lo → Nat
+  | .nil => 0
+  | .cons _ _ v rest => max v.depth (membersDepth rest)
 
 end
 
@@ -155,7 +129,7 @@ inductive Value.Part : Value → Value → Prop
   | decimal (d : Decimal) : Value.Part (.decimal d) (.decimal d)
   | boolean (b : Bool) : Value.Part (.boolean b) (.boolean b)
   | array {xs ys : List Value} : ItemsPart xs ys → Value.Part (.array ⟨xs⟩) (.array ⟨ys⟩)
-  | table {ms ns : List (String × Value)} : MembersPart ms ns → Value.Part (.table ⟨ms⟩) (.table ⟨ns⟩)
+  | table {ms ns : Members none} : MembersPart ms.toList ns.toList → Value.Part (.table ms) (.table ns)
 
 inductive ItemsPart : List Value → List Value → Prop
   | nil : ItemsPart [] []
@@ -174,10 +148,10 @@ class LawfulValue (α : Type u) [ToValue α] [FromValue α] : Prop where
   view_toValue : ∀ a : α, FromValue.view (α := α) (toValue a) = toValue a
   view_part : ∀ w : Value, (FromValue.view (α := α) w).Part w
   view_max : ∀ (b : α) (w : Value), (toValue b).Part w → (toValue b).Part (FromValue.view (α := α) w)
-  toValue_valid : ∀ a : α, (toValue a).Valid
 
 @[expose] def Value.keepWith (keys : List (String × (Value → Value))) : Value → Value
-  | .table ⟨ms⟩ => .table ⟨ms.filterMap fun (k, v) => (List.lookup k keys).map fun f => (k, f v)⟩
+  | .table members =>
+    .table (Members.ofSorted none (members.toList.filterMap fun (k, v) => (List.lookup k keys).map fun f => (k, f v)))
   | v => v
 
 @[expose] def ExactCodec {α : Type u} [ToValue α] [FromValue α] (f : α → Value) : Prop :=

@@ -17,7 +17,7 @@ ABNF, and build follows the specification's rules on keys and tables: no key is 
 defined twice, dotted keys make tables whose key/value pairs are all under one header, inline tables and arrays \
 are not extended, and arrays of tables take their elements from their headers. A text holds at most one value. \
 Refused: the floats inf and nan, which no value holds; a byte order mark; and a dotted key that extends a table \
-that a header made for a table under it. The values that TOML texts hold within the bound are exactly the valid \
+that a header made for a table under it. The values that TOML texts hold within the bound are exactly the \
 tables with no null in them (read_values): TOML holds fewer values than JSON, which holds null and values that \
 are not tables."""
 authors = ["Vincent Quenneville-Bélair"]
@@ -117,8 +117,8 @@ lean = "ExactJSON.TOML.read_values"
 module = "TOML.Challenge"
 status = "proved"
 note = """
-The values that bytes read as within the bound are exactly the tables that are valid ExactJSON values, with no \
-null in them, no deeper than the bound: each is the value of some TOML text, and no TOML text holds another."""
+The values that bytes read as within the bound are exactly the tables with no null in them, no deeper than \
+the bound: each is the value of some TOML text, and no TOML text holds another."""
 
 [[alignment.statements]]
 source = "kill"

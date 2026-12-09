@@ -6,7 +6,8 @@ description = """
 Canonical, strictly typed JSON for Lean. A JSON text (Rfc8259.Text) is a text of RFC 8259's grammar \
 (Rfc8259.Plain, its strings as UTF-16 code units and its objects as lists of members) whose tree has a faithful \
 value (Rfc8259.Faithful: no string holds an unpaired surrogate, and no object repeats a key), the value it \
-holds: each table with its members in key order, and a number with a point or an exponent as the exact decimal \
+holds: each table with its members in key order, held so by construction (Members), and a number with a point or \
+an exponent as the exact decimal \
 it spells, a Decimal (an integer mantissa and a power of ten), in normal form by construction (Decimal.Normal), \
 so that a zero has no sign. A canonical text is a JSON text that \
 writing what it holds gives back. A value's text is write of its parts: in strings, escapes for the quotation \
@@ -14,9 +15,9 @@ mark, the backslash and the characters mustEscape names, those JSON requires esc
 of Unicode's categories Cc, Zl and Zp (U+007F to U+009F, U+2028, U+2029), and no others, so that a text is one \
 line of printable text; an integer in decimal, a decimal as the digits of its mantissa, each once, with a point \
 among them or at their edge where its exponent puts it and a 0 on a side with no digit, and otherwise followed \
-by e and its exponent (Decimal.text), keys as they come. That text \
-is JSON exactly when no table in the value repeats a key (Value.Distinct), and holds the value with every \
-table's members sorted by key (Value.sorted); no text holds a character that mustEscape names. Reading takes \
+by e and its exponent (Decimal.text), members in their key order. That text is a JSON text that holds the \
+value, so that every value is what some text holds (render_text); no text holds a character that mustEscape \
+names. Reading takes \
 the UTF-8 encoding of a JSON text as the value it holds (Holds), when that value is no deeper than a given \
 bound, and reads a byte at a time (Value.reader, a ByteReader: a state, its start, a step on each byte, a feed \
 on a chunk of bytes that is the steps on its bytes up to the first its step refuses, whose index it gives, and \
@@ -34,7 +35,7 @@ each part's result once the part ends and its memory does not grow with the part
 sees a part of a value (Value.Part: the value with some of its tables' members left out), its view \
 (FromValue.view), and reads that part exactly: for a type whose instances are lawful (the laws LawfulValue \
 names, which each example's lawful_ headline states), a value reads as a exactly when its view is what a writes, \
-a valid value that the view keeps whole; a view leaves out only what none of the type's values could be read \
+a value that the view keeps whole; a view leaves out only what none of the type's values could be read \
 from, so what a type reads from a value is the most the value says about it. Typed decoding reads a JSON \
 text and then the value it holds as the type, so it takes texts with keys that the type does not see, as a newer \
 writer adds them, and texts without its optional keys. Each of the library's instances writes the value its \
@@ -739,7 +740,7 @@ lean = "ExactJSON.read_canonical"
 module = "Challenge"
 status = "proved"
 note = """
-The texts that read as a value which renders back to them are exactly the texts write gives of valid values \
+The texts that read as a value which renders back to them are exactly the texts write gives of values \
 within the bound, so checking a text against the rendering of what it reads tells whether it is canonical."""
 
 [[alignment.statements]]
@@ -771,13 +772,12 @@ text within the bound."""
 
 [[alignment.statements]]
 source = "headline"
-lean = "ExactJSON.read_render_sorted"
+lean = "ExactJSON.render_text"
 module = "Challenge"
 status = "proved"
 note = """
 A value's text is a JSON text, RFC 8259's grammar with whitespace around a node whose tree has a faithful value, \
-exactly when no table in the value repeats a key, and then it holds the value with every table's members sorted \
-by key."""
+and the value it holds is the value: no value is outside what JSON texts hold."""
 
 [[alignment.statements]]
 source = "headline"
@@ -1200,7 +1200,7 @@ status = "proved"
 note = """
 The derived instances of Example.Point are lawful: a value reads as a exactly when its view is what a \
 writes, a's value is its own view, a view is a part of its value that keeps whole every part that some value of \
-the type writes, and each value written is valid."""
+the type writes."""
 
 
 [[alignment.statements]]
@@ -1211,7 +1211,7 @@ status = "proved"
 note = """
 The derived instances of Example.Shape are lawful: a value reads as a exactly when its view is what a \
 writes, a's value is its own view, a view is a part of its value that keeps whole every part that some value of \
-the type writes, and each value written is valid."""
+the type writes."""
 
 
 [[alignment.statements]]
@@ -1222,7 +1222,7 @@ status = "proved"
 note = """
 The derived instances of Example.Envelope are lawful: a value reads as a exactly when its view is what a \
 writes, a's value is its own view, a view is a part of its value that keeps whole every part that some value of \
-the type writes, and each value written is valid."""
+the type writes."""
 
 
 [[alignment.statements]]
@@ -1233,7 +1233,7 @@ status = "proved"
 note = """
 The derived instances of Example.Outline are lawful: a value reads as a exactly when its view is what a \
 writes, a's value is its own view, a view is a part of its value that keeps whole every part that some value of \
-the type writes, and each value written is valid."""
+the type writes."""
 
 
 [[alignment.statements]]
@@ -1244,7 +1244,7 @@ status = "proved"
 note = """
 The derived instances of Example.Thread are lawful: a value reads as a exactly when its view is what a \
 writes, a's value is its own view, a view is a part of its value that keeps whole every part that some value of \
-the type writes, and each value written is valid."""
+the type writes."""
 
 
 [[alignment.statements]]
@@ -1412,10 +1412,10 @@ starting over."""
 
 [[alignment.statements]]
 source = "kill"
-lean = "ExactJSON.read_render_sorted_rejects_null"
+lean = "ExactJSON.render_text_rejects_null"
 module = "Challenge"
 status = "proved"
-note = "read_render_sorted rejects writing every value as null."
+note = "render_text rejects writing every value as null."
 
 [[alignment.statements]]
 source = "kill"

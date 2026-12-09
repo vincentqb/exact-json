@@ -171,7 +171,7 @@ theorem read_text (maxDepth : Nat) (b : ByteArray) (v : Value) :
 
 theorem read_canonical (maxDepth : Nat) (b : ByteArray) :
     (∃ v, Value.read maxDepth b = .ok v ∧ (Value.render v).toUTF8 = b) ↔
-      ∃ v, v.Valid ∧ v.depth ≤ maxDepth ∧ b = (write v).toUTF8 := by
+      ∃ v, v.depth ≤ maxDepth ∧ b = (write v).toUTF8 := by
   sorry
 
 theorem read_streams (maxDepth : Nat) (b : ByteArray) : Value.read maxDepth b = (Value.reader maxDepth).run b := by
@@ -186,9 +186,9 @@ theorem read_refuses (maxDepth : Nat) (b : ByteArray) (e : ReadError) (h : Value
       (e.offset < b.size → ¬ Begins maxDepth (b.extract 0 (e.offset + 1))) := by
   sorry
 
-theorem read_render_sorted (v w : Value) :
+theorem render_text (v w : Value) :
     (∃ a b c t, v.render.toList = a ++ b ++ c ∧ Rfc8259.Ws a ∧ Rfc8259.Node b t ∧ Rfc8259.Ws c ∧ Rfc8259.Faithful t w) ↔
-      v.Distinct ∧ w = v.sorted := by
+      w = v := by
   sorry
 
 theorem render_no_control (v : Value) : ∀ c ∈ v.render.toList, mustEscape c = false := by
@@ -289,12 +289,12 @@ theorem codec_option {α : Type u} [ToValue α] [FromValue α] [NotNull α] (o :
   sorry
 
 theorem codec_extTreeMap {α : Type u} [ToValue α] [FromValue α] (m : Std.ExtTreeMap String α) :
-    toValue m = .table (m.toList.map fun (k, a) => (k, toValue a)).toArray ∧
+    toValue m = Value.tableOf (m.toList.map fun (k, a) => (k, toValue a)) ∧
       (∀ w : Value, fromValue? w = .ok m ↔
-        ∃ ms : Array (String × Value), w = .table ms ∧ ms.toList.mapM (fun (k, v) => (k, ·) <$> fromValue? v) = .ok m.toList) ∧
+        ∃ ms : Members none, w = .table ms ∧ ms.toList.mapM (fun (k, v) => (k, ·) <$> fromValue? v) = .ok m.toList) ∧
       ∀ w : Value, FromValue.view (α := Std.ExtTreeMap String α) w =
         match w with
-        | .table ms => .table (ms.map fun (k, v) => (k, FromValue.view (α := α) v))
+        | .table ms => .table (ms.map (FromValue.view (α := α)))
         | w => w := by
   sorry
 
@@ -369,33 +369,34 @@ theorem codec_dateTime : ExactCodec (fun d : DateTime => Value.string d.text) :=
   sorry
 
 theorem codec_point (p : Example.Point) :
-    toValue p = .table ((match p.label? with | none => #[] | some l => #[("label", toValue l)]) ++
-      #[("x", toValue p.x), ("y", toValue p.y)]) := by
+    toValue p = Value.tableOf ((match p.label? with | none => [] | some l => [("label", toValue l)]) ++
+      [("x", toValue p.x), ("y", toValue p.y)]) := by
   sorry
 
 theorem codec_shape (s : Example.Shape) :
     toValue s = (match s with
-      | .dot => .table #[("dot", .table #[])]
-      | .circle r => .table #[("circle", .table #[("radius", toValue r)])]
-      | .rect w h => .table #[("rect", .table #[("height", toValue h), ("width", toValue w)])]
-      | .scaled f inner => .table #[("scaled", .table #[("factor", toValue f), ("inner", toValue inner)])]) := by
+      | .dot => Value.tableOf [("dot", Value.tableOf [])]
+      | .circle r => Value.tableOf [("circle", Value.tableOf [("radius", toValue r)])]
+      | .rect w h => Value.tableOf [("rect", Value.tableOf [("height", toValue h), ("width", toValue w)])]
+      | .scaled f inner =>
+        Value.tableOf [("scaled", Value.tableOf [("factor", toValue f), ("inner", toValue inner)])]) := by
   sorry
 
 theorem codec_envelope (e : Example.Envelope) :
-    toValue e = .table (#[("id", toValue e.id)] ++
-      (match e.note? with | none => #[] | some none => #[("note", .null)] | some (some n) => #[("note", toValue n)]) ++
-      #[("shape", toValue e.shape)]) := by
+    toValue e = Value.tableOf ([("id", toValue e.id)] ++
+      (match e.note? with | none => [] | some none => [("note", .null)] | some (some n) => [("note", toValue n)]) ++
+      [("shape", toValue e.shape)]) := by
   sorry
 
 theorem codec_outline (o : Example.Outline) :
     toValue o = (match o with
-      | .item t => .table #[("item", .table #[("title", toValue t)])]
-      | .part t cs => .table #[("part", .table #[("children", toValue cs), ("title", toValue t)])]) := by
+      | .item t => Value.tableOf [("item", Value.tableOf [("title", toValue t)])]
+      | .part t cs => Value.tableOf [("part", Value.tableOf [("children", toValue cs), ("title", toValue t)])]) := by
   sorry
 
 theorem codec_thread (t : Example.Thread) :
-    toValue t = .table ((match t.reply? with | none => #[] | some r => #[("reply", toValue r)]) ++
-      #[("text", toValue t.text)]) := by
+    toValue t = Value.tableOf ((match t.reply? with | none => [] | some r => [("reply", toValue r)]) ++
+      [("text", toValue t.text)]) := by
   sorry
 
 theorem lawful_point :
@@ -403,8 +404,7 @@ theorem lawful_point :
       (∀ a : Example.Point, FromValue.view (α := Example.Point) (toValue a) = toValue a) ∧
       (∀ w : Value, (FromValue.view (α := Example.Point) w).Part w) ∧
       (∀ (b : Example.Point) (w : Value),
-          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Point) w)) ∧
-      ∀ a : Example.Point, (toValue a).isValid = true := by
+          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Point) w)) := by
   sorry
 
 theorem lawful_shape :
@@ -412,8 +412,7 @@ theorem lawful_shape :
       (∀ a : Example.Shape, FromValue.view (α := Example.Shape) (toValue a) = toValue a) ∧
       (∀ w : Value, (FromValue.view (α := Example.Shape) w).Part w) ∧
       (∀ (b : Example.Shape) (w : Value),
-          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Shape) w)) ∧
-      ∀ a : Example.Shape, (toValue a).isValid = true := by
+          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Shape) w)) := by
   sorry
 
 theorem lawful_envelope :
@@ -422,8 +421,7 @@ theorem lawful_envelope :
       (∀ a : Example.Envelope, FromValue.view (α := Example.Envelope) (toValue a) = toValue a) ∧
       (∀ w : Value, (FromValue.view (α := Example.Envelope) w).Part w) ∧
       (∀ (b : Example.Envelope) (w : Value),
-          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Envelope) w)) ∧
-      ∀ a : Example.Envelope, (toValue a).isValid = true := by
+          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Envelope) w)) := by
   sorry
 
 theorem lawful_outline :
@@ -431,8 +429,7 @@ theorem lawful_outline :
       (∀ a : Example.Outline, FromValue.view (α := Example.Outline) (toValue a) = toValue a) ∧
       (∀ w : Value, (FromValue.view (α := Example.Outline) w).Part w) ∧
       (∀ (b : Example.Outline) (w : Value),
-          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Outline) w)) ∧
-      ∀ a : Example.Outline, (toValue a).isValid = true := by
+          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Outline) w)) := by
   sorry
 
 theorem lawful_thread :
@@ -440,8 +437,7 @@ theorem lawful_thread :
       (∀ a : Example.Thread, FromValue.view (α := Example.Thread) (toValue a) = toValue a) ∧
       (∀ w : Value, (FromValue.view (α := Example.Thread) w).Part w) ∧
       (∀ (b : Example.Thread) (w : Value),
-          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Thread) w)) ∧
-      ∀ a : Example.Thread, (toValue a).isValid = true := by
+          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Thread) w)) := by
   sorry
 
 theorem view_point (w : Value) :
@@ -547,7 +543,7 @@ theorem lines_reset_rejects_unrestarted :
         finish := fun _ => none }) := by
   sorry
 
-theorem read_render_sorted_rejects_null : kill read_render_sorted (Value.render := fun _ => "null") := by
+theorem render_text_rejects_null : kill render_text (Value.render := fun _ => "null") := by
   sorry
 
 theorem render_no_control_rejects_newline : kill render_no_control (Value.render := fun _ => "\n") := by

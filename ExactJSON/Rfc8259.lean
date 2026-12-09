@@ -132,8 +132,8 @@ inductive Faithful : Tree → Value → Prop
   | number (v : Value) : Faithful (.number v) v
   | string {us : List Nat} {cs : List Char} : decodeUtf16 us = some cs → Faithful (.string us) (.string (String.ofList cs))
   | array {xs : List Tree} {vs : List Value} : FaithfulItems xs vs → Faithful (.array xs) (.array vs.toArray)
-  | object {fs : List (List Nat × Tree)} {ms sorted : List (String × Value)} : FaithfulFields fs ms →
-      sorted.Perm ms → (sorted.map (·.1)).Pairwise (· < ·) → Faithful (.object fs) (.table sorted.toArray)
+  | object {fs : List (List Nat × Tree)} {ms : List (String × Value)} {t : Members none} : FaithfulFields fs ms →
+      t.toList.Perm ms → Faithful (.object fs) (.table t)
 
 inductive FaithfulItems : List Tree → List Value → Prop
   | nil : FaithfulItems [] []
