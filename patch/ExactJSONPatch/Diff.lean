@@ -3,15 +3,17 @@ module
 public import ExactJSONPatch.Spec
 
 /-!
-The diff of two values: the patch that makes the first the second, by their structure. Two tables give, in the key
-order of the union of their keys, a `remove` for each key only in the first, an `add` for each key only in the second,
-and the diff of the two members, below the key, for each key in both. Two arrays give the diff of their items, below
-each index, up to the shorter length, then a `remove` for each further item of the first, from the highest index down,
-or an `add` for each further item of the second, in increasing order. Equal values give nothing, and any other two
-values the second in place of the first.
+The diff of two values: the patch that makes the first the second, by their structure, which is the canonical diff
+that the spec states (`Value.diffSpec`). Two tables give, for each key of the first in key order, the diff of the two
+members, below the key, or a `remove` of the key when the second lacks it; then an `add` for each member of the
+second whose key the first lacks, in key order. Two arrays give the diff of their items, below each index, up to the
+shorter length, then a `remove` for each further item of the first, from the highest index down, or an `add` for each
+further item of the second, in increasing order. Equal values give nothing, and any other two values the second in
+place of the first.
 
-The tables' members are merged in key order, as both tables hold them, so each member is visited once; and each part
-of the values once, so the diff takes time linear in the sizes of the values and of the patch.
+The tables' members are merged in key order, as both tables hold them, so each member is visited once, and the members
+of the second that the first lacks are collected as the merge passes them, to be added at the end; and each part of
+the values is visited once, so the diff takes time linear in the sizes of the values and of the patch.
 -/
 
 @[expose] public section
@@ -35,23 +37,24 @@ def removeItems (i : Nat) : Nat → List Operation
   | n + 1 => .remove ⟨[toString (i + n)]⟩ :: removeItems i n
 
 /-- The diff at the member of the key `k` of the first table, whose diff with a value is `d`, and at the members `ns`
-of the second table from the key `k` on: an `add` of each member of `ns` whose key is below `k`, then the diff at `k`,
-below it, when `ns` has the key `k`, and else a `remove` of it; then `rest`, the diff at the first table's members
-after `k`, of the members of `ns` left. -/
-def diffMember (k : String) (d : Value → List Operation) (rest : List (String × Value) → List Operation) :
-    List (String × Value) → List Operation
-  | [] => .remove ⟨[k]⟩ :: rest []
+of the second table from the key `k` on: the diff at `k`, below it, when `ns` has the key `k`, and else a `remove` of
+it; then `rest`, the diff at the first table's members after `k`, of the members of `ns` left. With the operations
+come the members of `ns` whose keys the first table lacks, in key order, which the diff adds at its end. -/
+def diffMember (k : String) (d : Value → List Operation)
+    (rest : List (String × Value) → List Operation × List (String × Value)) :
+    List (String × Value) → List Operation × List (String × Value)
+  | [] => let r := rest []; (.remove ⟨[k]⟩ :: r.1, r.2)
   | (l, v) :: ns =>
-    if k < l then .remove ⟨[k]⟩ :: rest ((l, v) :: ns)
-    else if l < k then .add ⟨[l]⟩ v :: diffMember k d rest ns
-    else (d v).map (·.under ⟨[k]⟩) ++ rest ns
+    if k < l then let r := rest ((l, v) :: ns); (.remove ⟨[k]⟩ :: r.1, r.2)
+    else if l < k then let r := diffMember k d rest ns; (r.1, (l, v) :: r.2)
+    else let r := rest ns; ((d v).map (·.under ⟨[k]⟩) ++ r.1, r.2)
 
 mutual
 
 /-- The diff of `a` and `b`, as a list of operations. -/
 def diffList : Value → Value → List Operation
   | .array ⟨xs⟩, .array ⟨ys⟩ => diffItems 0 xs ys
-  | .table ms, .table ns => diffMembers ms ns.toList
+  | .table ms, .table ns => let r := diffMembers ms ns.toList; r.1 ++ r.2.map fun m => .add ⟨[m.1]⟩ m.2
   | a, b => leafDiff a b
 
 /-- The diff of the items `xs` and `ys`, the first of each at the index `i`. -/
@@ -60,9 +63,10 @@ def diffItems : Nat → List Value → List Value → List Operation
   | i, [], ys => addItems i ys
   | i, _ :: xs, [] => removeItems i (xs.length + 1)
 
-/-- The diff of the members `ms` of a table and `ns` of another, both in key order. -/
-def diffMembers {lo : Option String} : Members lo → List (String × Value) → List Operation
-  | .nil, ns => ns.map fun m => .add ⟨[m.1]⟩ m.2
+/-- The diff at the members `ms` of a table and `ns` of another, both in key order: the operations at the keys of
+`ms`, and the members of `ns` whose keys `ms` lacks. -/
+def diffMembers {lo : Option String} : Members lo → List (String × Value) → List Operation × List (String × Value)
+  | .nil, ns => ([], ns)
   | .cons k _ u ms, ns => diffMember k (diffList u) (diffMembers ms) ns
 
 end

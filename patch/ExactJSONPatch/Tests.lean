@@ -51,6 +51,12 @@ def diffPatches (a b : String) : Bool :=
   | some v, some w => v.patch (v.diff w) == some w
   | _, _ => false
 
+/-- Whether the diff of the values of two JSON texts is the canonical diff that the spec states. -/
+def diffCanonical (a b : String) : Bool :=
+  match json? a, json? b with
+  | some v, some w => v.diff w == v.diffSpec w
+  | _, _ => false
+
 /-! ### JSON Pointer: the examples of RFC 6901, section 5, and refusals -/
 
 /-- The document of RFC 6901, section 5. -/
@@ -230,8 +236,12 @@ def rfc6901 : String :=
 
 /-! ### The diff of two values -/
 
--- Tables, in the key order of the union of their keys: a `remove` for a key only in the first, an `add` for a key
--- only in the second, and the diff below a key in both; nothing where they are the same.
+-- Tables: for each key of the first, in key order, the diff below the key when the second has it, and else a
+-- `remove`; then an `add` for each key only in the second, in key order, after them; nothing where they are the same.
+#guard diffs "{\"b\":[1,2,{\"c\":3}],\"c\":1,\"d\":true}" "{\"a\":4,\"b\":[1,5],\"d\":true,\"e\":5}" ==
+  some "[{\"op\":\"replace\",\"path\":\"/b/1\",\"value\":5},{\"op\":\"remove\",\"path\":\"/b/2\"},\
+    {\"op\":\"remove\",\"path\":\"/c\"},{\"op\":\"add\",\"path\":\"/a\",\"value\":4},\
+    {\"op\":\"add\",\"path\":\"/e\",\"value\":5}]"
 #guard diffs "{\"a\":1,\"b\":[1,2,{\"c\":3}],\"d\":true}" "{\"b\":[1,5],\"c\":4,\"d\":true}" ==
   some "[{\"op\":\"remove\",\"path\":\"/a\"},{\"op\":\"replace\",\"path\":\"/b/1\",\"value\":5},\
     {\"op\":\"remove\",\"path\":\"/b/2\"},{\"op\":\"add\",\"path\":\"/c\",\"value\":4}]"
@@ -287,6 +297,7 @@ def rfcPairs : List (String × String) := [
   ("{}", "{\"a\":{\"bb\":{}}}")]
 
 #guard rfcPairs.all fun (a, b) => diffPatches a b && diffPatches b a && diffPatches a a
+#guard rfcPairs.all fun (a, b) => diffCanonical a b && diffCanonical b a && diffCanonical a a
 
 /-! ### Random values -/
 
@@ -371,33 +382,11 @@ def randomOperation (v : Value) : StateM Nat Operation := do
   | 4 => return .copy p q
   | _ => return .test p (← randomValue 1)
 
-/-- The structural diff, computed another way, for comparison: with `fuel` above the depth of `a`, it compares two
-arrays index by index, and two tables key by key in the sorted union of their keys, looking each key up in both. -/
-def naiveDiff : (fuel : Nat) → Value → Value → List Operation
-  | 0, a, b => if a = b then [] else [.replace ⟨[]⟩ b]
-  | fuel + 1, a, b =>
-    if a = b then [] else
-    match a, b with
-    | .array ⟨xs⟩, .array ⟨ys⟩ =>
-      ((List.range (min xs.length ys.length)).flatMap fun i =>
-        (naiveDiff fuel xs[i]! ys[i]!).map (·.under ⟨[toString i]⟩)) ++
-      (((List.range xs.length).drop ys.length).reverse.map fun i => .remove ⟨[toString i]⟩) ++
-      ((List.range ys.length).drop xs.length).map fun i => .add ⟨[toString i]⟩ ys[i]!
-    | .table ms, .table ns =>
-      let union := (((ms.toList ++ ns.toList).map (·.1)).mergeSort fun k l => decide (k ≤ l)).eraseDups
-      union.flatMap fun k =>
-        match a.get? k, b.get? k with
-        | some u, some v => (naiveDiff fuel u v).map (·.under ⟨[k]⟩)
-        | some _, none => [.remove ⟨[k]⟩]
-        | none, some v => [.add ⟨[k]⟩ v]
-        | none, none => []
-    | _, _ => [.replace ⟨[]⟩ b]
-
 /-- The operations of the patch, written as a JSON Patch document and read back. -/
 def readBack (ops : Array Operation) : Option (Array Operation) := (readPatch (toValue ops).render).toOption
 
 /-- Random values and their random changes: the diff patches each into the other, is empty for a value and itself,
-is the structural diff, and is read back from its text; and the diff of a value with a part replaced is the diff of
+is the canonical diff, and is read back from its text; and the diff of a value with a part replaced is the diff of
 the part, below its place. -/
 @[tests] def randomDiffs : IO Unit := do
   let mut seed := 20261209
@@ -411,7 +400,7 @@ the part, below its place. -/
     SoftwareChallenge.holds (diff_patch a b) s!"diff_patch of {shown}"
     SoftwareChallenge.holds (diff_patch b a) s!"diff_patch of {b.render} and {a.render}"
     SoftwareChallenge.holds (diff_self a) s!"diff_self of {a.render}"
-    expect (a.diff b == (naiveDiff (a.depth + 1) a b).toArray) s!"the diff of {shown} is not the structural one"
+    SoftwareChallenge.holds (diff_eq a b) s!"diff_eq of {shown}"
     expect (readBack (a.diff b) == some (a.diff b)) s!"the diff of {shown} is not read back from its text"
     match hx : a.at? ⟨ts⟩, hb : a.replace? ⟨ts⟩ y with
     | some x, some c =>
@@ -455,8 +444,8 @@ turn, and the diff of what it makes with what it was made of undoes it. -/
       expect (v.patch (ops ++ w.diff v) == some v) s!"the patch {(toValue ops).render} of {v.render}, undone"
   expect (applied > 1000) s!"only {applied} of the random patches apply"
 
-/-- Values of 10⁵ items and of 10⁵ members are diffed, and the diff of values nested 1000 deep is one operation at
-the place where they differ. -/
+/-- Values of 10⁵ items and of 10⁵ members are diffed, each way, the members that only the second table has being
+added at the end, and the diff of values nested 1000 deep is one operation at the place where they differ. -/
 @[tests] def largeDiffs : IO Unit := do
   let n := 100000
   let xs := (List.range n).map fun (i : Nat) => Value.integer i
@@ -477,6 +466,14 @@ the place where they differ. -/
     else if i % 3 == 1 then none
     else some (Operation.replace ⟨[k]⟩ (.integer (-(i : Int))))
   expect ((Value.tableOf ms).diff (Value.tableOf ns) == expected.toArray) "the tables of 10⁵ members"
+  let replaced := sorted.filterMap fun k =>
+    let i := (k.drop 1).toNat!
+    if i % 3 == 2 then some (Operation.replace ⟨[k]⟩ (.integer i)) else none
+  let added := sorted.filterMap fun k =>
+    let i := (k.drop 1).toNat!
+    if i % 3 == 0 then some (Operation.add ⟨[k]⟩ (.integer i)) else none
+  expect ((Value.tableOf ns).diff (Value.tableOf ms) == (replaced ++ added).toArray)
+    "the tables of 10⁵ members, the other way"
   expect ((Value.tableOf ms).diff (Value.tableOf ms) == #[]) "the table and itself"
   let nested (k : Nat) (v : Value) : Value := (List.range k).foldl (fun v _ => .array #[v]) v
   expect ((nested 1000 (.integer 1)).diff (nested 1000 (.integer 2)) ==

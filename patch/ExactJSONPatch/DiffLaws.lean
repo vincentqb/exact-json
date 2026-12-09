@@ -7,14 +7,19 @@ meta import ExactJSON.Kill
 /-!
 The diff's laws. Each is proved by induction on the first value (`Value.induction`), as the diff recurses into it.
 
+The diff of two tables is known by lookups (`diffList_table_lookup`): at each member of the first, the merge does what
+the diff does by what the second holds at its key (`memberOps`), as the members of the second that the merge has
+passed are below the key (`diffMembers_ops`); and the members that it collects to add are those of the second whose
+keys the first lacks (`diffMembers_adds`). So the diff is the canonical diff, which looks each key up (`diff_eq`).
+
 The diff of a value with itself is empty (`diff_self`): each item, and each member, is diffed with itself.
 
 The diff patches the first value into the second (`diff_patch`). It is made of edits (`edits_diffList`), so an edit
 done below a token is the edit done to the part there (`patchList_under`). Two arrays: the diff below each index up to
 the shorter length makes each item the other's, and the further `add`s and `remove`s are each at the end, from the
-array that the items before make (`patchList_diffItems`). Two tables: the diff of their members holds the second's
-member at each key of either, as the merge reaches the key: at a key of only the first the member is removed, of only
-the second it is added, and of both it is patched (`merges_diffMembers`, `Merges`), and so is the second table.
+array that the items before make (`patchList_diffItems`). Two tables: at each key of the first, the member is patched
+into the second's, or removed when the second lacks the key, which leaves the second's members at the first's keys
+(`patchList_memberOps`); then the `add`s add the second's other members (`patchList_adds`).
 
 The diff of a value with a part replaced is the diff of the part, below its place (`diff_local`): one token down, the
 diff of the other parts of the container is empty, as they are the same (`diffList_replaceAt`).
@@ -30,7 +35,9 @@ namespace Value
 
 theorem diffList_array (xs ys : List Value) : (Value.array ⟨xs⟩).diffList (.array ⟨ys⟩) = diffItems 0 xs ys := rfl
 
-theorem diffList_table (ms ns : Members none) : (Value.table ms).diffList (.table ns) = diffMembers ms ns.toList := rfl
+theorem diffList_table (ms ns : Members none) :
+    (Value.table ms).diffList (.table ns) =
+      (diffMembers ms ns.toList).1 ++ (diffMembers ms ns.toList).2.map fun m => .add ⟨[m.1]⟩ m.2 := rfl
 
 theorem diffItems_cons (i : Nat) (x : Value) (xs : List Value) (y : Value) (ys : List Value) :
     diffItems i (x :: xs) (y :: ys) = (diffList x y).map (·.under ⟨[toString i]⟩) ++ diffItems (i + 1) xs ys := rfl
@@ -40,40 +47,40 @@ theorem diffItems_nil (i : Nat) (ys : List Value) : diffItems i [] ys = addItems
 theorem diffItems_cons_nil (i : Nat) (x : Value) (xs : List Value) :
     diffItems i (x :: xs) [] = removeItems i (xs.length + 1) := rfl
 
-theorem diffMembers_nil {lo : Option String} (ns : List (String × Value)) :
-    diffMembers (lo := lo) .nil ns = ns.map fun m => .add ⟨[m.1]⟩ m.2 := rfl
-
 theorem diffMembers_cons {lo : Option String} (k : String) (h : lo.all (· < k) = true) (u : Value)
     (ms : Members (some k)) (ns : List (String × Value)) :
     diffMembers (.cons k h u ms) ns = diffMember k (diffList u) (diffMembers ms) ns := rfl
 
-theorem diffMember_nil (k : String) (d : Value → List Operation) (rest : List (String × Value) → List Operation) :
-    diffMember k d rest [] = .remove ⟨[k]⟩ :: rest [] := rfl
+theorem diffMember_nil (k : String) (d : Value → List Operation)
+    (rest : List (String × Value) → List Operation × List (String × Value)) :
+    diffMember k d rest [] = (.remove ⟨[k]⟩ :: (rest []).1, (rest []).2) := rfl
 
 theorem diffMember_lt {k l : String} (h : k < l) (d : Value → List Operation)
-    (rest : List (String × Value) → List Operation) (v : Value) (ns : List (String × Value)) :
-    diffMember k d rest ((l, v) :: ns) = .remove ⟨[k]⟩ :: rest ((l, v) :: ns) := by
+    (rest : List (String × Value) → List Operation × List (String × Value)) (v : Value) (ns : List (String × Value)) :
+    diffMember k d rest ((l, v) :: ns) = (.remove ⟨[k]⟩ :: (rest ((l, v) :: ns)).1, (rest ((l, v) :: ns)).2) := by
   rw [diffMember, ite_eq_left h]
 
 theorem diffMember_gt {k l : String} (h : l < k) (d : Value → List Operation)
-    (rest : List (String × Value) → List Operation) (v : Value) (ns : List (String × Value)) :
-    diffMember k d rest ((l, v) :: ns) = .add ⟨[l]⟩ v :: diffMember k d rest ns := by
+    (rest : List (String × Value) → List Operation × List (String × Value)) (v : Value) (ns : List (String × Value)) :
+    diffMember k d rest ((l, v) :: ns) = ((diffMember k d rest ns).1, (l, v) :: (diffMember k d rest ns).2) := by
   rw [diffMember, ite_eq_right fun h' => Std.lt_irrefl (Std.lt_trans h h'), ite_eq_left h]
 
-theorem diffMember_self (k : String) (d : Value → List Operation) (rest : List (String × Value) → List Operation)
-    (v : Value) (ns : List (String × Value)) :
-    diffMember k d rest ((k, v) :: ns) = (d v).map (·.under ⟨[k]⟩) ++ rest ns := by
+theorem diffMember_self (k : String) (d : Value → List Operation)
+    (rest : List (String × Value) → List Operation × List (String × Value)) (v : Value) (ns : List (String × Value)) :
+    diffMember k d rest ((k, v) :: ns) = ((d v).map (·.under ⟨[k]⟩) ++ (rest ns).1, (rest ns).2) := by
   rw [diffMember, ite_eq_right Std.lt_irrefl, ite_eq_right Std.lt_irrefl]
 
-/-- The diff of an array with a value that is not an array is the diff of two values that hold no parts. -/
+/-- The diffs of an array with a value that is not an array are those of two values that hold no parts. -/
 theorem diffList_array_left (xs : List Value) (b : Value) :
-    (∃ ys, b = .array ⟨ys⟩) ∨ (Value.array ⟨xs⟩).diffList b = leafDiff (.array ⟨xs⟩) b := by
-  cases b <;> first | exact .inl ⟨_, rfl⟩ | exact .inr rfl
+    (∃ ys, b = .array ⟨ys⟩) ∨ ((Value.array ⟨xs⟩).diffList b = leafDiff (.array ⟨xs⟩) b ∧
+      (Value.array ⟨xs⟩).diffSpec b = if .array ⟨xs⟩ = b then #[] else #[.replace ⟨[]⟩ b]) := by
+  cases b <;> first | exact .inl ⟨_, rfl⟩ | exact .inr ⟨rfl, rfl⟩
 
-/-- The diff of a table with a value that is not a table is the diff of two values that hold no parts. -/
+/-- The diffs of a table with a value that is not a table are those of two values that hold no parts. -/
 theorem diffList_table_left (ms : Members none) (b : Value) :
-    (∃ ns, b = .table ns) ∨ (Value.table ms).diffList b = leafDiff (.table ms) b := by
-  cases b <;> first | exact .inl ⟨_, rfl⟩ | exact .inr rfl
+    (∃ ns, b = .table ns) ∨ ((Value.table ms).diffList b = leafDiff (.table ms) b ∧
+      (Value.table ms).diffSpec b = if .table ms = b then #[] else #[.replace ⟨[]⟩ b]) := by
+  cases b <;> first | exact .inl ⟨_, rfl⟩ | exact .inr ⟨rfl, rfl⟩
 
 /-! ### Induction on values -/
 
@@ -81,25 +88,27 @@ mutual
 
 private theorem induction_value {P : Value → Prop} (array : ∀ xs : List Value, (∀ x ∈ xs, P x) → P (.array ⟨xs⟩))
     (table : ∀ ms : Members none, (∀ m ∈ ms.toList, P m.2) → P (.table ms))
-    (leaf : ∀ a, (∀ b, a.diffList b = leafDiff a b) → P a) : ∀ a, P a
+    (leaf : ∀ a, (∀ b, a.diffList b = leafDiff a b ∧ a.diffSpec b = if a = b then #[] else #[.replace ⟨[]⟩ b]) →
+      P a) : ∀ a, P a
   | .array ⟨xs⟩ => array xs (induction_items array table leaf xs)
   | .table ms => table ms (induction_members array table leaf ms)
-  | .null => leaf _ fun b => by cases b <;> rfl
-  | .string _ => leaf _ fun b => by cases b <;> rfl
-  | .integer _ => leaf _ fun b => by cases b <;> rfl
-  | .decimal _ => leaf _ fun b => by cases b <;> rfl
-  | .boolean _ => leaf _ fun b => by cases b <;> rfl
+  | .null => leaf _ fun b => by cases b <;> exact ⟨rfl, rfl⟩
+  | .string _ => leaf _ fun b => by cases b <;> exact ⟨rfl, rfl⟩
+  | .integer _ => leaf _ fun b => by cases b <;> exact ⟨rfl, rfl⟩
+  | .decimal _ => leaf _ fun b => by cases b <;> exact ⟨rfl, rfl⟩
+  | .boolean _ => leaf _ fun b => by cases b <;> exact ⟨rfl, rfl⟩
 
 private theorem induction_items {P : Value → Prop} (array : ∀ xs : List Value, (∀ x ∈ xs, P x) → P (.array ⟨xs⟩))
     (table : ∀ ms : Members none, (∀ m ∈ ms.toList, P m.2) → P (.table ms))
-    (leaf : ∀ a, (∀ b, a.diffList b = leafDiff a b) → P a) : ∀ xs : List Value, ∀ x ∈ xs, P x
+    (leaf : ∀ a, (∀ b, a.diffList b = leafDiff a b ∧ a.diffSpec b = if a = b then #[] else #[.replace ⟨[]⟩ b]) →
+      P a) : ∀ xs : List Value, ∀ x ∈ xs, P x
   | [] => fun _ h => nomatch h
   | x :: xs => List.forall_mem_cons.mpr ⟨induction_value array table leaf x, induction_items array table leaf xs⟩
 
 private theorem induction_members {P : Value → Prop} (array : ∀ xs : List Value, (∀ x ∈ xs, P x) → P (.array ⟨xs⟩))
     (table : ∀ ms : Members none, (∀ m ∈ ms.toList, P m.2) → P (.table ms))
-    (leaf : ∀ a, (∀ b, a.diffList b = leafDiff a b) → P a) : ∀ {lo : Option String} (ms : Members lo),
-    ∀ m ∈ ms.toList, P m.2
+    (leaf : ∀ a, (∀ b, a.diffList b = leafDiff a b ∧ a.diffSpec b = if a = b then #[] else #[.replace ⟨[]⟩ b]) →
+      P a) : ∀ {lo : Option String} (ms : Members lo), ∀ m ∈ ms.toList, P m.2
   | _, .nil => fun _ h => nomatch h
   | _, .cons _ _ v ms =>
     List.forall_mem_cons.mpr ⟨induction_value array table leaf v, induction_members array table leaf ms⟩
@@ -107,12 +116,190 @@ private theorem induction_members {P : Value → Prop} (array : ∀ xs : List Va
 end
 
 /-- Induction on values, as the diff recurses: what holds of each item of an array holds of the array, what holds of
-the value of each member of a table holds of the table, and it holds of each value whose diff with any other is the
-diff of two values that hold no parts. -/
+the value of each member of a table holds of the table, and it holds of each value whose diffs with any other are
+those of two values that hold no parts. -/
 theorem induction {P : Value → Prop} (array : ∀ xs : List Value, (∀ x ∈ xs, P x) → P (.array ⟨xs⟩))
     (table : ∀ ms : Members none, (∀ m ∈ ms.toList, P m.2) → P (.table ms))
-    (leaf : ∀ a, (∀ b, a.diffList b = leafDiff a b) → P a) (a : Value) : P a :=
+    (leaf : ∀ a, (∀ b, a.diffList b = leafDiff a b ∧ a.diffSpec b = if a = b then #[] else #[.replace ⟨[]⟩ b]) →
+      P a) (a : Value) : P a :=
   induction_value array table leaf a
+
+/-! ### The diff of two tables, by lookups -/
+
+/-- What the diff does at the member of the key `k` of the first table, whose diff with a value is `d`, by what the
+second holds at `k`: the diff with it, below `k`, or a `remove` of `k` when the second holds nothing there. -/
+def memberOps (k : String) (d : Value → List Operation) : Option Value → List Operation
+  | some y => (d y).map (·.under ⟨[k]⟩)
+  | none => [.remove ⟨[k]⟩]
+
+/-- The merge at a member `(k, u)` of the first table, before the members `rk`, from members `L` of the second that
+agree with `N` at the keys of the first: at each member, what the diff does by what `N` holds at its key. -/
+theorem diffMember_ops {k : String} {u : Value} {rk N : List (String × Value)} (hk : ∀ m ∈ rk, k < m.1)
+    {rest : List (String × Value) → List Operation × List (String × Value)}
+    (hrest : ∀ L, (L.map (·.1)).Pairwise (· < ·) → (∀ m ∈ rk, L.lookup m.1 = N.lookup m.1) →
+      (rest L).1 = rk.flatMap fun m => memberOps m.1 (diffList m.2) (N.lookup m.1)) :
+    ∀ L, (L.map (·.1)).Pairwise (· < ·) → (∀ m ∈ (k, u) :: rk, L.lookup m.1 = N.lookup m.1) →
+      (diffMember k (diffList u) rest L).1 =
+        ((k, u) :: rk).flatMap fun m => memberOps m.1 (diffList m.2) (N.lookup m.1)
+  | [], _, h => by
+    rw [diffMember_nil, List.flatMap_cons, ← h (k, u) List.mem_cons_self,
+      hrest [] List.Pairwise.nil fun m hm => h m (List.mem_cons_of_mem _ hm)]
+    rfl
+  | (l, v) :: L, hs, h => by
+    have hs' : (L.map (·.1)).Pairwise (· < ·) := (List.pairwise_cons.mp hs).2
+    have hl : ∀ m ∈ L, l < m.1 := fun m hm => (List.pairwise_cons.mp hs).1 m.1 (List.mem_map_of_mem hm)
+    rcases Std.lt_trichotomy k l with hkl | rfl | hlk
+    · -- The key `k` is only in the first table: it is removed.
+      have hkn : ((l, v) :: L).lookup k = none := lookup_eq_none_of_lt fun m hm =>
+        (List.mem_cons.mp hm).elim (fun e => by rw [e]; exact hkl) fun hm => Std.lt_trans hkl (hl m hm)
+      rw [diffMember_lt hkl, List.flatMap_cons, ← h (k, u) List.mem_cons_self, hkn,
+        hrest _ hs fun m hm => h m (List.mem_cons_of_mem _ hm)]
+      rfl
+    · -- The key `k` is in both tables: the diff of the two members, below it.
+      rw [diffMember_self, List.flatMap_cons, ← h (k, u) List.mem_cons_self, List.lookup_cons_self,
+        hrest L hs' fun m hm => by
+          rw [← h m (List.mem_cons_of_mem _ hm), lookup_cons_ne (Std.ne_of_lt (hk m hm)).symm]]
+      rfl
+    · -- The key `l` is only in the second table: the merge passes it.
+      rw [diffMember_gt hlk]
+      exact diffMember_ops hk hrest L hs' fun m hm => by
+        have e : m.1 ≠ l := (Std.ne_of_lt ((List.mem_cons.mp hm).elim (fun e => by rw [e]; exact hlk)
+          fun hm => Std.lt_trans hlk (hk m hm))).symm
+        rw [← h m hm, lookup_cons_ne e]
+
+/-- The merge of the members `ms` of the first table, from members `L` of the second that agree with `N` at the keys
+of `ms`: at each member of `ms`, what the diff does by what `N` holds at its key. -/
+theorem diffMembers_ops : ∀ {lo : Option String} (ms : Members lo) (N L : List (String × Value)),
+    (L.map (·.1)).Pairwise (· < ·) → (∀ m ∈ ms.toList, L.lookup m.1 = N.lookup m.1) →
+    (diffMembers ms L).1 = ms.toList.flatMap fun m => memberOps m.1 (diffList m.2) (N.lookup m.1)
+  | _, .nil, _, _, _, _ => rfl
+  | _, .cons k _ u ms, N, L, hs, h => by
+    rw [diffMembers_cons]
+    exact diffMember_ops (fun m hm => of_decide_eq_true (Members.toList_above ms m hm))
+      (fun L' hs' h' => diffMembers_ops ms N L' hs' h') L hs h
+
+/-- The members that the merge at a member `(k, u)` of the first table, before the members `rk`, collects from the
+members `L` of the second: those whose keys the first lacks. -/
+theorem diffMember_adds {k : String} {u : Value} {rk : List (String × Value)} (hk : ∀ m ∈ rk, k < m.1)
+    (d : Value → List Operation) {rest : List (String × Value) → List Operation × List (String × Value)}
+    (hrest : ∀ L, (L.map (·.1)).Pairwise (· < ·) → (rest L).2 = L.filter fun m => (rk.lookup m.1).isNone) :
+    ∀ L, (L.map (·.1)).Pairwise (· < ·) →
+      (diffMember k d rest L).2 = L.filter fun m => (((k, u) :: rk).lookup m.1).isNone
+  | [], _ => by rw [diffMember_nil, hrest [] List.Pairwise.nil]; rfl
+  | (l, v) :: L, hs => by
+    have hs' : (L.map (·.1)).Pairwise (· < ·) := (List.pairwise_cons.mp hs).2
+    have hl : ∀ m ∈ L, l < m.1 := fun m hm => (List.pairwise_cons.mp hs).1 m.1 (List.mem_map_of_mem hm)
+    rcases Std.lt_trichotomy k l with hkl | rfl | hlk
+    · rw [diffMember_lt hkl, hrest _ hs]
+      refine List.filter_congr fun m hm => ?_
+      have : k < m.1 := (List.mem_cons.mp hm).elim (fun e => by rw [e]; exact hkl) fun hm => Std.lt_trans hkl (hl m hm)
+      rw [lookup_cons_ne (Std.ne_of_lt this).symm]
+    · rw [diffMember_self, hrest L hs', List.filter_cons, List.lookup_cons_self, Option.isNone_some,
+        ite_eq_right Bool.false_ne_true]
+      refine List.filter_congr fun m hm => ?_
+      rw [lookup_cons_ne (Std.ne_of_lt (hl m hm)).symm]
+    · have hn : ((k, u) :: rk).lookup l = none := lookup_eq_none_of_lt fun m hm =>
+        (List.mem_cons.mp hm).elim (fun e => by rw [e]; exact hlk) fun hm => Std.lt_trans hlk (hk m hm)
+      rw [diffMember_gt hlk, diffMember_adds hk d hrest L hs', List.filter_cons, hn]
+      rfl
+
+/-- The members that the merge of the members `ms` of the first table collects from the members `L` of the second:
+those whose keys `ms` lacks. -/
+theorem diffMembers_adds : ∀ {lo : Option String} (ms : Members lo) (L : List (String × Value)),
+    (L.map (·.1)).Pairwise (· < ·) → (diffMembers ms L).2 = L.filter fun m => (ms.toList.lookup m.1).isNone
+  | _, .nil, L, _ => (List.filter_eq_self.mpr fun _ _ => rfl).symm
+  | _, .cons k _ u ms, L, hs => by
+    rw [diffMembers_cons]
+    exact diffMember_adds (fun m hm => of_decide_eq_true (Members.toList_above ms m hm)) _
+      (fun L' hs' => diffMembers_adds ms L' hs') L hs
+
+/-- The diff of two tables, by lookups: at each member of the first, what the diff does by what the second holds at
+its key, then an `add` of each member of the second whose key the first lacks. -/
+theorem diffList_table_lookup (ms ns : Members none) :
+    (Value.table ms).diffList (.table ns) =
+      (ms.toList.flatMap fun m => memberOps m.1 (diffList m.2) (ns.toList.lookup m.1)) ++
+        (ns.toList.filter fun m => (ms.toList.lookup m.1).isNone).map fun m => .add ⟨[m.1]⟩ m.2 := by
+  rw [diffList_table, diffMembers_ops ms ns.toList ns.toList (Members.toList_sorted ns) fun _ _ => rfl,
+    diffMembers_adds ms ns.toList (Members.toList_sorted ns)]
+
+/-! ### The diff is the canonical diff -/
+
+theorem diffSpec_table (ms ns : Members none) :
+    (Value.table ms).diffSpec (.table ns) = membersDiff ms ns ++
+      ((ns.toList.filter fun m => (ms.toList.lookup m.1).isNone).map fun m => Operation.add ⟨[m.1]⟩ m.2).toArray :=
+  rfl
+
+theorem toList_leaf (a b : Value) :
+    (if a = b then #[] else #[.replace ⟨[]⟩ b] : Array Operation).toList = leafDiff a b := by
+  unfold leafDiff
+  split <;> rfl
+
+theorem removeItems_eq (i : Nat) :
+    ∀ n, removeItems i n = (List.range n).reverse.map fun j => .remove ⟨[toString (i + j)]⟩
+  | 0 => rfl
+  | n + 1 => by rw [removeItems, removeItems_eq i n, List.range_succ, List.reverse_append]; rfl
+
+theorem addItems_eq : ∀ (i : Nat) (ys : List Value),
+    addItems i ys = ((List.range ys.length).zip ys).map fun (j, y) => .add ⟨[toString (i + j)]⟩ y
+  | _, [] => rfl
+  | i, y :: ys => by
+    rw [addItems, addItems_eq (i + 1) ys, List.length_cons, List.range_succ_eq_map, List.zip_cons_cons, List.map_cons,
+      List.zip_map_left, List.map_map]
+    refine congrArg _ (List.map_congr_left fun p _ => ?_)
+    obtain ⟨j, z⟩ := p
+    show Operation.add ⟨[toString (i + 1 + j)]⟩ z = .add ⟨[toString (i + (j + 1))]⟩ z
+    rw [Nat.add_right_comm, Nat.add_assoc]
+
+theorem diffItems_eq {xs : List Value} (h : ∀ x ∈ xs, ∀ b, x.diffList b = (x.diffSpec b).toList) :
+    ∀ i ys, diffItems i xs ys = (itemsDiff i xs ys).toList := by
+  induction xs with
+  | nil =>
+    intro i ys
+    cases ys with
+    | nil => rfl
+    | cons y ys => rw [diffItems_nil, addItems_eq]; rfl
+  | cons x xs ih =>
+    intro i ys
+    cases ys with
+    | nil => rw [diffItems_cons_nil, removeItems_eq]; rfl
+    | cons y ys =>
+      rw [diffItems_cons, h x List.mem_cons_self y, ih (fun z hz => h z (List.mem_cons_of_mem _ hz)) (i + 1) ys]
+      show _ = ((Value.diffSpec x y).map (·.under ⟨[toString i]⟩) ++ itemsDiff (i + 1) xs ys).toList
+      rw [Array.toList_append, Array.toList_map]
+
+theorem toList_membersDiff : ∀ {lo : Option String} (ms : Members lo) (ns : Members none),
+    (membersDiff ms ns).toList =
+      ms.toList.flatMap fun m => memberOps m.1 (fun b => (m.2.diffSpec b).toList) (ns.toList.lookup m.1)
+  | _, .nil, _ => rfl
+  | _, .cons k _ x ms, ns => by
+    rw [membersDiff, Array.toList_append, toList_membersDiff ms ns]
+    show _ = memberOps k (fun b => (x.diffSpec b).toList) (ns.toList.lookup k) ++ _
+    congr 1
+    rw [show (Value.table ns).get? k = ns.toList.lookup k from rfl]
+    cases ns.toList.lookup k with
+    | some y => exact Array.toList_map
+    | none => rfl
+
+theorem flatMap_congr {α β : Type} {f g : α → List β} : ∀ {l : List α}, (∀ a ∈ l, f a = g a) →
+    l.flatMap f = l.flatMap g
+  | [], _ => rfl
+  | a :: l, h => by
+    rw [List.flatMap_cons, List.flatMap_cons, h a List.mem_cons_self,
+      flatMap_congr fun b hb => h b (List.mem_cons_of_mem _ hb)]
+
+/-- The diff of two values is the canonical one, as a list. -/
+theorem diffList_eq : ∀ a b : Value, a.diffList b = (a.diffSpec b).toList :=
+  induction (P := fun a => ∀ b, a.diffList b = (a.diffSpec b).toList)
+    (fun xs ih b => by
+      rcases diffList_array_left xs b with ⟨ys, rfl⟩ | ⟨h, h'⟩
+      · exact diffItems_eq ih 0 ys
+      · rw [h, h', toList_leaf])
+    (fun ms ih b => by
+      rcases diffList_table_left ms b with ⟨ns, rfl⟩ | ⟨h, h'⟩
+      · rw [diffList_table_lookup, diffSpec_table, Array.toList_append, toList_membersDiff, List.toList_toArray]
+        exact congrArg (· ++ _) (flatMap_congr fun m hm => by rw [funext (ih m hm)])
+      · rw [h, h', toList_leaf])
+    (fun a h b => by rw [(h b).1, (h b).2, toList_leaf])
 
 /-! ### The diff of a value with itself -/
 
@@ -125,23 +312,23 @@ theorem diffItems_self_of {xs : List Value} (h : ∀ x ∈ xs, x.diffList x = []
     rfl
 
 theorem diffMembers_self_of : ∀ {lo : Option String} (ms : Members lo), (∀ m ∈ ms.toList, m.2.diffList m.2 = []) →
-    diffMembers ms ms.toList = []
+    diffMembers ms ms.toList = ([], [])
   | _, .nil, _ => rfl
   | _, .cons k hk u ms, h => by
-    show diffMembers (.cons k hk u ms) ((k, u) :: ms.toList) = []
+    show diffMembers (.cons k hk u ms) ((k, u) :: ms.toList) = ([], [])
     rw [diffMembers_cons, diffMember_self, h (k, u) List.mem_cons_self,
       diffMembers_self_of ms fun m hm => h m (List.mem_cons_of_mem _ hm)]
     rfl
 
 theorem diffList_self : ∀ a : Value, a.diffList a = [] :=
   induction (fun xs ih => by rw [diffList_array]; exact diffItems_self_of ih 0)
-    (fun ms ih => by rw [diffList_table]; exact diffMembers_self_of ms ih)
-    (fun a h => by rw [h a, leafDiff, ite_eq_left rfl])
+    (fun ms ih => by rw [diffList_table, diffMembers_self_of ms ih]; rfl)
+    (fun a h => by rw [(h a).1, leafDiff, ite_eq_left rfl])
 
 theorem diffItems_self (xs : List Value) (i : Nat) : diffItems i xs xs = [] :=
   diffItems_self_of (fun x _ => diffList_self x) i
 
-theorem diffMembers_self {lo : Option String} (ms : Members lo) : diffMembers ms ms.toList = [] :=
+theorem diffMembers_self {lo : Option String} (ms : Members lo) : diffMembers ms ms.toList = ([], []) :=
   diffMembers_self_of ms fun m _ => diffList_self m.2
 
 /-! ### A diff is made of edits -/
@@ -189,57 +376,31 @@ theorem edits_diffItems {xs : List Value} (h : ∀ x ∈ xs, ∀ b, ∀ op ∈ x
       · exact edits_map_under (h x List.mem_cons_self y) _ op hop
       · exact ih (fun z hz => h z (List.mem_cons_of_mem _ hz)) (i + 1) ys op hop
 
-theorem edits_diffMember (k : String) {d : Value → List Operation} {rest : List (String × Value) → List Operation}
-    (hd : ∀ b, ∀ op ∈ d b, op.Edit) (hr : ∀ ns, ∀ op ∈ rest ns, op.Edit) :
-    ∀ ns, ∀ op ∈ diffMember k d rest ns, op.Edit
-  | [] => by
-    rw [diffMember_nil]
-    intro op hop
-    rcases List.mem_cons.mp hop with rfl | hop
-    · exact List.cons_ne_nil _ _
-    · exact hr [] op hop
-  | (l, v) :: ns => by
-    rcases Std.lt_trichotomy k l with h | rfl | h
-    · rw [diffMember_lt h]
-      intro op hop
-      rcases List.mem_cons.mp hop with rfl | hop
-      · exact List.cons_ne_nil _ _
-      · exact hr _ op hop
-    · rw [diffMember_self]
-      intro op hop
-      rcases List.mem_append.mp hop with hop | hop
-      · exact edits_map_under (hd v) _ op hop
-      · exact hr ns op hop
-    · rw [diffMember_gt h]
-      intro op hop
-      rcases List.mem_cons.mp hop with rfl | hop
-      · exact List.cons_ne_nil _ _
-      · exact edits_diffMember k hd hr ns op hop
-
-theorem edits_diffMembers : ∀ {lo : Option String} (ms : Members lo),
-    (∀ m ∈ ms.toList, ∀ b, ∀ op ∈ m.2.diffList b, op.Edit) → ∀ ns, ∀ op ∈ diffMembers ms ns, op.Edit
-  | _, .nil, _, ns => by
-    rw [diffMembers_nil]
-    intro op hop
-    obtain ⟨m, -, rfl⟩ := List.mem_map.mp hop
+theorem edits_memberOps (k : String) {d : Value → List Operation} (hd : ∀ b, ∀ op ∈ d b, op.Edit) :
+    ∀ w, ∀ op ∈ memberOps k d w, op.Edit
+  | some y => edits_map_under (hd y) _
+  | none => fun op h => by
+    rw [List.mem_singleton.mp h]
     exact List.cons_ne_nil _ _
-  | _, .cons k _ u ms, h, ns => by
-    rw [diffMembers_cons]
-    exact edits_diffMember k (h (k, u) List.mem_cons_self)
-      (edits_diffMembers ms fun m hm => h m (List.mem_cons_of_mem _ hm)) ns
 
 /-- The diff of two values is made of edits. -/
 theorem edits_diffList : ∀ a b : Value, ∀ op ∈ a.diffList b, op.Edit :=
   induction (P := fun a => ∀ b, ∀ op ∈ a.diffList b, op.Edit)
     (fun xs ih b => by
-      rcases diffList_array_left xs b with ⟨ys, rfl⟩ | h
+      rcases diffList_array_left xs b with ⟨ys, rfl⟩ | ⟨h, -⟩
       · rw [diffList_array]; exact edits_diffItems ih 0 ys
       · rw [h]; exact edits_leafDiff _ _)
     (fun ms ih b => by
-      rcases diffList_table_left ms b with ⟨ns, rfl⟩ | h
-      · rw [diffList_table]; exact edits_diffMembers ms ih ns.toList
+      rcases diffList_table_left ms b with ⟨ns, rfl⟩ | ⟨h, -⟩
+      · rw [diffList_table_lookup]
+        intro op hop
+        rcases List.mem_append.mp hop with hop | hop
+        · obtain ⟨m, hm, hop⟩ := List.mem_flatMap.mp hop
+          exact edits_memberOps m.1 (ih m hm) _ op hop
+        · obtain ⟨m, -, rfl⟩ := List.mem_map.mp hop
+          exact List.cons_ne_nil _ _
       · rw [h]; exact edits_leafDiff _ _)
-    (fun a h b => by rw [h b]; exact edits_leafDiff a b)
+    (fun a h b => by rw [(h b).1]; exact edits_leafDiff a b)
 
 /-! ### The diff patches the first value into the second: arrays -/
 
@@ -324,19 +485,6 @@ theorem patchList_diffItems : ∀ (xs : List Value), (∀ x ∈ xs, ∀ b, x.pat
 
 /-! ### The diff patches the first value into the second: tables -/
 
-theorem lookup_eq_none_of_isSome {l : List (String × Value)} {a b : String} (h₁ : l.lookup a = none)
-    (h₂ : (l.lookup b).isSome) : b ≠ a := fun e => by
-  rw [e, h₁] at h₂
-  cases h₂
-
-/-- The patch `ops` applied to a table `T` that holds the members `ms`, and none of the keys of `ns` that `ms` does
-not have, holds at each key of `ms` or `ns` what `ns` holds there, and elsewhere what `T` holds. -/
-def Merges (ms ns : List (String × Value)) (ops : List Operation) : Prop :=
-  ∀ T : Members none, (∀ m ∈ ms, T.toList.lookup m.1 = some m.2) →
-    (∀ k, ms.lookup k = none → (ns.lookup k).isSome → T.toList.lookup k = none) →
-    ∃ T' : Members none, (Value.table T).patchList ops = some (.table T') ∧
-      ∀ k, T'.toList.lookup k = if (ms.lookup k).isSome ∨ (ns.lookup k).isSome then ns.lookup k else T.toList.lookup k
-
 theorem lookup_tableOf_cons (T : Members none) (l : String) (v : Value) :
     ∃ T1 : Members none, Value.tableOf ((l, v) :: T.toList) = .table T1 ∧
       ∀ k, T1.toList.lookup k = if k = l then some v else T.toList.lookup k := by
@@ -345,142 +493,97 @@ theorem lookup_tableOf_cons (T : Members none) (l : String) (v : Value) :
   have := get?_tableOf_cons l v T.toList k
   rwa [hT1] at this
 
-theorem merges_adds : ∀ (ns : List (String × Value)), (ns.map (·.1)).Pairwise (· < ·) →
-    Merges [] ns (ns.map fun m => .add ⟨[m.1]⟩ m.2)
-  | [], _ => fun T _ _ => ⟨T, rfl, fun k => by simp⟩
-  | (l, v) :: ns, hs => fun T _ hB => by
-    have hs' : (ns.map (·.1)).Pairwise (· < ·) := (List.pairwise_cons.mp hs).2
-    have hnl : ns.lookup l = none :=
-      lookup_eq_none_of_lt fun m hm => (List.pairwise_cons.mp hs).1 m.1 (List.mem_map_of_mem hm)
-    obtain ⟨T1, hT1, h1⟩ := lookup_tableOf_cons T l v
-    obtain ⟨T', hp, hT'⟩ := merges_adds ns hs' T1 (fun _ h => nomatch h) fun k' _ hn => by
-      have e : k' ≠ l := lookup_eq_none_of_isSome hnl hn
-      rw [h1, ite_eq_right e]
-      exact hB k' rfl (by rw [lookup_cons_ne e]; exact hn)
-    refine ⟨T', ?_, fun k' => ?_⟩
-    · simp only [List.map_cons]
-      rw [patchList_cons, apply_add_table, Option.bind_some, hT1, hp]
-    · rw [hT', h1]
-      by_cases e : k' = l
-      · subst e
-        rw [hnl, List.lookup_cons_self]
-        simp
-      · rw [ite_eq_right e, lookup_cons_ne e]
-
-theorem merges_diffMember {k : String} {u : Value} {rk : List (String × Value)} (hk : ∀ m ∈ rk, k < m.1)
-    (hu : ∀ b, u.patchList (u.diffList b) = some b) {rest : List (String × Value) → List Operation}
-    (hrest : ∀ ns, (ns.map (·.1)).Pairwise (· < ·) → Merges rk ns (rest ns)) :
-    ∀ ns, (ns.map (·.1)).Pairwise (· < ·) → Merges ((k, u) :: rk) ns (diffMember k (diffList u) rest ns)
-  | [], _ => fun T hA _ => by
-    have hrk : rk.lookup k = none := lookup_eq_none_of_lt hk
-    obtain ⟨T1, hp1, h1⟩ := apply_remove_table (hA (k, u) List.mem_cons_self)
-    obtain ⟨T', hp, hT'⟩ := hrest [] List.Pairwise.nil T1
-      (fun m hm => by rw [h1, ite_eq_right (Std.ne_of_lt (hk m hm)).symm]; exact hA m (List.mem_cons_of_mem _ hm))
-      (fun _ _ h => nomatch h)
-    refine ⟨T', by rw [diffMember_nil, patchList_cons, hp1, Option.bind_some, hp], fun k' => ?_⟩
-    rw [hT', h1]
+/-- What the diff does at the members `M` of the first table, from a table `T` that holds them, patches `T` into a
+table that holds at each key of `M` what `N`, the second, holds there, and elsewhere what `T` holds. -/
+theorem patchList_memberOps {N : List (String × Value)} : ∀ (M : List (String × Value)),
+    (M.map (·.1)).Pairwise (· < ·) → (∀ m ∈ M, ∀ b, m.2.patchList (m.2.diffList b) = some b) →
+    ∀ T : Members none, (∀ m ∈ M, T.toList.lookup m.1 = some m.2) →
+    ∃ T' : Members none,
+      (Value.table T).patchList (M.flatMap fun m => memberOps m.1 (diffList m.2) (N.lookup m.1)) = some (.table T') ∧
+        ∀ k, T'.toList.lookup k = if (M.lookup k).isSome then N.lookup k else T.toList.lookup k
+  | [], _, _, T, _ => ⟨T, rfl, fun _ => rfl⟩
+  | (k, u) :: M, hs, hu, T, hT => by
+    have hM : ∀ m ∈ M, k < m.1 := fun m hm => (List.pairwise_cons.mp hs).1 m.1 (List.mem_map_of_mem hm)
+    have hku : T.toList.lookup k = some u := hT (k, u) List.mem_cons_self
+    -- At `k`, the member is patched into what `N` holds there, or removed when `N` holds nothing there.
+    obtain ⟨T1, hp1, h1⟩ : ∃ T1 : Members none,
+        (Value.table T).patchList (memberOps k (diffList u) (N.lookup k)) = some (.table T1) ∧
+          ∀ k', T1.toList.lookup k' = if k' = k then N.lookup k else T.toList.lookup k' := by
+      cases N.lookup k with
+      | none =>
+        obtain ⟨T1, hp, h⟩ := apply_remove_table hku
+        exact ⟨T1, by rw [memberOps, patchList_cons, hp]; rfl, h⟩
+      | some y =>
+        obtain ⟨T1, hT1, h⟩ := lookup_tableOf_cons T k y
+        refine ⟨T1, ?_, h⟩
+        rw [memberOps, patchList_under (edits_diffList u y) (show (Value.table T).child? k = some u from hku),
+          hu (k, u) List.mem_cons_self y, Option.bind_some, replaceAt?_table, hku, ← hT1]
+        rfl
+    obtain ⟨T', hp, hT'⟩ := patchList_memberOps M (List.pairwise_cons.mp hs).2
+      (fun m hm => hu m (List.mem_cons_of_mem _ hm)) T1
+      (fun m hm => by rw [h1, ite_eq_right (Std.ne_of_lt (hM m hm)).symm]; exact hT m (List.mem_cons_of_mem _ hm))
+    refine ⟨T', by rw [List.flatMap_cons, patchList_append, hp1, Option.bind_some, hp], fun k' => ?_⟩
+    rw [hT', h1, lookup_cons]
     by_cases e : k' = k
     · subst e
-      rw [hrk, List.lookup_cons_self]
-      simp
-    · rw [ite_eq_right e, lookup_cons_ne e]
-  | (l, v) :: ns, hs => fun T hA hB => by
-    have hs' : (ns.map (·.1)).Pairwise (· < ·) := (List.pairwise_cons.mp hs).2
-    have hl : ∀ m ∈ ns, l < m.1 := fun m hm => (List.pairwise_cons.mp hs).1 m.1 (List.mem_map_of_mem hm)
-    have hrk : rk.lookup k = none := lookup_eq_none_of_lt hk
-    have hku : T.toList.lookup k = some u := hA (k, u) List.mem_cons_self
-    rcases Std.lt_trichotomy k l with hkl | rfl | hlk
-    · -- The key `k` is only in the first table: it is removed.
-      have hkn : ((l, v) :: ns).lookup k = none := lookup_eq_none_of_lt fun m hm =>
-        (List.mem_cons.mp hm).elim (fun e => by rw [e]; exact hkl) fun hm => Std.lt_trans hkl (hl m hm)
-      obtain ⟨T1, hp1, h1⟩ := apply_remove_table hku
-      obtain ⟨T', hp, hT'⟩ := hrest ((l, v) :: ns) hs T1
-        (fun m hm => by rw [h1, ite_eq_right (Std.ne_of_lt (hk m hm)).symm]; exact hA m (List.mem_cons_of_mem _ hm))
-        (fun k' hk' hn => by
-          rw [h1]
-          by_cases e : k' = k
-          · rw [ite_eq_left e]
-          · rw [ite_eq_right e]
-            exact hB k' (by rw [lookup_cons_ne e, hk']) hn)
-      refine ⟨T', by rw [diffMember_lt hkl, patchList_cons, hp1, Option.bind_some, hp], fun k' => ?_⟩
-      rw [hT', h1]
-      by_cases e : k' = k
-      · subst e
-        rw [hrk, hkn, List.lookup_cons_self]
-        simp
-      · rw [ite_eq_right e, lookup_cons_ne e]
-    · -- The key `k` is in both tables: its member is patched by the diff of the two.
-      have hkn : ns.lookup k = none := lookup_eq_none_of_lt hl
-      obtain ⟨T1, hT1, h1⟩ := lookup_tableOf_cons T k v
-      have hc : (Value.table T).child? k = some u := hku
-      have hr : (Value.table T).replaceAt? k v = some (.table T1) := by
-        rw [replaceAt?_table, hku, ← hT1]
-        rfl
-      obtain ⟨T', hp, hT'⟩ := hrest ns hs' T1
-        (fun m hm => by rw [h1, ite_eq_right (Std.ne_of_lt (hk m hm)).symm]; exact hA m (List.mem_cons_of_mem _ hm))
-        (fun k' hk' hn => by
-          have e : k' ≠ k := lookup_eq_none_of_isSome hkn hn
-          rw [h1, ite_eq_right e]
-          exact hB k' (by rw [lookup_cons_ne e, hk']) (by rw [lookup_cons_ne e]; exact hn))
-      refine ⟨T', ?_, fun k' => ?_⟩
-      · rw [diffMember_self, patchList_append, patchList_under (edits_diffList u v) hc, hu v, Option.bind_some, hr,
-          Option.bind_some, hp]
-      · rw [hT', h1]
-        by_cases e : k' = k
-        · subst e
-          rw [hrk, hkn, List.lookup_cons_self, List.lookup_cons_self]
-          simp
-        · rw [ite_eq_right e, lookup_cons_ne e, lookup_cons_ne e]
-    · -- The key `l` is only in the second table: it is added.
-      have hlt : ∀ m ∈ (k, u) :: rk, l < m.1 := fun m hm =>
-        (List.mem_cons.mp hm).elim (fun e => by rw [e]; exact hlk) fun hm => Std.lt_trans hlk (hk m hm)
-      have hrl : ((k, u) :: rk).lookup l = none := lookup_eq_none_of_lt hlt
-      have hnl : ns.lookup l = none := lookup_eq_none_of_lt hl
-      obtain ⟨T1, hT1, h1⟩ := lookup_tableOf_cons T l v
-      obtain ⟨T', hp, hT'⟩ := merges_diffMember hk hu hrest ns hs' T1
-        (fun m hm => by rw [h1, ite_eq_right (Std.ne_of_lt (hlt m hm)).symm]; exact hA m hm)
-        (fun k' hk' hn => by
-          have e : k' ≠ l := lookup_eq_none_of_isSome hnl hn
-          rw [h1, ite_eq_right e]
-          exact hB k' hk' (by rw [lookup_cons_ne e]; exact hn))
-      refine ⟨T', by rw [diffMember_gt hlk, patchList_cons, apply_add_table, Option.bind_some, hT1, hp], fun k' => ?_⟩
-      rw [hT', h1]
-      by_cases e : k' = l
-      · subst e
-        rw [hrl, hnl, List.lookup_cons_self]
-        simp
-      · rw [ite_eq_right e, lookup_cons_ne e]
+      rw [lookup_eq_none_of_lt hM, ite_eq_left rfl, ite_eq_left rfl]
+      rfl
+    · rw [ite_eq_right e, ite_eq_right e]
 
-theorem merges_diffMembers : ∀ {lo : Option String} (ms : Members lo),
-    (∀ m ∈ ms.toList, ∀ b, m.2.patchList (m.2.diffList b) = some b) →
-    ∀ ns, (ns.map (·.1)).Pairwise (· < ·) → Merges ms.toList ns (diffMembers ms ns)
-  | _, .nil, _, ns, hs => by rw [diffMembers_nil]; exact merges_adds ns hs
-  | _, .cons k _ u ms, h, ns, hs => by
-    rw [diffMembers_cons]
-    exact merges_diffMember (fun m hm => of_decide_eq_true (Members.toList_above ms m hm)) (h (k, u) List.mem_cons_self)
-      (merges_diffMembers ms fun m hm => h m (List.mem_cons_of_mem _ hm)) ns hs
+/-- An `add` of each member of `A`, whose keys increase, patches a table `T` into one that holds at each key of `A`
+its member there, and elsewhere what `T` holds. -/
+theorem patchList_adds : ∀ (A : List (String × Value)), (A.map (·.1)).Pairwise (· < ·) → ∀ T : Members none,
+    ∃ T' : Members none, (Value.table T).patchList (A.map fun m => .add ⟨[m.1]⟩ m.2) = some (.table T') ∧
+      ∀ k, T'.toList.lookup k = (A.lookup k).or (T.toList.lookup k)
+  | [], _, T => ⟨T, rfl, fun _ => rfl⟩
+  | (l, v) :: A, hs, T => by
+    have hA : ∀ m ∈ A, l < m.1 := fun m hm => (List.pairwise_cons.mp hs).1 m.1 (List.mem_map_of_mem hm)
+    obtain ⟨T1, hT1, h1⟩ := lookup_tableOf_cons T l v
+    obtain ⟨T', hp, hT'⟩ := patchList_adds A (List.pairwise_cons.mp hs).2 T1
+    refine ⟨T', by rw [List.map_cons, patchList_cons, apply_add_table, Option.bind_some, hT1, hp], fun k => ?_⟩
+    rw [hT', h1, lookup_cons]
+    by_cases e : k = l
+    · subst e
+      rw [lookup_eq_none_of_lt hA, ite_eq_left rfl, ite_eq_left rfl]
+      rfl
+    · rw [ite_eq_right e, ite_eq_right e]
+
+/-- The members of `l` whose keys `M` lacks have, at a key that `M` lacks, what `l` has there, and nothing elsewhere. -/
+theorem lookup_filter_isNone (M l : List (String × Value)) (k : String) :
+    (l.filter fun m => (M.lookup m.1).isNone).lookup k = if (M.lookup k).isNone then l.lookup k else none := by
+  induction l with
+  | nil => split <;> rfl
+  | cons m l ih =>
+    obtain ⟨k₁, v₁⟩ := m
+    rw [List.filter_cons, lookup_cons]
+    by_cases e : k = k₁
+    · subst e
+      by_cases hk : (M.lookup k).isNone = true
+      · rw [ite_eq_left hk, ite_eq_left hk, List.lookup_cons_self, ite_eq_left rfl]
+      · rw [ite_eq_right hk, ite_eq_right hk, ih, ite_eq_right hk]
+    · rw [ite_eq_right e, ← ih]
+      split
+      · rw [lookup_cons_ne e]
+      · rfl
 
 /-- The diff of two values patches the first into the second. -/
 theorem patchList_diffList : ∀ a b : Value, a.patchList (a.diffList b) = some b :=
   induction (P := fun a => ∀ b, a.patchList (a.diffList b) = some b)
     (fun xs ih b => by
-      rcases diffList_array_left xs b with ⟨ys, rfl⟩ | h
+      rcases diffList_array_left xs b with ⟨ys, rfl⟩ | ⟨h, -⟩
       · rw [diffList_array]; exact patchList_diffItems xs ih [] ys
       · rw [h]; exact patchList_leafDiff _ _)
     (fun ms ih b => by
-      rcases diffList_table_left ms b with ⟨ns, rfl⟩ | h
-      · rw [diffList_table]
-        obtain ⟨T', hp, hT'⟩ := merges_diffMembers ms ih ns.toList (Members.toList_sorted ns) ms
-          (fun m hm => Members.lookup_of_mem ms hm) fun _ h _ => h
-        rw [hp, table_eq_iff.mpr fun k => ?_]
-        rw [hT' k]
-        split
-        · rfl
-        · rename_i hk
-          rw [not_or] at hk
-          rw [Option.not_isSome_iff_eq_none.mp hk.1, Option.not_isSome_iff_eq_none.mp hk.2]
+      rcases diffList_table_left ms b with ⟨ns, rfl⟩ | ⟨h, -⟩
+      · obtain ⟨T1, hp1, h1⟩ := patchList_memberOps (N := ns.toList) ms.toList (Members.toList_sorted ms) ih ms
+          fun m hm => Members.lookup_of_mem ms hm
+        obtain ⟨T2, hp2, h2⟩ := patchList_adds (ns.toList.filter fun m => (ms.toList.lookup m.1).isNone)
+          (List.Pairwise.sublist (List.Sublist.map _ List.filter_sublist) (Members.toList_sorted ns)) T1
+        rw [diffList_table_lookup, patchList_append, hp1, Option.bind_some, hp2, table_eq_iff.mpr fun k => ?_]
+        rw [h2, h1, lookup_filter_isNone]
+        cases ms.toList.lookup k <;> cases ns.toList.lookup k <;> rfl
       · rw [h]; exact patchList_leafDiff _ _)
-    (fun a h b => by rw [h b]; exact patchList_leafDiff a b)
+    (fun a h b => by rw [(h b).1]; exact patchList_leafDiff a b)
 
 /-! ### The diff of a value with a part replaced -/
 
@@ -509,7 +612,8 @@ theorem map_set_of_lookup {t : String} {c' : Value} : ∀ {l : List (String × V
 
 theorem diffMembers_local (t : String) (c c' : Value) : ∀ {lo : Option String} (ms : Members lo),
     ms.toList.lookup t = some c →
-    diffMembers ms (ms.toList.map fun m => (m.1, if m.1 = t then c' else m.2)) = (c.diffList c').map (·.under ⟨[t]⟩)
+    diffMembers ms (ms.toList.map fun m => (m.1, if m.1 = t then c' else m.2)) =
+      ((c.diffList c').map (·.under ⟨[t]⟩), [])
   | _, .nil, h => nomatch h
   | _, .cons k hk u ms, h => by
     change ((k, u) :: ms.toList).lookup t = some c at h
@@ -522,10 +626,10 @@ theorem diffMembers_local (t : String) (c c' : Value) : ∀ {lo : Option String}
       subst h
       have hms : ms.toList.lookup k = none :=
         lookup_eq_none_of_lt fun m hm => of_decide_eq_true (Members.toList_above ms m hm)
-      rw [ite_eq_left rfl, map_set_of_lookup hms, diffMembers_self, List.append_nil]
+      rw [ite_eq_left rfl, map_set_of_lookup hms, diffMembers_self]
+      exact congrArg (·, []) (List.append_nil _)
     · rw [lookup_cons_ne (Ne.symm e)] at h
-      rw [ite_eq_right e, diffList_self, List.map_nil, List.nil_append]
-      exact diffMembers_local t c c' ms h
+      rw [ite_eq_right e, diffList_self, List.map_nil, List.nil_append, diffMembers_local t c c' ms h]
 
 theorem diffItems_set (c c' : Value) : ∀ (xs : List Value) (j i : Nat), xs[i]? = some c →
     diffItems j xs (xs.set i c') = (c.diffList c').map (·.under ⟨[toString (j + i)]⟩)
@@ -560,8 +664,8 @@ theorem diffList_replaceAt {a b c c' : Value} {t : String} (hc : a.child? t = so
         rw [hc]
         simp
       · simp [e]
-    rw [this]
-    exact diffMembers_local t c c' ms hc
+    rw [this, diffMembers_local t c c' ms hc]
+    exact List.append_nil _
   | array items =>
     obtain ⟨xs⟩ := items
     rw [child?_array] at hc
@@ -620,6 +724,9 @@ theorem diff_patch (a b : Value) : a.patch (a.diff b) = some b := by
 theorem diff_self (a : Value) : a.diff a = #[] := by
   rw [Value.diff, Value.diffList_self]
 
+theorem diff_eq (a b : Value) : a.diff b = a.diffSpec b := by
+  rw [Value.diff, Value.diffList_eq, Array.toArray_toList]
+
 theorem diff_local (a b x y : Value) (p : Pointer) (hx : a.at? p = some x) (hb : a.replace? p y = some b) :
     a.diff b = (x.diff y).map (·.under p) := by
   obtain ⟨ts⟩ := p
@@ -632,6 +739,10 @@ theorem diff_patch_rejects_empty : kill% diff_patch (Value.diff := fun _ _ => #[
 
 theorem diff_self_rejects_root : kill% diff_self (Value.diff := fun _ b => #[.replace ⟨[]⟩ b]) := fun h => by
   have := h .null
+  cases this
+
+theorem diff_eq_rejects_root : kill% diff_eq (Value.diff := fun _ b => #[.replace ⟨[]⟩ b]) := fun h => by
+  have := h .null .null
   cases this
 
 theorem diff_local_rejects_root :
