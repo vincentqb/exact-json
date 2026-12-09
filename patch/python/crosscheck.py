@@ -16,8 +16,9 @@ a patch and ``Value.patch``.
 3. A disabled case is skipped.
 4. Any other case diverges, and is listed.
 
-And for each case with an expected result, disabled or not, the diff of the document and the expected result patches
-each into the other, and is empty for each and itself. Lake is ``$LAKE`` when it is set.
+And for each case with an expected result, disabled or not, the diff of the document and the expected result, each
+way, is the canonical diff (``Value.diffSpec``) and patches each into the other, and is empty for each and itself.
+Lake is ``$LAKE`` when it is set.
 """
 
 import json
@@ -115,8 +116,8 @@ def main():
             if kind == "diverges":
                 print(f"diverges: {name} ({comments[name]}): {detail}")
     print(f"crosscheck: {len(lines)} cases, {counts['applied']} applied as expected, {counts['refused']} errors "
-          f"refused, {counts['skipped']} disabled cases skipped, {counts['diverges']} divergences; the diff patches "
-          f"each document into its expected result and back in {diffs['holds']} of "
+          f"refused, {counts['skipped']} disabled cases skipped, {counts['diverges']} divergences; the diff is the "
+          f"canonical diff and patches each document into its expected result and back in {diffs['holds']} of "
           f"{diffs['holds'] + diffs['fails']} cases")
     if sum(counts.values()) != len(lines):
         sys.exit("Crosscheck.lean did not run every case")

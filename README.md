@@ -75,9 +75,10 @@ compares it with toml-test.
 values. A pointer's text parses as the pointer it is the text of (`Pointer.parse?`), and an operation reads from the
 members that its `op` takes, ignoring the others, by a lawful `FromValue` instance, so a patch is read with
 `fromValue?` from what `(Value.reader maxDepth).run` reads. `Value.diff` is the patch that makes one value another, by
-their structure: for two tables, in key order, a `remove`, an `add` or the diff below each key of either; for two
-arrays, the diff below each index up to the shorter length, then `remove`s from the end down or `add`s at it; else a
-`replace` of the whole value, or nothing for two equal values. It is empty for a value and itself, and local: values
-that differ in one place have the diff of that place, below it. `test` compares by `Value` equality, so `1` and `1.0`
-differ. Run the commands above in `patch/`; `python3 -I python/crosscheck.py SUITE...` runs the cases of
-json-patch-tests.
+their structure, and is the canonical diff that the spec spells out (`Value.diffSpec`): for two tables, in key order,
+the diff below each key of the first, or its `remove` when the second lacks it, then an `add` of each member of the
+second whose key the first lacks; for two arrays, the diff below each index up to the shorter length, then `remove`s
+from the end down or `add`s at it; else a `replace` of the whole value, or nothing for two equal values. It is empty
+for a value and itself, and local: values that differ in one place have the diff of that place, below it. `test`
+compares by `Value` equality, so `1` and `1.0` differ. Run the commands above in `patch/`;
+`python3 -I python/crosscheck.py SUITE...` runs the cases of json-patch-tests.

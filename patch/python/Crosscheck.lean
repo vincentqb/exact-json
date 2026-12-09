@@ -14,7 +14,8 @@ null, and whether it is disabled. For each case, a line `name<TAB>outcome<TAB>de
 * `diverges`, for any other, with what happens.
 
 And for each case with an expected result, a line `name<TAB>diff<TAB>holds` or `name<TAB>diff<TAB>fails`: whether the
-diff of the document and the expected result patches each into the other, and is empty for each and itself.
+diff of the document and the expected result, each way, is the canonical diff (`Value.diffSpec`) and patches each into
+the other, and is empty for each and itself.
 -/
 
 open ExactJSON
@@ -46,9 +47,11 @@ def outcome (doc patch : String) (expected error : Option String) : String × St
   | .ok r, none, some _ => ("diverges", s!"makes {r.render}, where an error is expected")
   | .ok r, none, none => ("applied", r.render)
 
-/-- Whether the diff of `a` and `b` patches each into the other, and is empty for each and itself. -/
+/-- Whether the diff of `a` and `b`, each way, is the canonical diff and patches each into the other, and is empty
+for each and itself. -/
 def diffHolds (a b : Value) : Bool :=
-  a.patch (a.diff b) == some b && b.patch (b.diff a) == some a && a.diff a == #[] && b.diff b == #[]
+  a.diff b == a.diffSpec b && b.diff a == b.diffSpec a &&
+    a.patch (a.diff b) == some b && b.patch (b.diff a) == some a && a.diff a == #[] && b.diff b == #[]
 
 def main (args : List String) : IO UInt32 := do
   let [path] := args | IO.eprintln "usage: lake env lean --run python/Crosscheck.lean CASES"; return 2
