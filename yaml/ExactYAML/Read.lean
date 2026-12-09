@@ -335,17 +335,18 @@ def utf8Stop (b : ByteArray) (i : Nat) (st : Utf8.State) : Nat :=
   else i
 termination_by b.size - i
 
-/-- Why `text d cs` refuses `cs`: an error at the byte offset of what it concerns. -/
+/-- Why `text d cs` refuses `cs`: an error at the byte offset of what it concerns. A document outside the subset and
+one nested deeper than `d` share a message, since telling them apart would take reading without the bound, which is
+there so that no text makes reading recurse deeper than it. -/
 def refusal (d : Nat) (cs : List Char) : ReadError :=
   let body := skipLines (dropBom cs)
   let at_ (r : List Char) : Nat := utf8Length cs - utf8Length r
   match splitLoop body [] with
   | (doc, rest) =>
     if doc.isEmpty then ⟨at_ body, "the text holds no document"⟩
-    else if (document (cs.length + 1) doc).isNone then
-      ⟨at_ body, "the document is not in the subset of YAML that this reader reads"⟩
-    else if !ends rest then ⟨at_ rest, "the text goes on after its document"⟩
-    else ⟨at_ body, s!"the document nests deeper than {d}"⟩
+    else if (document d doc).isNone then
+      ⟨at_ body, s!"the document is not in the subset of YAML that this reader reads, or nests deeper than {d}"⟩
+    else ⟨at_ rest, "the text goes on after its document"⟩
 
 /-- The value that the bytes `b` hold as a YAML text, read within depth `maxDepth`. -/
 def read (maxDepth : Nat) (b : ByteArray) : Except ReadError Value :=

@@ -196,15 +196,19 @@ def copies (n : Nat) (s : String) : String := String.join (List.replicate n s)
 #guard readsWithin 0 "a\n" == some "\"a\""
 #guard readsWithin 0 "[]\n" == none
 
+/-- What a refusal says of a document outside the subset, or nested deeper than `d`. -/
+def outside (d : Nat) : String :=
+  s!"the document is not in the subset of YAML that this reader reads, or nests deeper than {d}"
+
 -- Why a text is refused, at the byte it concerns.
 #guard why "".toUTF8 == some "at byte 0: the text holds no document"
 #guard why "# only a comment\n".toUTF8 == some "at byte 17: the text holds no document"
 #guard why "a: 1\n---\nb: 2\n".toUTF8 == some "at byte 5: the text goes on after its document"
-#guard why "# c\na: &x 1\n".toUTF8 == some "at byte 4: the document is not in the subset of YAML that this reader reads"
+#guard why "# c\na: &x 1\n".toUTF8 == some s!"at byte 4: {outside 1000}"
 #guard why "%YAML 1.2\n---\na: 1\n".toUTF8 ==
-  some "at byte 0: the document is not in the subset of YAML that this reader reads"
+  some s!"at byte 0: {outside 1000}"
 #guard (match read 1 "[[1]]".toUTF8 with | .error e => e.text | .ok _ => "") ==
-  "at byte 0: the document nests deeper than 1"
+  s!"at byte 0: {outside 1}"
 #guard why ⟨#[97, 58, 32, 0xFF, 10]⟩ == some "at byte 3: not UTF-8"
 #guard why ⟨#[97, 58, 32, 0xE2, 0x82, 10]⟩ == some "at byte 5: not UTF-8"
 #guard why ⟨#[97, 58, 32, 0xE2, 0x82]⟩ == some "at byte 5: not UTF-8"
@@ -282,7 +286,7 @@ def upTo (n : Nat) : String := "[" ++ ",".intercalate ((List.range n).map toStri
     String.join ((List.range (k - 1)).map fun i => copies i " " ++ "k:\n") ++ copies (k - 1) " " ++ "k: 1\n"
   for (name, text) in [("flow sequence", flow), ("block sequence", block), ("block mapping", keys)] do
     expect (((read 1000 (text 1000).toUTF8).toOption.map Value.depth) == some 1000) s!"the {name} 1000 deep"
-    expect (why (text 1001).toUTF8 == some "at byte 0: the document nests deeper than 1000") s!"the {name} 1001 deep"
+    expect (why (text 1001).toUTF8 == some s!"at byte 0: {outside 1000}") s!"the {name} 1001 deep"
 
 /-- A JSON text of more than a megabyte is read as ExactJSON reads it. -/
 @[tests] def largeJson : IO Unit := do
