@@ -66,3 +66,18 @@ in them (`read_values`), so TOML holds fewer values than JSON. A type with a `Fr
 TOML as `decode` decodes it from JSON: `decodeRead (TOML.read maxDepth b)`. Run the commands above in `toml/`;
 `lake exe exacttoml < input.toml` writes the JSON text of the table, and `python3 python/crosscheck.py SUITE`
 compares it with toml-test.
+
+## JSON Patch
+
+[`patch/`](patch) is a fifth package, `exactjson_patch`, with its own challenge,
+[`patch/Patch/Challenge.lean`](patch/Patch/Challenge.lean), and no program. Its spec states JSON Pointer (RFC 6901,
+`Value.at?`), JSON Patch (RFC 6902, `Value.patch`) and JSON Merge Patch (RFC 7396, `Value.mergePatch`) on ExactJSON
+values. A pointer's text parses as the pointer it is the text of (`Pointer.parse?`), and an operation reads from the
+members that its `op` takes, ignoring the others, by a lawful `FromValue` instance, so a patch is read with
+`fromValue?` from what `(Value.reader maxDepth).run` reads. `Value.diff` is the patch that makes one value another, by
+their structure: for two tables, in key order, a `remove`, an `add` or the diff below each key of either; for two
+arrays, the diff below each index up to the shorter length, then `remove`s from the end down or `add`s at it; else a
+`replace` of the whole value, or nothing for two equal values. It is empty for a value and itself, and local: values
+that differ in one place have the diff of that place, below it. `test` compares by `Value` equality, so `1` and `1.0`
+differ. Run the commands above in `patch/`; `python3 -I python/crosscheck.py SUITE...` runs the cases of
+json-patch-tests.
