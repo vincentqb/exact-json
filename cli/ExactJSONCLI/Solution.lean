@@ -11,12 +11,12 @@ namespace ExactJSON.CLI
 
 /-- What `exactjson` writes for the value of a line, or of the one text: its canonical text and a line feed. -/
 @[inline] def asLine (o : Except (FrameError ReadError) Value) : Except (FrameError ReadError) String :=
-  o.map fun v => v.render ++ "\n"
+  o.map lineText
 
 /-- What `exactjson` writes for the value of an element of a JSON text sequence: a record separator, its canonical
 text and a line feed. -/
 @[inline] def asElement (o : Except (FrameError ReadError) Value) : Except (FrameError ReadError) String :=
-  o.map fun v => "\x1e" ++ v.render ++ "\n"
+  o.map elementText
 
 /-- Where `normalizer` is in its input, with the state of what reads it there. -/
 inductive Reading where
@@ -40,7 +40,7 @@ line reads as a value; otherwise one JSON text, the line feed in it. Any other b
     Reading × Option (Except (FrameError ReadError) String) :=
   if x = 10 then
     match (Value.reader maxDepth).finish s with
-    | .ok v => (.lines (Value.reader maxDepth).lines.start, some (.ok (v.render ++ "\n")))
+    | .ok v => (.lines (Value.reader maxDepth).lines.start, some (.ok (lineText v)))
     | .error _ => (.text ((Value.reader maxDepth).step s 10), none)
   else
     match (Value.reader maxDepth).step s x with
@@ -121,7 +121,7 @@ def feedFirst (s : (Value.reader maxDepth).State) (b : ByteArray) :
       match (Value.reader maxDepth).finish s with
       | .ok v =>
         let r := feedLines (Value.reader maxDepth).lines.start (b.extract (j + 1) b.size)
-        (r.1, #[.ok (v.render ++ "\n")] ++ r.2)
+        (r.1, #[.ok (lineText v)] ++ r.2)
       | .error _ => feedText ((Value.reader maxDepth).step s 10) (b.extract (j + 1) b.size)
   else
     match (Value.reader maxDepth).feed s b with
@@ -227,7 +227,7 @@ private theorem outputs_first_line (s : (Value.reader maxDepth).State) (pre rest
         match (Value.reader maxDepth).finish s' with
         | .ok v =>
           ((FramedReader.outputs step (.lines (Value.reader maxDepth).lines.start) rest).1,
-            .ok (v.render ++ "\n") :: (FramedReader.outputs step (.lines (Value.reader maxDepth).lines.start) rest).2)
+            .ok (lineText v) :: (FramedReader.outputs step (.lines (Value.reader maxDepth).lines.start) rest).2)
         | .error _ => FramedReader.outputs step (.text ((Value.reader maxDepth).step s' 10)) rest := by
   rw [FramedReader.outputs_append, outputs_first pre s h]
   cases pre.foldlM (Value.reader maxDepth).step s with
@@ -574,8 +574,8 @@ theorem normalizer_run_rejects_lines :
       { State := (Value.reader maxDepth).lines.State, start := (Value.reader maxDepth).lines.start,
         step := fun s x =>
           let r := (Value.reader maxDepth).lines.step s x
-          (r.1, r.2.map (·.map fun v => v.render ++ "\n")),
-        finish := fun s => ((Value.reader maxDepth).lines.finish s).map (·.map fun v => v.render ++ "\n") }) := by
+          (r.1, r.2.map (·.map lineText)),
+        finish := fun s => ((Value.reader maxDepth).lines.finish s).map (·.map lineText) }) := by
   intro h
   have h1 := h ⟨#[49]⟩
   rw [output_text _ (framing_text _ 49 [] rfl (by decide) (by decide)), read_one] at h1

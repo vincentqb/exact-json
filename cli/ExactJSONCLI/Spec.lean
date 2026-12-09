@@ -28,13 +28,20 @@ def framing (b : ByteArray) : Framing :=
     | first :: _ :: _ => if ((Value.reader maxDepth).run ⟨first.toArray⟩).isOk then .lines else .text
     | _ => .text
 
-/-- What `exactjson` writes for the bytes `b`, part by part: the canonical text of each part's value and a line
-feed, after a record separator in a JSON text sequence; or why the part has no value. -/
+/-- What `exactjson` writes for the value `v` of a line, or of the one text: its canonical text and a line feed. -/
+def lineText (v : Value) : String := v.render ++ "\n"
+
+/-- What `exactjson` writes for the value `v` of an element of a JSON text sequence: a record separator, its
+canonical text and a line feed. -/
+def elementText (v : Value) : String := "\x1e" ++ v.render ++ "\n"
+
+/-- What `exactjson` writes for the bytes `b`, part by part: the text of each part's value, or why the part has no
+value. -/
 def output (b : ByteArray) : Array (Except (FrameError ReadError) String) :=
   let read := (Value.reader maxDepth).run
   match framing b with
-  | .seq => (readEachElement read b).map (·.map fun v => "\x1e" ++ v.render ++ "\n")
-  | .lines => (readEachLine read b).map (·.map fun v => v.render ++ "\n")
-  | .text => #[((read b).mapError .refused).map fun v => v.render ++ "\n"]
+  | .seq => (readEachElement read b).map (·.map elementText)
+  | .lines => (readEachLine read b).map (·.map lineText)
+  | .text => #[((read b).mapError .refused).map lineText]
 
 end ExactJSON.CLI

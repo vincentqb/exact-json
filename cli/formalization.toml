@@ -8,9 +8,9 @@ It reads its input as a JSON text sequence (RFC 7464) when the first byte is a r
 when there are no bytes, or when the bytes before the first line feed read as a value; and otherwise as one \
 JSON text, which may span lines, as a pretty-printed text does (framing). For each part, an element, a line or \
 the one text, it writes the canonical text of the part's value, as ExactJSON renders it, and a line feed, after \
-a record separator in a JSON text sequence, or says why the part has no value (output); values nested deeper \
-than 1000 are refused (maxDepth). Its normalizer is a FramedReader, so it takes its input a chunk at a time, and \
-yields every part's text but the last before its input ends."""
+a record separator in a JSON text sequence (lineText, elementText), or says why the part has no value \
+(output); values nested deeper than 1000 are refused (maxDepth). Its normalizer is a FramedReader, so it takes \
+its input a chunk at a time, and yields every part's text but the last before its input ends."""
 authors = ["Vincent Quenneville-Bélair"]
 license = "none yet: the repository has no LICENSE file"
 responsible_maintainers = ["Vincent Quenneville-Bélair"]

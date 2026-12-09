@@ -22,8 +22,8 @@ theorem normalizer_run_rejects_lines :
       { State := (Value.reader maxDepth).lines.State, start := (Value.reader maxDepth).lines.start,
         step := fun s x =>
           let r := (Value.reader maxDepth).lines.step s x
-          (r.1, r.2.map (·.map fun v => v.render ++ "\n")),
-        finish := fun s => ((Value.reader maxDepth).lines.finish s).map (·.map fun v => v.render ++ "\n") }) := by
+          (r.1, r.2.map (·.map lineText)),
+        finish := fun s => ((Value.reader maxDepth).lines.finish s).map (·.map lineText) }) := by
   sorry
 
 end ExactJSON.CLI
