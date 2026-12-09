@@ -6,331 +6,396 @@ public import ExactJSON.TextReader
 
 /-!
 The reader of the YAML texts of `ExactYAML.Grammar`: a function for each relation, which tries the relation's
-alternatives in its order and reads within a bound on the depth of the value. Each takes the input `s₀` it was
-called on, and `s`, no longer, where it reads, so that what it leaves is no longer than `s₀`.
+alternatives in its order and reads within a bound on the depth of the value. Each reads at a position of the text;
+it takes the position `p₀` it was called at, and `p`, no earlier, where it reads, so that what it leaves is no earlier
+than `p₀`. The document is read as the text between the positions where it starts and ends, so that the functions see
+its end as the end of their input, as the relations do.
 -/
 
 @[expose] public section
 
 namespace ExactJSON.YAML
 
+open String
+
+variable {s : Slice}
+
 /-- The table of the members `ms`, as RFC 8259's reader builds it: in key order, unless a key repeats. -/
 def table? (ms : List (String × Value)) : Option Value :=
   (Rfc8259.table ms).toOption
 
+/-- The position after the `:` after white space at `r`, if the `:` is at most 1024 characters after `p`. -/
+def colonAt? (p r : s.Pos) : Option s.Pos :=
+  match next? (dropWhileAt white r) with
+  | some (c, u) =>
+    if c = ':' then
+      if withinAt p (dropWhileAt white r) 1024 then some u else none
+    else none
+  | none => none
+
+theorem lt_of_colonAt? {p r u : s.Pos} (h : colonAt? p r = some u) : r < u := by
+  unfold colonAt? at h
+  split at h
+  · rename_i c u' hn
+    split at h
+    · split at h
+      · cases h
+        exact Std.lt_of_le_of_lt (le_dropWhileAt white r) (lt_of_next? hn)
+      · cases h
+    · cases h
+  · cases h
+
+/-- The key of a block mapping entry at `p` (`blockKey?`), the white space and the `:` after it, of at most 1024
+characters before the `:`: the key and the position after the `:`. A plain key is resolved only when a `:` follows
+it. -/
+def mapKeyAt? (p : s.Pos) : Option (String × s.Pos) :=
+  match quotedAt? p with
+  | some (t, r) => (colonAt? p r).map (t, ·)
+  | none =>
+    match plainSpanAt? false p with
+    | some r =>
+      match colonAt? p r with
+      | some u =>
+        match resolveS (textBetween p r) with
+        | some (.string k) => some (k, u)
+        | _ => none
+      | none => none
+    | none => none
+
+theorem lt_of_mapKeyAt? {p u : s.Pos} {key : String} (h : mapKeyAt? p = some (key, u)) : p < u := by
+  unfold mapKeyAt? at h
+  split at h
+  · rename_i t r hq
+    obtain ⟨u', hu, he⟩ := Option.map_eq_some_iff.mp h
+    cases he
+    exact Std.lt_trans (lt_of_quotedAt? hq) (lt_of_colonAt? hu)
+  · split at h
+    · rename_i r hr
+      split at h
+      · rename_i u' hu
+        split at h
+        · cases h
+          exact Std.lt_trans (lt_of_plainSpanAt? hr) (lt_of_colonAt? hu)
+        · cases h
+      · cases h
+    · cases h
+
+/-- A scalar at `p` on one line, quoted, or plain and resolved by the core schema, `inFlow` in a flow collection:
+its value and where it stops. -/
+def scalarAt (inFlow : Bool) (p₀ p : s.Pos) (hp : p₀ ≤ p) : Option (Value × After p₀) :=
+  match hq : quotedAt? p with
+  | some (t, r) => some (.string t, ⟨r, Std.le_trans hp (Std.le_of_lt (lt_of_quotedAt? hq))⟩)
+  | none =>
+    match hp' : plainAt? inFlow p with
+    | some (t, r) => (resolveS t).map fun v => (v, ⟨r, Std.le_trans hp (Std.le_of_lt (lt_of_plainAt? hp'))⟩)
+    | none => none
+
 mutual
 
-/-- `FlowNode n inFlow` at the head of `s`, within depth `d`: the value and the rest. -/
-def flowNode (n : Int) (inFlow : Bool) (d : Nat) (s₀ s : List Char) (hs : s.length ≤ s₀.length) :
-    Option (Value × Rest s₀) :=
-  match s, hs with
-  | '[' :: t, hs =>
-    if d = 0 then none
-    else
-      match h : sep n t with
-      | ']' :: r => some (.array #[], ⟨r, by have := sep_lt h; simp only [List.length_cons] at hs; omega⟩)
-      | _ =>
-        have hw : (sep n t).length < ('[' :: t).length := by
-          have := sep_length n t
-          simp only [List.length_cons]
-          omega
-        (flowEntries n (d - 1) s₀ (sep n t) (by omega) []).map fun p => (.array p.1.toArray, p.2)
-  | '{' :: t, hs =>
-    if d = 0 then none
-    else
-      match h : sep n t with
-      | '}' :: r => some (.table .nil, ⟨r, by have := sep_lt h; simp only [List.length_cons] at hs; omega⟩)
-      | _ =>
-        have hw : (sep n t).length < ('{' :: t).length := by
-          have := sep_length n t
-          simp only [List.length_cons]
-          omega
-        (flowPairs n (d - 1) s₀ (sep n t) (by omega) []).bind fun p => (table? p.1).map fun v => (v, p.2)
-  | s, hs =>
-    ((match hq : quotedF? s with
-      | some (t, r) => some (.string (String.ofList t), ⟨r, by have := quotedF?_length hq; omega⟩)
-      | none => none : Option (Value × Rest s₀))).orElse fun _ =>
-    match hp : plainF? inFlow s with
-    | some (t, r) => (resolveF t).map fun v => (v, ⟨r, by have := plainF?_length hp; omega⟩)
-    | none => none
-termination_by (s.length, 0)
-decreasing_by all_goals exact lex_left hw
+/-- `FlowNode n inFlow` at `p`, within depth `d`: the value and where it stops. -/
+def flowNode (n : Int) (inFlow : Bool) (d : Nat) (p₀ p : s.Pos) (hp : p₀ ≤ p) : Option (Value × After p₀) :=
+  match hn : next? p with
+  | some (c, t) =>
+    have hlt : p < sepAt n t := Std.lt_of_lt_of_le (lt_of_next? hn) (le_sepAt n t)
+    if c = '[' then
+      if d = 0 then none
+      else
+        match hm : matchAt? (sepAt n t) [']'] with
+        | some r => some (.array #[], ⟨r, Std.le_trans hp (Std.le_of_lt (Std.lt_trans hlt
+            (lt_of_matchAt? hm (by simp))))⟩)
+        | none =>
+          (flowEntries n (d - 1) p₀ (sepAt n t) (Std.le_trans hp (Std.le_of_lt hlt)) []).map fun x =>
+            (.array x.1.toArray, x.2)
+    else if c = '{' then
+      if d = 0 then none
+      else
+        match hm : matchAt? (sepAt n t) ['}'] with
+        | some r => some (.table .nil, ⟨r, Std.le_trans hp (Std.le_of_lt (Std.lt_trans hlt
+            (lt_of_matchAt? hm (by simp))))⟩)
+        | none =>
+          (flowPairs n (d - 1) p₀ (sepAt n t) (Std.le_trans hp (Std.le_of_lt hlt)) []).bind fun x =>
+            (table? x.1).map fun v => (v, x.2)
+    else scalarAt inFlow p₀ p hp
+  | none => scalarAt inFlow p₀ p hp
+termination_by (p.rest.length, 0)
+decreasing_by all_goals exact lex_left (rest_length_lt hlt)
 
-/-- `FlowEntries n` at the head of `s`, within depth `d`, after the entries `acc`, reversed. -/
-def flowEntries (n : Int) (d : Nat) (s₀ s : List Char) (hs : s.length ≤ s₀.length) (acc : List Value) :
-    Option (List Value × Rest s₀) :=
-  match flowNode n true d s s (Nat.le_refl _) with
+/-- `FlowEntries n` at `p`, within depth `d`, after the entries `acc`, reversed. -/
+def flowEntries (n : Int) (d : Nat) (p₀ p : s.Pos) (hp : p₀ ≤ p) (acc : List Value) :
+    Option (List Value × After p₀) :=
+  match flowNode n true d p p (Std.le_refl p) with
   | none => none
   | some (x, ⟨t, ht⟩) =>
-    match h : sep n t with
-    | ']' :: r => some ((x :: acc).reverse, ⟨r, by have := sep_lt h; omega⟩)
-    | ',' :: u =>
-      match h' : sep n u with
-      | ']' :: r => some ((x :: acc).reverse, ⟨r, by have := sep_lt h; have := sep_lt h'; omega⟩)
-      | _ =>
-        have hw : (sep n u).length < s.length := by
-          have := sep_lt h
-          have := sep_length n u
-          omega
-        flowEntries n d s₀ (sep n u) (by omega) (x :: acc)
-    | _ => none
-termination_by (s.length, 1)
+    match hw : next? (sepAt n t) with
+    | some (c, u) =>
+      have hu : p < u := Std.lt_of_le_of_lt (Std.le_trans ht (le_sepAt n t)) (lt_of_next? hw)
+      if c = ']' then some ((x :: acc).reverse, ⟨u, Std.le_trans hp (Std.le_of_lt hu)⟩)
+      else if c = ',' then
+        match hm : matchAt? (sepAt n u) [']'] with
+        | some r => some ((x :: acc).reverse, ⟨r, Std.le_trans hp (Std.le_of_lt (Std.lt_trans hu
+            (Std.lt_of_le_of_lt (le_sepAt n u) (lt_of_matchAt? hm (by simp)))))⟩)
+        | none =>
+          have hlt : p < sepAt n u := Std.lt_of_lt_of_le hu (le_sepAt n u)
+          flowEntries n d p₀ (sepAt n u) (Std.le_trans hp (Std.le_of_lt hlt)) (x :: acc)
+      else none
+    | none => none
+termination_by (p.rest.length, 1)
 decreasing_by
   · exact lex_right (Nat.le_refl _) (by decide)
-  · exact lex_left hw
+  · exact lex_left (rest_length_lt hlt)
 
-/-- `FlowPairs n` at the head of `s`, within depth `d`, after the members `acc`, reversed. -/
-def flowPairs (n : Int) (d : Nat) (s₀ s : List Char) (hs : s.length ≤ s₀.length) (acc : List (String × Value)) :
-    Option (List (String × Value) × Rest s₀) :=
-  match flowPair n d s s (Nat.le_refl _) with
+/-- `FlowPairs n` at `p`, within depth `d`, after the members `acc`, reversed. -/
+def flowPairs (n : Int) (d : Nat) (p₀ p : s.Pos) (hp : p₀ ≤ p) (acc : List (String × Value)) :
+    Option (List (String × Value) × After p₀) :=
+  match flowPair n d p p (Std.le_refl p) with
   | none => none
   | some (m, ⟨t, ht⟩) =>
-    match h : sep n t with
-    | '}' :: r => some ((m :: acc).reverse, ⟨r, by have := sep_lt h; omega⟩)
-    | ',' :: u =>
-      match h' : sep n u with
-      | '}' :: r => some ((m :: acc).reverse, ⟨r, by have := sep_lt h; have := sep_lt h'; omega⟩)
-      | _ =>
-        have hw : (sep n u).length < s.length := by
-          have := sep_lt h
-          have := sep_length n u
-          omega
-        flowPairs n d s₀ (sep n u) (by omega) (m :: acc)
-    | _ => none
-termination_by (s.length, 1)
+    match hw : next? (sepAt n t) with
+    | some (c, u) =>
+      have hu : p < u := Std.lt_of_le_of_lt (Std.le_trans ht (le_sepAt n t)) (lt_of_next? hw)
+      if c = '}' then some ((m :: acc).reverse, ⟨u, Std.le_trans hp (Std.le_of_lt hu)⟩)
+      else if c = ',' then
+        match hm : matchAt? (sepAt n u) ['}'] with
+        | some r => some ((m :: acc).reverse, ⟨r, Std.le_trans hp (Std.le_of_lt (Std.lt_trans hu
+            (Std.lt_of_le_of_lt (le_sepAt n u) (lt_of_matchAt? hm (by simp)))))⟩)
+        | none =>
+          have hlt : p < sepAt n u := Std.lt_of_lt_of_le hu (le_sepAt n u)
+          flowPairs n d p₀ (sepAt n u) (Std.le_trans hp (Std.le_of_lt hlt)) (m :: acc)
+      else none
+    | none => none
+termination_by (p.rest.length, 1)
 decreasing_by
   · exact lex_right (Nat.le_refl _) (by decide)
-  · exact lex_left hw
+  · exact lex_left (rest_length_lt hlt)
 
-/-- `FlowPair n` at the head of `s`, within depth `d`: the member and the rest. -/
-def flowPair (n : Int) (d : Nat) (s₀ s : List Char) (hs : s.length ≤ s₀.length) :
-    Option ((String × Value) × Rest s₀) :=
-  ((match hq : quotedF? s with
+/-- `FlowPair n` at `p`, within depth `d`: the member and where it stops. -/
+def flowPair (n : Int) (d : Nat) (p₀ p : s.Pos) (hp : p₀ ≤ p) : Option ((String × Value) × After p₀) :=
+  ((match hq : quotedAt? p with
     | some (t, u) =>
-      match h : sep n u with
-      | ':' :: w =>
-        have hw : (sep n w).length < s.length := by
-          have := quotedF?_length hq
-          have := sep_lt h
-          have := sep_length n w
-          omega
-        (flowNode n true d s₀ (sep n w) (by omega)).map fun p => ((String.ofList t, p.1), p.2)
-      | _ => none
-    | none => none : Option ((String × Value) × Rest s₀))).orElse fun _ =>
-  match hp : plainF? true s with
+      match hc : next? (sepAt n u) with
+      | some (c, w) =>
+        have hlt : p < sepAt n w := Std.lt_of_lt_of_le (Std.lt_trans (lt_of_quotedAt? hq)
+          (Std.lt_of_le_of_lt (le_sepAt n u) (lt_of_next? hc))) (le_sepAt n w)
+        if c = ':' then
+          (flowNode n true d p₀ (sepAt n w) (Std.le_trans hp (Std.le_of_lt hlt))).map fun x => ((t, x.1), x.2)
+        else none
+      | none => none
+    | none => none : Option ((String × Value) × After p₀))).orElse fun _ =>
+  match hq : plainAt? true p with
   | some (t, u) =>
-    match resolveF t with
+    match resolveS t with
     | some (.string k) =>
-      match h : sep n u with
-      | ':' :: w =>
-        if w.head?.any (plainSafe true) then none
-        else
-          match hx : separate? n w with
-          | some x =>
-            have hw : x.length < s.length := by
-              have := plainF?_length hp
-              have := sep_lt h
-              have := separate?_length hx
-              omega
-            (flowNode n true d s₀ x (by omega)).map fun p => ((k, p.1), p.2)
-          | none => none
-      | _ => none
+      match hc : next? (sepAt n u) with
+      | some (c, w) =>
+        if c = ':' then
+          if anyAt (plainSafe true) w then none
+          else
+            match hx : separateAt? n w with
+            | some x =>
+              have hlt : p < x := Std.lt_of_lt_of_le (Std.lt_trans (lt_of_plainAt? hq)
+                (Std.lt_of_le_of_lt (le_sepAt n u) (lt_of_next? hc))) (le_of_separateAt? hx)
+              (flowNode n true d p₀ x (Std.le_trans hp (Std.le_of_lt hlt))).map fun y => ((k, y.1), y.2)
+            | none => none
+        else none
+      | none => none
     | _ => none
   | none => none
-termination_by (s.length, 0)
-decreasing_by all_goals exact lex_left hw
+termination_by (p.rest.length, 0)
+decreasing_by all_goals exact lex_left (rest_length_lt hlt)
 
-/-- `BlockAfter n out` at the head of `s`, within depth `d`: the value and the rest. -/
-def blockAfter (n : Int) (out : Bool) (d : Nat) (s₀ s : List Char) (hs : s.length ≤ s₀.length) :
-    Option (Value × Rest s₀) :=
-  ((if hw : s.head?.any white = true then
-     ((match hd : s.dropWhile white with
-       | '|' :: t =>
-         match hl : literalF? n t with
-         | some (text, r) => some (.string text, ⟨r, by
-             have := literalF?_length hl
-             have := dropWhile_length_le white s
-             rw [hd, List.length_cons] at this
-             omega⟩)
-         | none => none
-       | _ => none : Option (Value × Rest s₀))).orElse fun _ =>
-     have hlt : (s.dropWhile white).length < s.length := dropWhile_white_length hw
-     match flowNode (n + 1) false d s₀ (s.dropWhile white) (by omega) with
+/-- `BlockAfter n out` at `p`, within depth `d`: the value and where it stops. -/
+def blockAfter (n : Int) (out : Bool) (d : Nat) (p₀ p : s.Pos) (hp : p₀ ≤ p) : Option (Value × After p₀) :=
+  ((if hw : anyAt white p = true then
+     have hlt : p < dropWhileAt white p := lt_dropWhileAt_white hw
+     ((match hd : next? (dropWhileAt white p) with
+       | some (c, t) =>
+         if c = '|' then
+           match hl : literalAt? n t with
+           | some (text, r) => some (.string text, ⟨r, Std.le_trans hp (Std.le_trans (Std.le_of_lt (Std.lt_trans hlt
+               (lt_of_next? hd))) (le_of_literalAt? hl))⟩)
+           | none => none
+         else none
+       | none => none : Option (Value × After p₀))).orElse fun _ =>
+     match flowNode (n + 1) false d p₀ (dropWhileAt white p) (Std.le_trans hp (Std.le_of_lt hlt)) with
      | some (v, ⟨u, hu⟩) =>
-       match hr : restOfLine? false u with
-       | some w => some (v, ⟨commentLines w, by have := commentLines_length w; have := restOfLine?_length_le hr; omega⟩)
+       match hr : restOfLineAt? false u with
+       | some w => some (v, ⟨commentLinesAt w, Std.le_trans hu (Std.le_trans (le_of_restOfLineAt? hr)
+           (le_commentLinesAt w))⟩)
        | none => none
      | none => none
-   else none : Option (Value × Rest s₀))).orElse fun _ =>
-  match hr : restOfLine? false s with
+   else none : Option (Value × After p₀))).orElse fun _ =>
+  match hr : restOfLineAt? false p with
   | some t =>
-    have hlt : (commentLines t).length ≤ s.length := by
-      have := commentLines_length t
-      have := restOfLine?_length_le hr
-      omega
-    blockLines n out d s₀ (commentLines t) (by omega)
+    have hle : p ≤ commentLinesAt t := Std.le_trans (le_of_restOfLineAt? hr) (le_commentLinesAt t)
+    blockLines n out d p₀ (commentLinesAt t) (Std.le_trans hp hle)
   | none => none
-termination_by (s.length, 2)
-decreasing_by all_goals first | exact lex_left hlt | exact lex_right hlt (by decide)
+termination_by (p.rest.length, 2)
+decreasing_by exact lex_right (rest_length_le hle) (by decide)
 
-/-- `BlockLines n out` at the head of `s`, within depth `d`: the value and the rest. -/
-def blockLines (n : Int) (out : Bool) (d : Nat) (s₀ s : List Char) (hs : s.length ≤ s₀.length) :
-    Option (Value × Rest s₀) :=
-  ((match hp : linePrefix? (n + 1) s with
-    | some ('|' :: t) =>
-      match hl : literalF? n t with
-      | some (text, r) => some (.string text, ⟨r, by
-          have := literalF?_length hl
-          have := linePrefix?_length hp
-          simp only [List.length_cons] at this
-          omega⟩)
+/-- `BlockLines n out` at `p`, within depth `d`: the value and where it stops. -/
+def blockLines (n : Int) (out : Bool) (d : Nat) (p₀ p : s.Pos) (hp : p₀ ≤ p) : Option (Value × After p₀) :=
+  ((match hq : linePrefixAt? (n + 1) p with
+    | some q =>
+      match hn : next? q with
+      | some (c, t) =>
+        if c = '|' then
+          match hl : literalAt? n t with
+          | some (text, r) => some (.string text, ⟨r, Std.le_trans hp (Std.le_trans (le_of_linePrefixAt? hq)
+              (Std.le_trans (Std.le_of_lt (lt_of_next? hn)) (le_of_literalAt? hl)))⟩)
+          | none => none
+        else none
       | none => none
-    | _ => none : Option (Value × Rest s₀))).orElse fun _ =>
-  ((if seqStart (s.drop (indentOf s)) = true ∧ n + (if out then 0 else 1) ≤ (indentOf s : Int) ∧ d ≠ 0 then
-     have hlt : (s.drop (indentOf s)).length ≤ s.length := drop_indentOf_le s
-     (seqFrom (indentOf s) (d - 1) s₀ (s.drop (indentOf s)) (by omega) []).map fun p => (.array p.1.toArray, p.2)
-   else none : Option (Value × Rest s₀))).orElse fun _ =>
-  ((if n + 1 ≤ (indentOf s : Int) ∧ d ≠ 0 then
-     have hlt : (s.drop (indentOf s)).length ≤ s.length := drop_indentOf_le s
-     (mapFrom (indentOf s) (d - 1) s₀ (s.drop (indentOf s)) (by omega) []).bind fun p =>
-       (table? p.1).map fun v => (v, p.2)
-   else none : Option (Value × Rest s₀))).orElse fun _ =>
-  ((match hp : linePrefix? (n + 1) s with
+    | none => none : Option (Value × After p₀))).orElse fun _ =>
+  ((if seqStartAt (spacesAt p) = true ∧ n + (if out then 0 else 1) ≤ (indentAt p : Int) ∧ d ≠ 0 then
+     have hle : p ≤ spacesAt p := le_spacesAt p
+     (seqFrom (indentAt p) (d - 1) p₀ (spacesAt p) (Std.le_trans hp hle) []).map fun x => (.array x.1.toArray, x.2)
+   else none : Option (Value × After p₀))).orElse fun _ =>
+  ((if n + 1 ≤ (indentAt p : Int) ∧ d ≠ 0 then
+     have hle : p ≤ spacesAt p := le_spacesAt p
+     (mapFrom (indentAt p) (d - 1) p₀ (spacesAt p) (Std.le_trans hp hle) []).bind fun x =>
+       (table? x.1).map fun v => (v, x.2)
+   else none : Option (Value × After p₀))).orElse fun _ =>
+  ((match hq : linePrefixAt? (n + 1) p with
    | some t =>
-     have hlt : t.length ≤ s.length := linePrefix?_length hp
-     match flowNode (n + 1) false d s₀ t (by omega) with
+     have hle : p ≤ t := le_of_linePrefixAt? hq
+     match flowNode (n + 1) false d p₀ t (Std.le_trans hp hle) with
      | some (v, ⟨u, hu⟩) =>
-       match hr : restOfLine? false u with
-       | some w => some (v, ⟨commentLines w, by have := commentLines_length w; have := restOfLine?_length_le hr; omega⟩)
+       match hr : restOfLineAt? false u with
+       | some w => some (v, ⟨commentLinesAt w, Std.le_trans hu (Std.le_trans (le_of_restOfLineAt? hr)
+           (le_commentLinesAt w))⟩)
        | none => none
      | none => none
-   | none => none : Option (Value × Rest s₀))).orElse fun _ =>
-  if s = [] ∨ ((indentOf s : Int) ≤ n ∧ ¬(out = true ∧ (indentOf s : Int) = n ∧ seqStart (s.drop (indentOf s)) = true))
-  then some (.null, ⟨s, hs⟩) else none
-termination_by (s.length, 1)
-decreasing_by all_goals exact lex_right hlt (by decide)
+   | none => none : Option (Value × After p₀))).orElse fun _ =>
+  if p = s.endPos ∨
+      ((indentAt p : Int) ≤ n ∧ ¬(out = true ∧ (indentAt p : Int) = n ∧ seqStartAt (spacesAt p) = true))
+  then some (.null, ⟨p, hp⟩) else none
+termination_by (p.rest.length, 1)
+decreasing_by all_goals exact lex_right (rest_length_le hle) (by decide)
 
-/-- `SeqFrom k` at the head of `s`, within depth `d`, after the entries `acc`, reversed. -/
-def seqFrom (k d : Nat) (s₀ s : List Char) (hs : s.length ≤ s₀.length) (acc : List Value) :
-    Option (List Value × Rest s₀) :=
-  match s, hs with
-  | '-' :: t, hs =>
-    have hlt : t.length < ('-' :: t).length := by simp
-    match seqEntry k d t t (Nat.le_refl _) with
-    | some (x, ⟨r, hr⟩) =>
-      if indentOf r = k ∧ seqStart (r.drop k) = true then
-        have hlt' : (r.drop k).length < ('-' :: t).length := by
-          rw [List.length_drop]
-          simp only [List.length_cons]
-          omega
-        seqFrom k d s₀ (r.drop k) (by omega) (x :: acc)
-      else some ((x :: acc).reverse, ⟨r, by simp only [List.length_cons] at hs; omega⟩)
-    | none => none
-  | _, _ => none
-termination_by (s.length, 0)
+/-- `SeqFrom k` at `p`, within depth `d`, after the entries `acc`, reversed. -/
+def seqFrom (k d : Nat) (p₀ p : s.Pos) (hp : p₀ ≤ p) (acc : List Value) : Option (List Value × After p₀) :=
+  match hn : next? p with
+  | some (c, t) =>
+    have hlt : p < t := lt_of_next? hn
+    if c = '-' then
+      match seqEntry k d t t (Std.le_refl t) with
+      | some (x, ⟨r, hr⟩) =>
+        if indentAt r = k ∧ seqStartAt (dropAt r k) = true then
+          have hlt' : p < dropAt r k := Std.lt_of_lt_of_le hlt (Std.le_trans hr (le_dropAt r k))
+          seqFrom k d p₀ (dropAt r k) (Std.le_trans hp (Std.le_of_lt hlt')) (x :: acc)
+        else some ((x :: acc).reverse, ⟨r, Std.le_trans hp (Std.le_of_lt (Std.lt_of_lt_of_le hlt hr))⟩)
+      | none => none
+    else none
+  | none => none
+termination_by (p.rest.length, 0)
 decreasing_by
-  · exact lex_left hlt
-  · exact lex_left hlt'
+  · exact lex_left (rest_length_lt hlt)
+  · exact lex_left (rest_length_lt hlt')
 
-/-- `SeqEntry k` at the head of `s`, within depth `d`: the value and the rest. -/
-def seqEntry (k d : Nat) (s₀ s : List Char) (hs : s.length ≤ s₀.length) : Option (Value × Rest s₀) :=
-  ((if h : 1 ≤ indentOf s ∧ seqStart (s.drop (indentOf s)) = true ∧ d ≠ 0 then
-     have hlt : (s.drop (indentOf s)).length < s.length := drop_indentOf_length h.1
-     (seqFrom (k + 1 + indentOf s) (d - 1) s₀ (s.drop (indentOf s)) (by omega) []).map fun p =>
-       (.array p.1.toArray, p.2)
-   else none : Option (Value × Rest s₀))).orElse fun _ =>
-  ((if h : 1 ≤ indentOf s ∧ d ≠ 0 then
-     have hlt : (s.drop (indentOf s)).length < s.length := drop_indentOf_length h.1
-     (mapFrom (k + 1 + indentOf s) (d - 1) s₀ (s.drop (indentOf s)) (by omega) []).bind fun p =>
-       (table? p.1).map fun v => (v, p.2)
-   else none : Option (Value × Rest s₀))).orElse fun _ =>
-  blockAfter k false d s₀ s hs
-termination_by (s.length, 3)
+/-- `SeqEntry k` at `p`, within depth `d`: the value and where it stops. -/
+def seqEntry (k d : Nat) (p₀ p : s.Pos) (hp : p₀ ≤ p) : Option (Value × After p₀) :=
+  ((if h : 1 ≤ indentAt p ∧ seqStartAt (spacesAt p) = true ∧ d ≠ 0 then
+     have hlt : p < spacesAt p := lt_spacesAt h.1
+     (seqFrom (k + 1 + indentAt p) (d - 1) p₀ (spacesAt p) (Std.le_trans hp (Std.le_of_lt hlt)) []).map fun x =>
+       (.array x.1.toArray, x.2)
+   else none : Option (Value × After p₀))).orElse fun _ =>
+  ((if h : 1 ≤ indentAt p ∧ d ≠ 0 then
+     have hlt : p < spacesAt p := lt_spacesAt h.1
+     (mapFrom (k + 1 + indentAt p) (d - 1) p₀ (spacesAt p) (Std.le_trans hp (Std.le_of_lt hlt)) []).bind fun x =>
+       (table? x.1).map fun v => (v, x.2)
+   else none : Option (Value × After p₀))).orElse fun _ =>
+  blockAfter k false d p₀ p hp
+termination_by (p.rest.length, 3)
 decreasing_by
-  · exact lex_left hlt
-  · exact lex_left hlt
+  · exact lex_left (rest_length_lt hlt)
+  · exact lex_left (rest_length_lt hlt)
   · exact lex_right (Nat.le_refl _) (by decide)
 
-/-- `MapFrom k` at the head of `s`, within depth `d`, after the members `acc`, reversed. -/
-def mapFrom (k d : Nat) (s₀ s : List Char) (hs : s.length ≤ s₀.length) (acc : List (String × Value)) :
-    Option (List (String × Value) × Rest s₀) :=
-  match h : mapKey? s with
+/-- `MapFrom k` at `p`, within depth `d`, after the members `acc`, reversed. -/
+def mapFrom (k d : Nat) (p₀ p : s.Pos) (hp : p₀ ≤ p) (acc : List (String × Value)) :
+    Option (List (String × Value) × After p₀) :=
+  match h : mapKeyAt? p with
   | some (key, u) =>
-    have hlt : u.length < s.length := mapKey?_length h
-    match blockAfter k true d u u (Nat.le_refl _) with
+    have hlt : p < u := lt_of_mapKeyAt? h
+    match blockAfter k true d u u (Std.le_refl u) with
     | some (v, ⟨r, hr⟩) =>
-      match h' : lineAt k r with
+      match h' : lineAtAt k r with
       | some u' =>
-        have hlt' : u'.length < s.length := by have := lineAt_length h'; omega
-        mapFrom k d s₀ u' (by omega) ((key, v) :: acc)
-      | none => some (((key, v) :: acc).reverse, ⟨r, by omega⟩)
+        have hlt' : p < u' := Std.lt_of_lt_of_le hlt (Std.le_trans hr (le_of_lineAtAt? h'))
+        mapFrom k d p₀ u' (Std.le_trans hp (Std.le_of_lt hlt')) ((key, v) :: acc)
+      | none => some (((key, v) :: acc).reverse, ⟨r, Std.le_trans hp (Std.le_of_lt (Std.lt_of_lt_of_le hlt hr))⟩)
     | none => none
   | none => none
-termination_by (s.length, 0)
+termination_by (p.rest.length, 0)
 decreasing_by
-  · exact lex_left hlt
-  · exact lex_left hlt'
+  · exact lex_left (rest_length_lt hlt)
+  · exact lex_left (rest_length_lt hlt')
 
 end
 
 /-- The value that `o` reads, if it leaves only blank and comment lines. -/
-def finish {s₀ : List Char} (o : Option (Value × Rest s₀)) : Option Value :=
-  o.bind fun p => if commentLines p.2.1 = [] then some p.1 else none
+def finish {p₀ : s.Pos} (o : Option (Value × After p₀)) : Option Value :=
+  o.bind fun x => if commentLinesAt x.2.1 = s.endPos then some x.1 else none
 
-/-- `Document`, within depth `d`. -/
-def document (d : Nat) (s : List Char) : Option Value :=
-  if marker s then
-    match s with
-    | '-' :: '-' :: '-' :: t => finish (blockAfter (-1) false d t t (Nat.le_refl _))
-    | _ => none
-  else if s = [] then none
-  else finish (blockLines (-1) false d s s (Nat.le_refl _))
+/-- `Document`, within depth `d`: the value of the document `doc`. -/
+def document (d : Nat) (doc : Slice) : Option Value :=
+  if markerAt doc.startPos then
+    match matchAt? doc.startPos ['-', '-', '-'] with
+    | some t => finish (blockAfter (-1) false d t t (Std.le_refl t))
+    | none => none
+  else if doc.startPos = doc.endPos then none
+  else finish (blockLines (-1) false d doc.startPos doc.startPos (Std.le_refl _))
 
-/-- `Ends`. -/
-def ends (s : List Char) : Bool :=
-  match s with
-  | [] => true
-  | '.' :: '.' :: '.' :: t =>
-    match h : restOfLine? false t with
-    | some r =>
-      have : (commentLines r).length < ('.' :: '.' :: '.' :: t).length := by
-        have := commentLines_length r
-        have := restOfLine?_length_le h
-        simp only [List.length_cons]
-        omega
-      ends (commentLines r)
+/-- `Ends` at `p`. -/
+def endsAt (p : s.Pos) : Bool :=
+  if p = s.endPos then true
+  else
+    match hm : matchAt? p ['.', '.', '.'] with
+    | some t =>
+      match hr : restOfLineAt? false t with
+      | some r =>
+        have hlt : p < commentLinesAt r := Std.lt_of_lt_of_le (lt_of_matchAt? hm (by simp))
+          (Std.le_trans (le_of_restOfLineAt? hr) (le_commentLinesAt r))
+        endsAt (commentLinesAt r)
+      | none => false
     | none => false
-  | _ => false
-termination_by s.length
+termination_by p
+decreasing_by exact hlt
 
-/-- The text after the byte order mark that starts it, if any. -/
-def dropBom : List Char → List Char
-  | '\uFEFF' :: t => t
-  | t => t
+/-- The position after the byte order mark at `p`, if there is one. -/
+def bomAt (p : s.Pos) : s.Pos :=
+  match next? p with
+  | some (c, q) => if c = '\uFEFF' then q else p
+  | none => p
 
-/-- `Text`, within depth `d`: the value of the text `cs`. -/
-def text (d : Nat) (cs : List Char) : Option Value :=
-  match splitLoop (commentLines (dropBom cs)) [] with
-  | (doc, rest) => if ends rest then document d doc else none
+/-- `Text`, within depth `d`, with the text's document from `body`, after its byte order mark and the blank and
+comment lines before it, to `q`. -/
+def textFrom (d : Nat) (body q : s.Pos) (h : body ≤ q) : Option Value :=
+  if endsAt q then document d (s.slice body q h) else none
 
-/-- Why `text d cs` refuses `cs`: an error at the byte offset of what it concerns. A document outside the subset and
-one nested deeper than `d` share a message, since telling them apart would take reading without the bound, which is
-there so that no text makes reading recurse deeper than it. -/
-def refusal (d : Nat) (cs : List Char) : ReadError :=
-  let body := commentLines (dropBom cs)
-  match splitLoop body [] with
-  | (doc, rest) =>
-    if doc.isEmpty then .atRest cs body "the text holds no document"
-    else if (document d doc).isNone then
-      .atRest cs body s!"the document is not in the subset of YAML that this reader reads, or nests deeper than {d}"
-    else .atRest cs rest "the text goes on after its document"
+/-- `Text`, within depth `d`: the value of the text `t`. -/
+def text (d : Nat) (t : Slice) : Option Value :=
+  textFrom d (commentLinesAt (bomAt t.startPos)) (splitAt _) (le_splitAt _)
+
+/-- Why `textFrom d body q h` refuses its text: an error at the byte offset of what it concerns. A document outside
+the subset and one nested deeper than `d` share a message, since telling them apart would take reading without the
+bound, which is there so that no text makes reading recurse deeper than it. -/
+def refusalFrom (d : Nat) (body q : s.Pos) (h : body ≤ q) : ReadError :=
+  if body = q then ⟨body.offset.byteIdx, "the text holds no document"⟩
+  else if (document d (s.slice body q h)).isNone then
+    ⟨body.offset.byteIdx, s!"the document is not in the subset of YAML that this reader reads, or nests deeper than {d}"⟩
+  else ⟨q.offset.byteIdx, "the text goes on after its document"⟩
+
+/-- Why `text d t` refuses the text `t`. -/
+def refusal (d : Nat) (t : Slice) : ReadError :=
+  refusalFrom d (commentLinesAt (bomAt t.startPos)) (splitAt _) (le_splitAt _)
 
 /-- The value that the bytes `b` hold as a YAML text, read within depth `maxDepth`. -/
 def read (maxDepth : Nat) (b : ByteArray) : Except ReadError Value :=
-  readUtf8 b fun cs =>
-    match text maxDepth cs with
+  readUtf8 b fun t =>
+    match text maxDepth t.toSlice with
     | some v => .ok v
-    | none => .error (refusal maxDepth cs)
+    | none => .error (refusal maxDepth t.toSlice)
 
 end ExactJSON.YAML
 

@@ -1,6 +1,6 @@
 module
 
-public import ExactYAML.Read
+public import ExactYAML.Simulation
 public import ExactYAML.Unique
 public import ExactJSON.ValueLaws
 public import ExactJSON.StreamLaws
@@ -8,8 +8,9 @@ meta import ExactJSON.Kill
 
 /-!
 The reader of `ExactYAML.Read` reads a text exactly when the text holds a value by the relations of
-`ExactYAML.Grammar` within the bound on depth (`read_text`): what each of its functions reads holds by its relation,
-and each reads whatever holds within the bound, as the one value that `ExactYAML.Unique` leaves.
+`ExactYAML.Grammar` within the bound on depth (`read_text`), as it computes what the model of `ExactYAML.Model`
+computes (`ExactYAML.Simulation`): what each of the model's functions reads holds by its relation, and each reads
+whatever holds within the bound, as the one value that `ExactYAML.Unique` leaves.
 -/
 
 public section
@@ -112,6 +113,8 @@ theorem resolve_depth {t : List Char} {v : Value} (h : resolve t = some v) : v.d
         · obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp hd
           exact numberOf_depth _ _ _ _
 
+namespace Model
+
 /-! ### Soundness: what the reader reads holds -/
 
 theorem cons_depth {d : Nat} {x : Value} {xs : List Value} (hx : x.depth ≤ d) (hxs : ∀ y ∈ xs, y.depth ≤ d) :
@@ -182,15 +185,14 @@ theorem flowNode_sound {n : Int} {inFlow : Bool} {d : Nat} {s₀ s : List Char} 
       · rename_i t r' hq
         simp only [Option.some.injEq, Prod.mk.injEq] at h
         obtain ⟨rfl, rfl⟩ := h
-        exact ⟨.quoted (by rw [← quotedF?_eq]; exact hq), Nat.zero_le _⟩
+        exact ⟨.quoted hq, Nat.zero_le _⟩
       · cases h
     · split at h
       · rename_i t r' hp
         obtain ⟨v', hres, hv⟩ := Option.map_eq_some_iff.mp h
         simp only [Prod.mk.injEq] at hv
         obtain ⟨rfl, rfl⟩ := hv
-        rw [resolveF_eq] at hres
-        exact ⟨.plain (by rw [← plainF?_eq]; exact hp) hres, by rw [resolve_depth hres]; exact Nat.zero_le _⟩
+        exact ⟨.plain hp hres, by rw [resolve_depth hres]; exact Nat.zero_le _⟩
       · cases h
 termination_by (s.length, 0)
 decreasing_by
@@ -285,7 +287,7 @@ theorem flowPair_sound {n : Int} {d : Nat} {s₀ s : List Char} {hs : s.length �
       split at h
       · rename_i w hsep
         have hlt : (sep n w).length < s.length := by
-          have := quotedF?_length hq
+          have := quoted?_length hq
           have := sep_lt hsep
           have := sep_length n w
           omega
@@ -293,7 +295,7 @@ theorem flowPair_sound {n : Int} {d : Nat} {s₀ s : List Char} {hs : s.length �
         simp only [Prod.mk.injEq] at hm
         obtain ⟨rfl, rfl⟩ := hm
         obtain ⟨hN, hd⟩ := flowNode_sound hv
-        exact ⟨.quoted (by rw [← quotedF?_eq]; exact hq) hsep
+        exact ⟨.quoted hq hsep
           hN, hd⟩
       · cases h
     · cases h
@@ -309,7 +311,7 @@ theorem flowPair_sound {n : Int} {d : Nat} {s₀ s : List Char} {hs : s.length �
             split at h
             · rename_i x hx
               have hlt : x.length < s.length := by
-                have := plainF?_length hp
+                have := plain?_length hp
                 have := sep_lt hsep
                 have := separate?_length hx
                 omega
@@ -317,7 +319,7 @@ theorem flowPair_sound {n : Int} {d : Nat} {s₀ s : List Char} {hs : s.length �
               simp only [Prod.mk.injEq] at hm
               obtain ⟨rfl, rfl⟩ := hm
               obtain ⟨hN, hd⟩ := flowNode_sound hv
-              exact ⟨.plain (by rw [← plainF?_eq]; exact hp) (by rw [← resolveF_eq]; exact hres)
+              exact ⟨.plain hp hres
                 hsep (by simpa using hsafe) hx hN, hd⟩
             · cases h
         · cases h
@@ -346,7 +348,7 @@ theorem blockAfter_sound {n : Int} {out : Bool} {d : Nat} {s₀ s : List Char} {
           · rename_i text r' hl
             simp only [Option.some.injEq, Prod.mk.injEq] at h
             obtain ⟨rfl, rfl⟩ := h
-            exact ⟨.literal hw hd (by rw [← literalF?_eq]; exact hl), Nat.zero_le _⟩
+            exact ⟨.literal hw hd hl, Nat.zero_le _⟩
           · cases h
         · cases h
       · have hlt : (s.dropWhile white).length < s.length := dropWhile_white_length hw
@@ -393,7 +395,7 @@ theorem blockLines_sound {n : Int} {out : Bool} {d : Nat} {s₀ s : List Char} {
       · rename_i text r' hl
         simp only [Option.some.injEq, Prod.mk.injEq] at h
         obtain ⟨rfl, rfl⟩ := h
-        exact ⟨.literal hp (by rw [← literalF?_eq]; exact hl), Nat.zero_le _⟩
+        exact ⟨.literal hp hl, Nat.zero_le _⟩
       · cases h
     · cases h
   rcases orElse_eq_some h with h | ⟨-, h⟩
@@ -657,11 +659,11 @@ theorem flowNode_complete {n : Int} {inFlow : Bool} {s r : List Char} {v : Value
     · apply isSome_orElse_right
       split
       · rename_i t' r' hp'
-        rw [plainF?_eq, hp] at hp'
+        rw [hp] at hp'
         cases hp'
-        simp [resolveF_eq, hres]
+        simp [hres]
       · rename_i hp'
-        rw [plainF?_eq, hp] at hp'
+        rw [hp] at hp'
         cases hp'
   | quoted hq =>
     unfold flowNode
@@ -672,7 +674,7 @@ theorem flowNode_complete {n : Int} {inFlow : Bool} {s r : List Char} {v : Value
       split
       · rfl
       · rename_i hq'
-        rw [quotedF?_eq, hq] at hq'
+        rw [hq] at hq'
         cases hq'
   | emptySequence hsep =>
     rename_i t
@@ -866,9 +868,9 @@ theorem flowPair_complete {n : Int} {s r : List Char} {m : String × Value} (h :
     dsimp only
     split
     · rename_i t' u' hp'
-      rw [plainF?_eq, hp] at hp'
+      rw [hp] at hp'
       cases hp'
-      rw [resolveF_eq, hres]
+      rw [hres]
       dsimp only
       split
       · rename_i w' hw'
@@ -881,7 +883,7 @@ theorem flowPair_complete {n : Int} {s r : List Char} {m : String × Value} (h :
           rw [hx] at hx'
           cases hx'
           have hlt : x.length < s.length := by
-            have := plainF?_length (by rw [plainF?_eq]; exact hp)
+            have := plain?_length hp
             have := sep_lt hsep
             have := separate?_length hx
             omega
@@ -893,14 +895,14 @@ theorem flowPair_complete {n : Int} {s r : List Char} {m : String × Value} (h :
       · rename_i hne
         exact absurd hsep (hne _)
     · rename_i hp'
-      rw [plainF?_eq, hp] at hp'
+      rw [hp] at hp'
       cases hp'
   | quoted hq hsep hN =>
     rename_i t u w v
     apply isSome_orElse_left
     split
     · rename_i t' u' hq'
-      rw [quotedF?_eq, hq] at hq'
+      rw [hq] at hq'
       cases hq'
       split
       · rename_i w' hw'
@@ -917,7 +919,7 @@ theorem flowPair_complete {n : Int} {s r : List Char} {m : String × Value} (h :
       · rename_i hne
         exact absurd hsep (hne _)
     · rename_i hq'
-      rw [quotedF?_eq, hq] at hq'
+      rw [hq] at hq'
       cases hq'
 termination_by (s.length, 0)
 decreasing_by
@@ -945,7 +947,7 @@ theorem blockAfter_complete {n : Int} {out : Bool} {s r : List Char} {v : Value}
       split
       · rfl
       · rename_i hl'
-        rw [literalF?_eq, hl] at hl'
+        rw [hl] at hl'
         cases hl'
     · rename_i hne
       exact absurd hdrop (hne _)
@@ -1004,7 +1006,7 @@ theorem blockLines_complete {n : Int} {out : Bool} {s r : List Char} {v : Value}
       split
       · rfl
       · rename_i hl'
-        rw [literalF?_eq, hl] at hl'
+        rw [hl] at hl'
         cases hl'
     · rename_i hne
       exact absurd hp (hne _)
@@ -1307,22 +1309,20 @@ theorem text_iff {cs : List Char} {v : Value} :
 
 theorem text_sound {d : Nat} {cs : List Char} {v : Value} (h : text d cs = some v) : Text cs v ∧ v.depth ≤ d := by
   unfold text at h
-  rw [splitLoop_eq] at h
-  simp only [List.reverse_nil, List.nil_append] at h
   split at h
   · rename_i he
     obtain ⟨hD, hd⟩ := document_sound h
-    exact ⟨text_iff.mpr ⟨hD, ends_sound he⟩, hd⟩
+    exact ⟨Model.text_iff.mpr ⟨hD, ends_sound he⟩, hd⟩
   · cases h
 
 theorem text_complete {cs : List Char} {v : Value} (h : Text cs v) {d : Nat} (hd : v.depth ≤ d) :
     text d cs = some v := by
-  obtain ⟨hD, hE⟩ := text_iff.mp h
+  obtain ⟨hD, hE⟩ := Model.text_iff.mp h
   unfold text
-  rw [splitLoop_eq]
-  simp only [List.reverse_nil, List.nil_append]
   rw [ite_eq_left (ends_complete hE)]
   exact document_complete hD hd
+
+end Model
 
 /-! ### The reader -/
 
@@ -1330,12 +1330,17 @@ theorem text_complete {cs : List Char} {v : Value} (h : Text cs v) {d : Nat} (hd
 the bound. -/
 theorem read_text (maxDepth : Nat) (b : ByteArray) (v : Value) :
     read maxDepth b = .ok v ↔ Holds b v ∧ v.depth ≤ maxDepth := by
-  refine readUtf8_iff fun {cs w} => ⟨fun h => ?_, fun ⟨ht, hd⟩ => by simp only [text_complete ht hd]⟩
-  split at h
-  · rename_i hv
-    cases h
-    exact text_sound hv
-  · cases h
+  refine readUtf8_iff fun {t w} => ?_
+  rw [text_eq]
+  constructor
+  · intro h
+    split at h
+    · rename_i w' hw
+      cases h
+      exact Model.text_sound hw
+    · cases h
+  · intro ⟨hT, hd⟩
+    rw [Model.text_complete hT hd]
 
 /-! ### Kills of read_text -/
 
@@ -1344,8 +1349,8 @@ theorem not_holds_empty (v : Value) : ¬ Holds ByteArray.empty v := by
   have he : String.fromUTF8? ByteArray.empty = some "" := by decide
   rw [he] at hs
   cases hs
-  obtain ⟨hD, -⟩ := text_iff.mp ht
-  have h1 : commentLines (dropBom "".toList) = [] := by
+  obtain ⟨hD, -⟩ := Model.text_iff.mp ht
+  have h1 : commentLines (Model.dropBom "".toList) = [] := by
     show commentLines [] = []
     rw [commentLines]
   rw [h1, splitDocument_none (l := []) rfl] at hD
@@ -1353,8 +1358,8 @@ theorem not_holds_empty (v : Value) : ¬ Holds ByteArray.empty v := by
   | bare hne => exact hne rfl
 
 theorem holds_a : Holds ⟨#[97]⟩ (.string "a") := by
-  refine ⟨"a", by decide, text_iff.mpr ?_⟩
-  have h1 : commentLines (dropBom "a".toList) = ['a'] := by
+  refine ⟨"a", by decide, Model.text_iff.mpr ?_⟩
+  have h1 : commentLines (Model.dropBom "a".toList) = ['a'] := by
     show commentLines ['a'] = ['a']
     rw [commentLines]
     rfl
