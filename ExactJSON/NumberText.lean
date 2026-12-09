@@ -7,47 +7,6 @@ public section
 
 namespace ExactJSON
 
-universe u
-
-private theorem isNumberChar_of_isDigit {c : Char} (h : c.isDigit = true) : Rfc8259.isNumberChar c = true := by
-  simp only [Rfc8259.isNumberChar, h, Bool.true_or]
-
-private theorem isDigit_toDigits {m : Nat} : ∀ c ∈ Nat.toDigits 10 m, c.isDigit = true :=
-  fun _ h => Nat.isDigit_of_mem_toDigits (by decide) (by decide) h
-
-private theorem numberChars_toDigits (m : Nat) : ∀ c ∈ Nat.toDigits 10 m, Rfc8259.isNumberChar c = true :=
-  fun c h => isNumberChar_of_isDigit (isDigit_toDigits c h)
-
-theorem numberChars_toString (n : Int) : ∀ c ∈ (toString n).toList, Rfc8259.isNumberChar c = true := by
-  rw [Int.toString_eq_repr, Int.repr_eq_ite]
-  split
-  · rw [Nat.toList_repr]
-    exact numberChars_toDigits _
-  · rw [String.toList_append, Nat.toList_repr]
-    exact List.forall_mem_append.mpr ⟨by decide, numberChars_toDigits _⟩
-
-theorem toString_toList_ne_nil (n : Int) : (toString n).toList ≠ [] := by
-  rw [Int.toString_eq_repr, Int.repr_eq_ite]
-  split
-  · rw [Nat.toList_repr]
-    exact Nat.toDigits_ne_nil
-  · rw [String.toList_append]
-    exact List.append_ne_nil_of_left_ne_nil (by decide) _
-
-private theorem span_loop_of_forall {α : Type u} {p : α → Bool} : ∀ (l acc : List α), (∀ x ∈ l, p x = true) →
-    List.span.loop p l acc = (acc.reverse ++ l, [])
-  | [], acc, _ => by simp [List.span.loop]
-  | a :: as, acc, h => by
-    simp only [List.span.loop, h a List.mem_cons_self]
-    rw [span_loop_of_forall as (a :: acc) (fun x hx => h x (List.mem_cons_of_mem _ hx))]
-    simp
-
-private theorem span_of_forall {α : Type u} {p : α → Bool} {l : List α} (h : ∀ x ∈ l, p x = true) :
-    l.span p = (l, []) := by
-  unfold List.span
-  rw [span_loop_of_forall l [] h]
-  simp
-
 theorem toDigits_head?_ne_zero (m : Nat) (hm : 0 < m) : (Nat.toDigits 10 m).head? ≠ some '0' := by
   induction m using Nat.strongRecOn with
   | ind m ih =>
@@ -62,45 +21,6 @@ theorem toDigits_head?_ne_zero (m : Nat) (hm : 0 < m) : (Nat.toDigits 10 m).head
       | some c =>
         simp only [h] at high ⊢
         exact high
-
-private theorem toDigits_leading (m : Nat) :
-    ¬((Nat.toDigits 10 m).head? = some '0' ∧ (Nat.toDigits 10 m).length > 1) := by
-  rintro ⟨head, long⟩
-  cases m with
-  | zero => simp at long
-  | succ m => exact toDigits_head?_ne_zero (m + 1) (by omega) head
-
-private theorem numberValue_digits (negative : Bool) {ds : List Char} (digits : ∀ c ∈ ds, c.isDigit = true)
-    (nonempty : ds ≠ []) (leading : ¬(ds.head? = some '0' ∧ ds.length > 1)) :
-    Rfc8259.numberValue (if negative then '-' :: ds else ds) =
-      .ok (.integer (if negative then -(Nat.ofDigitChars 10 ds 0 : Int) else Nat.ofDigitChars 10 ds 0)) := by
-  obtain ⟨c, cs, rfl⟩ := List.exists_cons_of_ne_nil nonempty
-  have hc : c ≠ '-' := fun h => absurd (h ▸ digits c List.mem_cons_self) (by decide)
-  unfold Rfc8259.numberValue
-  split
-  rename_i signed t sign
-  have unsigned : signed = negative ∧ t = c :: cs := by
-    unfold Rfc8259.numberSign at sign
-    cases negative <;> simp only [Bool.false_eq_true, ↓reduceIte] at sign <;> (try split at sign) <;> simp_all
-  obtain ⟨rfl, rfl⟩ := unsigned
-  rw [span_of_forall digits]
-  dsimp only
-  rw [ite_eq_right (by simp), ite_eq_right (by simpa using leading)]
-  simp [Rfc8259.digitsValue_eq]
-
-theorem numberValue_toString (n : Int) : Rfc8259.numberValue (toString n).toList = .ok (.integer n) := by
-  rw [Int.toString_eq_repr, Int.repr_eq_ite]
-  split
-  · rename_i h
-    rw [Nat.toList_repr]
-    have read := numberValue_digits false isDigit_toDigits Nat.toDigits_ne_nil (toDigits_leading n.toNat)
-    simp only [Bool.false_eq_true, ↓reduceIte, Nat.ofDigitChars_ten_toDigits] at read
-    rw [read, Int.toNat_of_nonneg h]
-  · rename_i h
-    rw [String.toList_append, Nat.toList_repr]
-    have read := numberValue_digits true isDigit_toDigits Nat.toDigits_ne_nil (toDigits_leading (-n).toNat)
-    simp only [↓reduceIte, Nat.ofDigitChars_ten_toDigits] at read
-    rw [show "-".toList = ['-'] from rfl, List.singleton_append, read, Int.toNat_of_nonneg (by omega), Int.neg_neg]
 
 private theorem lt_of_keysIncreaseFrom : ∀ {p : String} {ks : List String}, keysIncreaseFrom p ks = true →
     ∀ k ∈ ks, p < k

@@ -172,7 +172,8 @@ theorem number_value {cs : List Char} {v : Value} (h : Number cs v) : numberValu
 
 end Rfc8259
 
-private theorem toDigits_whole (m : Nat) : Rfc8259.Whole (Nat.toDigits 10 m) := by
+/-- The digits of a natural number are a whole part of RFC 8259's grammar: no `0` leads but `0` itself. -/
+theorem toDigits_whole (m : Nat) : Rfc8259.Whole (Nat.toDigits 10 m) := by
   refine ⟨⟨Nat.toDigits_ne_nil, fun c h => Nat.isDigit_of_mem_toDigits (by decide) (by decide) h⟩, fun h => ?_⟩
   cases m with
   | zero => exact Nat.toDigits_zero 10
@@ -219,6 +220,16 @@ private theorem exponent_toString (s : Int) : Rfc8259.Exponent ('e' :: (toString
   · have h := Rfc8259.Exponent.minus (e := 'e') (.inl rfl) hz
     rw [hev, show -((s.natAbs : Nat) : Int) = s by omega] at h
     simpa [hs] using h
+
+/-- An integer's text is a number of RFC 8259's grammar, which holds the integer. -/
+theorem integer_number (n : Int) : Rfc8259.Number (toString n).toList (.integer n) := by
+  have hval : Rfc8259.digitsValue (Nat.toDigits 10 n.natAbs) = n.natAbs :=
+    (Rfc8259.digitsValue_eq _).trans Nat.ofDigitChars_ten_toDigits
+  rw [intToString_toList]
+  refine ⟨decide (n < 0), _, [], [], none, none, ?_, toDigits_whole n.natAbs, .none, .none, ?_⟩
+  · by_cases h : 0 ≤ n <;> simp [h, show (n < 0) ↔ ¬0 ≤ n from Int.not_le.symm]
+  · simp only [Rfc8259.numberOf, Option.getD_none, List.append_nil, hval]
+    by_cases h : n < 0 <;> simp [h] <;> omega
 
 /-- A decimal's text is a number of RFC 8259's grammar, which holds the decimal. -/
 theorem decimal_number (d : Decimal) : Rfc8259.Number d.text.toList (.decimal d) := by

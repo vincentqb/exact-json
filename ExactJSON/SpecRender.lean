@@ -130,22 +130,6 @@ private theorem render_integer_toList (n : Int) : (Value.render (.integer n)).to
 private theorem render_decimal_toList (d : Decimal) : (Value.render (.decimal d)).toList = d.text.toList := by
   simp [Value.render, Value.renderTo]
 
-private theorem exists_cons_of_head? {l : List Char} {c : Char} (h : l.head? = some c) : ∃ t, l = c :: t := by
-  cases l with
-  | nil => cases h
-  | cons d t =>
-    simp only [List.head?_cons, Option.some.injEq] at h
-    exact ⟨t, by rw [h]⟩
-
-private theorem toString_head (n : Int) : ∃ c, (toString n).toList.head? = some c ∧ (c = '-' ∨ c.isDigit = true) := by
-  rw [Int.toString_eq_repr, Int.repr_eq_ite]
-  split
-  · rw [Nat.toList_repr]
-    obtain ⟨c, t, h⟩ := List.exists_cons_of_ne_nil (Nat.toDigits_ne_nil (n := n.toNat) (b := 10))
-    exact ⟨c, by rw [h]; rfl,
-      .inr (Nat.isDigit_of_mem_toDigits (b := 10) (n := n.toNat) (by decide) (by decide) (by rw [h]; simp))⟩
-  · exact ⟨'-', by simp [String.toList_append], .inl rfl⟩
-
 private theorem spec_value_numberText (f : Nat) (text rest : List Char)
     (htext : ∀ c ∈ text, Rfc8259.isNumberChar c = true) (hne : text ≠ []) (hrest : RestOk rest) :
     Rfc8259.value (f + 1) (text ++ rest) =
@@ -165,6 +149,12 @@ private theorem spec_value_numberText (f : Nat) (text rest : List Char)
   simp only [List.isEmpty_cons, Bool.false_eq_true, ite_false]
   cases Rfc8259.numberValue (c :: t) <;> rfl
 
+private theorem spec_value_number (f : Nat) {cs : List Char} {v : Value} (h : Rfc8259.Number cs v) {rest : List Char}
+    (hrest : RestOk rest) : Rfc8259.value (f + 1) (cs ++ rest) = .ok (v, rest) := by
+  obtain ⟨c, t, ht, -⟩ := Rfc8259.number_head h
+  rw [spec_value_numberText f cs rest (Rfc8259.number_chars h) (ht ▸ List.cons_ne_nil c t) hrest,
+    Rfc8259.number_value h]
+
 theorem toOption_eq_some {ε α : Type} {x : Except ε α} {a : α} : x.toOption = some a ↔ x = .ok a := by
   cases x <;> simp [Except.toOption]
 
@@ -183,8 +173,7 @@ private theorem render_head (v : Value) : ∃ c t, (Value.render v).toList = c :
   | null => exact ⟨'n', _, Value.text_null, by decide⟩
   | string s => exact ⟨'"', _, Value.text_string s, by decide⟩
   | integer n =>
-    obtain ⟨c, hc, hk⟩ := toString_head n
-    obtain ⟨t, ht⟩ := exists_cons_of_head? hc
+    obtain ⟨c, t, ht, hk⟩ := Rfc8259.number_head (integer_number n)
     exact ⟨c, t, by rw [render_integer_toList, ht], head_ok_of_number c hk⟩
   | decimal d =>
     obtain ⟨c, t, ht, hk⟩ := Rfc8259.number_head (decimal_number d)
@@ -330,13 +319,10 @@ private theorem spec_render : (v : Value) → ∀ (fuel : Nat) (rest : List Char
     rw [spec_value_quote, spec_chars_escape]
     simp [Except.toOption, Value.isDistinct, Value.sorted]
   | .integer n, f + 1, rest, hrest, _ => by
-    rw [render_integer_toList, spec_value_numberText f _ rest (numberChars_toString n)
-      (toString_toList_ne_nil n) hrest, numberValue_toString]
+    rw [render_integer_toList, spec_value_number f (integer_number n) hrest]
     rfl
   | .decimal d, f + 1, rest, hrest, _ => by
-    obtain ⟨c, t, ht, -⟩ := Rfc8259.number_head (decimal_number d)
-    rw [render_decimal_toList, spec_value_numberText f _ rest (Rfc8259.number_chars (decimal_number d))
-      (ht ▸ List.cons_ne_nil c t) hrest, Rfc8259.number_value (decimal_number d)]
+    rw [render_decimal_toList, spec_value_number f (decimal_number d) hrest]
     rfl
   | .array ⟨[]⟩, f + 1, rest, _, _ => by
     rw [Value.text_array]
