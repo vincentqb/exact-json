@@ -6,8 +6,8 @@ public import ExactTOML.Table
 Each operation on the reader's tables agrees with the operation of `build` that it stands for (`tput_agrees`,
 `twithin_agrees`, `tunderHeader_agrees`, `tdefine_agrees`, `tappend_agrees`, `tpathDepth_eq`): on members whose index is
 right, it fails exactly where that fails, and otherwise gives members, again rightly indexed, that stand for what that
-gives. And the values that the reader takes from a tree are those of the node it stands for (`toValue_abs`,
-`sortedF_eq`, `depthF_eq`).
+gives. And the values that the reader takes from a tree are those of the node it stands for (`toValue_abs`), and
+their depths are as `depthF` finds them (`depthF_eq`).
 -/
 
 public section
@@ -26,7 +26,7 @@ theorem absMembers_eq (l : List (String × Tree)) : absMembers l = l.map fun p =
     obtain ⟨k, t⟩ := p
     simp [absMembers, ih]
 
-theorem absElements_eq (es : List Members) : absElements es = es.map fun e => absM e.1 := by
+theorem absElements_eq (es : List Entries) : absElements es = es.map fun e => absM e.1 := by
   induction es with
   | nil => rfl
   | cons e es ih =>
@@ -38,7 +38,7 @@ theorem abs_table (kind : Kind) (ms : Array (String × Tree)) (ix : Index) :
   cases ms
   rfl
 
-theorem abs_tables (es : List Members) : (Tree.tables es).abs = .tables (es.map fun e => absM e.1) := by
+theorem abs_tables (es : List Entries) : (Tree.tables es).abs = .tables (es.map fun e => absM e.1) := by
   simp [Tree.abs, absElements_eq]
 
 theorem abs_value (v : Value) : (Tree.value v).abs = .value v := rfl
@@ -64,7 +64,7 @@ inductive Tree.Good : Tree → Prop
   | value (v : Value) : Tree.Good (.value v)
   | table {kind : Kind} {ms : Array (String × Tree)} {ix : Index} :
       Indexed ms ix → (∀ p ∈ ms.toList, Tree.Good p.2) → Tree.Good (.table kind ms ix)
-  | tables {es : List Members} :
+  | tables {es : List Entries} :
       (∀ e ∈ es, Indexed e.1 e.2) → (∀ e ∈ es, ∀ p ∈ e.1.toList, Tree.Good p.2) → Tree.Good (.tables es)
 
 /-- The members `ms` are rightly indexed by `ix`, and so is every table in them. -/
@@ -245,7 +245,7 @@ theorem modifyAt_eq {ms : Array (String × Tree)} {i : Nat} (hi : i < ms.size)
 
 /-- What a tree operation gives agrees with what the node operation gives: it fails where that fails, and otherwise
 gives rightly indexed members that stand for what that gives. -/
-@[expose] def Agrees (r : Except Why Members) (o : Option (List (String × Node))) : Prop :=
+@[expose] def Agrees (r : Except Why Entries) (o : Option (List (String × Node))) : Prop :=
   match r with
   | .ok (ms, ix) => o = some (absM ms) ∧ TableGood ms ix
   | .error _ => o = none
@@ -275,13 +275,13 @@ theorem Tree.Good.table_good {kind : Kind} {ms : Array (String × Tree)} {ix : I
   cases h with
   | table hidx hmem => exact ⟨hidx, hmem⟩
 
-theorem Tree.Good.newest_good {e : Members} {older : List Members} (h : Tree.Good (.tables (e :: older))) :
+theorem Tree.Good.newest_good {e : Entries} {older : List Entries} (h : Tree.Good (.tables (e :: older))) :
     TableGood e.1 e.2 := by
   cases h with
   | tables hidx hmem => exact ⟨hidx e List.mem_cons_self, hmem e List.mem_cons_self⟩
 
-theorem Tree.Good.tables_cons {e : Members} {older : List Members} (h : Tree.Good (.tables (e :: older)))
-    {r : Members} (hr : TableGood r.1 r.2) : Tree.Good (.tables (r :: older)) := by
+theorem Tree.Good.tables_cons {e : Entries} {older : List Entries} (h : Tree.Good (.tables (e :: older)))
+    {r : Entries} (hr : TableGood r.1 r.2) : Tree.Good (.tables (r :: older)) := by
   cases h with
   | tables hidx hmem =>
     refine .tables (fun e' he' => ?_) (fun e' he' => ?_)
@@ -386,7 +386,7 @@ theorem tput_agrees (n : Nat) : ∀ (ks : List String) (v : Value) {ms : Array (
               rfl
           · simp only [hmn, ite_false]
 
-theorem twithin_agrees {f : Array (String × Tree) → Index → Except Why Members}
+theorem twithin_agrees {f : Array (String × Tree) → Index → Except Why Entries}
     {g : List (String × Node) → Option (List (String × Node))}
     (hfg : ∀ {ms : Array (String × Tree)} {ix : Index}, TableGood ms ix → Agrees (f ms ix) (g (absM ms))) :
     ∀ (ks : List String) {ms : Array (String × Tree)} {ix : Index}, TableGood ms ix →
@@ -453,7 +453,7 @@ theorem twithin_agrees {f : Array (String × Tree) → Index → Except Why Memb
             rw [ih.1, abs_tables, List.map_cons]
             rfl
 
-theorem tunderHeader_agrees {f : String → Array (String × Tree) → Index → Except Why Members}
+theorem tunderHeader_agrees {f : String → Array (String × Tree) → Index → Except Why Entries}
     {g : String → List (String × Node) → Option (List (String × Node))}
     (hfg : ∀ {k : String} {ms : Array (String × Tree)} {ix : Index}, TableGood ms ix →
       Agrees (f k ms ix) (g k (absM ms))) :
@@ -646,7 +646,7 @@ theorem membersValue_eq (l : List (String × Node)) :
     simp [Node.membersValue, ih]
 
 theorem elementsValue_eq (es : List (List (String × Node))) :
-    Node.elementsValue es = es.map fun ms => Value.table (Node.membersValue ms).toArray := by
+    Node.elementsValue es = es.map fun ms => Value.tableOf (Node.membersValue ms) := by
   induction es with
   | nil => rfl
   | cons e es ih => simp [Node.elementsValue, ih]
@@ -655,7 +655,7 @@ theorem toValue_abs : ∀ t : Tree, t.toValue = t.abs.toValue
   | .value v => by rw [Tree.toValue, abs_value, Node.toValue]
   | .table kind ms ix => by
     rw [Tree.toValue, abs_table, Node.toValue, membersValue_eq, absM_eq, List.map_map]
-    congr 2
+    congr 1
     apply List.map_congr_left
     intro p hp
     simp only [Function.comp]
@@ -666,7 +666,7 @@ theorem toValue_abs : ∀ t : Tree, t.toValue = t.abs.toValue
     apply List.map_congr_left
     intro e he
     simp only [Function.comp, membersValue_eq, absM_eq, List.map_map]
-    congr 2
+    congr 1
     apply List.map_congr_left
     intro p hp
     simp only [Function.comp]
@@ -681,57 +681,15 @@ decreasing_by
     simp only [Tree.tables.sizeOf_spec]
     omega
 
-theorem itemsSorted_eq (l : List Value) : itemsSorted l = l.map Value.sorted := by
-  induction l with
-  | nil => rfl
-  | cons v l ih => simp [itemsSorted, ih]
-
-theorem membersSorted_eq (l : List (String × Value)) : membersSorted l = l.map fun p => (p.1, p.2.sorted) := by
-  induction l with
-  | nil => rfl
-  | cons p l ih =>
-    obtain ⟨k, v⟩ := p
-    simp [membersSorted, ih]
-
-theorem sortedF_eq : ∀ v : Value, sortedF v = v.sorted
-  | .array ⟨items⟩ => by
-    rw [sortedF, Value.sorted, itemsSorted_eq]
-    congr 2
-    apply List.map_congr_left
-    intro x hx
-    exact sortedF_eq x
-  | .table ⟨members⟩ => by
-    rw [sortedF, Value.sorted, membersSorted_eq, keyOrder]
-    congr 3
-    apply List.map_congr_left
-    intro p hp
-    rw [sortedF_eq p.2]
-  | .null => by rw [sortedF.eq_def]; rfl
-  | .string _ => by rw [sortedF.eq_def]; rfl
-  | .integer _ => by rw [sortedF.eq_def]; rfl
-  | .decimal _ => by rw [sortedF.eq_def]; rfl
-  | .boolean _ => by rw [sortedF.eq_def]; rfl
-termination_by v => sizeOf v
-decreasing_by
-  · have := List.sizeOf_lt_of_mem hx
-    simp only [Value.array.sizeOf_spec, Array.mk.sizeOf_spec] at this ⊢
-    omega
-  · have h1 := List.sizeOf_lt_of_mem hp
-    obtain ⟨a, b⟩ := p
-    simp only [Value.table.sizeOf_spec, Array.mk.sizeOf_spec, Prod.mk.sizeOf_spec] at h1 ⊢
-    omega
-
 theorem itemsDepth_eq (l : List Value) : itemsDepth l = (l.map Value.depth).foldr max 0 := by
   induction l with
   | nil => rfl
   | cons v l ih => simp [itemsDepth, ih]
 
-theorem membersDepth_eq (l : List (String × Value)) : membersDepth l = (l.map fun p => p.2.depth).foldr max 0 := by
-  induction l with
-  | nil => rfl
-  | cons p l ih =>
-    obtain ⟨k, v⟩ := p
-    simp [membersDepth, ih]
+theorem membersDepth_eq {lo : Option String} : ∀ ms : Members lo,
+    membersDepth ms = (ms.toList.map fun p => p.2.depth).foldr max 0
+  | .nil => rfl
+  | .cons _ _ _ rest => by simp [membersDepth, Members.toList, membersDepth_eq rest]
 
 theorem depthF_eq : ∀ v : Value, depthF v = v.depth
   | .array ⟨items⟩ => by
@@ -740,8 +698,8 @@ theorem depthF_eq : ∀ v : Value, depthF v = v.depth
     apply List.map_congr_left
     intro x hx
     exact depthF_eq x
-  | .table ⟨members⟩ => by
-    rw [depthF, Value.depth, membersDepth_eq]
+  | .table members => by
+    rw [depthF, Value.depth, membersDepth_eq, List.attach_map_val (f := fun p : String × Value => depthF p.2)]
     congr 2
     apply List.map_congr_left
     intro p hp
@@ -756,9 +714,8 @@ decreasing_by
   · have := List.sizeOf_lt_of_mem hx
     simp only [Value.array.sizeOf_spec, Array.mk.sizeOf_spec] at this ⊢
     omega
-  · have h1 := List.sizeOf_lt_of_mem hp
-    obtain ⟨a, b⟩ := p
-    simp only [Value.table.sizeOf_spec, Array.mk.sizeOf_spec, Prod.mk.sizeOf_spec] at h1 ⊢
+  · have := Members.sizeOf_lt_of_mem_toList members hp
+    simp only [Value.table.sizeOf_spec]
     omega
 
 end ExactJSON.TOML

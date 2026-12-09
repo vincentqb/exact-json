@@ -295,7 +295,7 @@ decreasing_by
     | exact lex_right (Nat.le_refl _) (by decide)
 
 theorem keyVals_sound {d : Nat} {s₀ s : List Char} {hs : s.length ≤ s₀.length} {ms : Array (String × Tree)}
-    {ix : Index} {F : Members} {r : Rest s₀} (h : keyVals d s₀ s hs ms ix = .ok (F, r)) (hg : TableGood ms ix) :
+    {ix : Index} {F : Entries} {r : Rest s₀} (h : keyVals d s₀ s hs ms ix = .ok (F, r)) (hg : TableGood ms ix) :
     ∃ kvs, KeyVals s kvs r.1 ∧ kvs.foldlM (fun ms kv => put 0 ms kv.1 kv.2) (absM ms) = some (absM F.1) ∧
       TableGood F.1 F.2 := by
   unfold keyVals at h
@@ -371,7 +371,7 @@ end
 
 /-! ### Completeness of values -/
 
-theorem agrees_some {r : Except Why Members} {x : List (String × Node)} (h : Agrees r (some x)) :
+theorem agrees_some {r : Except Why Entries} {x : List (String × Node)} (h : Agrees r (some x)) :
     ∃ ms ix, r = .ok (ms, ix) ∧ x = absM ms ∧ TableGood ms ix := by
   unfold Agrees at h
   split at h
@@ -603,7 +603,7 @@ end
 /-! ### Expressions -/
 
 theorem exprs_sound {d : Nat} {s : List Char} {root : Array (String × Tree)} {index : Index}
-    {current : List String} {headers : Nat} {F : Members} (h : exprs d s root index current headers = .ok F)
+    {current : List String} {headers : Nat} {F : Entries} (h : exprs d s root index current headers = .ok F)
     (hg : TableGood root index) :
     ∃ es st, Expressions s es ∧ es.foldlM State.step ⟨absM root, current, headers⟩ = some st ∧
       st.root = absM F.1 ∧ TableGood F.1 F.2 := by
@@ -723,10 +723,11 @@ decreasing_by
     assumption
 
 theorem keyval_depth {headers : Nat} {current k : List String} {v : Value} {root root₁ : List (String × Node)}
-    (hk : k ≠ []) (h : within (fun ms => put headers ms k v) current root = some root₁) :
+    (hk : k ≠ []) (hw : MembersWf (fun _ => True) root)
+    (h : within (fun ms => put headers ms k v) current root = some root₁) :
     pathDepth current root + k.length + v.depth ≤ tableDepth root₁ + 1 := by
-  have h1 := within_lower (X := k.length + v.depth - 1)
-    (fun {inner inner'} (h' : put headers inner k v = some inner') => by have := put_lower h'; omega) h
+  have h1 := within_lower (X := k.length + v.depth - 1) (fun hw' h' => put_wf trivial hw' h')
+    (fun {inner inner'} hw' (h' : put headers inner k v = some inner') => by have := put_lower hw' h'; omega) hw h
   have h2 : 1 ≤ k.length := by
     cases k with
     | nil => exact absurd rfl hk
@@ -781,7 +782,7 @@ theorem exprs_complete {d : Nat} {s : List Char} {es : List Expression} (h : Exp
       (fun hg => tput_agrees headers k v hg) current hg
     rw [hw₁] at hA
     obtain ⟨rootT, indexT, hT, rfl, hgT⟩ := agrees_some hA
-    have hd₁ := keyval_depth hkv.ne_nil hw₁
+    have hd₁ := keyval_depth hkv.ne_nil (TableGood.wf hg) hw₁
     have hmono := foldlM_step_mono (TableGood.wf hgT) h₂
     try dsimp only at hmono
     obtain ⟨root', index', he, hr, hg'⟩ := ih hgT h₂ hd
@@ -828,7 +829,7 @@ theorem exprs_complete {d : Nat} {s : List Char} {es : List Expression} (h : Exp
     rw [hu₁] at hA
     obtain ⟨rootT, indexT, hT, rfl, hgT⟩ := agrees_some hA
     have hpath := underHeader_path (fun h => defineTable_path h) hu₁
-    have hple := pathDepth_le k (absM rootT)
+    have hple := pathDepth_le k (TableGood.wf hgT)
     have hmono := foldlM_step_mono (TableGood.wf hgT) h₂
     try dsimp only at hmono
     obtain ⟨root', index', he, hr, hg'⟩ := ih hgT h₂ hd
@@ -877,7 +878,7 @@ theorem exprs_complete {d : Nat} {s : List Char} {es : List Expression} (h : Exp
     rw [hu₁] at hA
     obtain ⟨rootT, indexT, hT, rfl, hgT⟩ := agrees_some hA
     have hpath := underHeader_path (fun h => appendTable_path h) hu₁
-    have hple := pathDepth_le k (absM rootT)
+    have hple := pathDepth_le k (TableGood.wf hgT)
     have hmono := foldlM_step_mono (TableGood.wf hgT) h₂
     try dsimp only at hmono
     obtain ⟨root', index', he, hr, hg'⟩ := ih hgT h₂ hd
@@ -931,19 +932,20 @@ theorem text_sound {d : Nat} {cs : List Char} {v : Value} (h : text d cs = .ok v
       cases h
       refine ⟨⟨es, hes, ?_⟩, by rw [← depthF_eq]; exact hd⟩
       have hst' : es.foldlM State.step ⟨[], [], 0⟩ = some st := hst
-      rw [build, hst', Option.map_some, hroot, sortedF_eq, toValue_abs, abs_table]
+      rw [build, hst', Option.map_some, hroot, toValue_abs, abs_table]
     · cases h
 
 theorem text_complete {d : Nat} {cs : List Char} {v : Value} (h : Text cs v) (hd : v.depth ≤ d) :
     text d cs = .ok v := by
   obtain ⟨es, hes, hb⟩ := h
   obtain ⟨st, hst, rfl⟩ := build_some hb
+  have hw := foldlM_step_wf (P := fun _ => True) (fun _ _ _ => trivial) MembersWf.nil hst
   have hd' : tableDepth st.root + 1 ≤ d := by
-    rw [depth_sorted, depth_table] at hd
+    rw [depth_table hw.nodup] at hd
     exact hd
   obtain ⟨root, index, he, hroot, -⟩ := exprs_complete hes TableGood.empty hst hd'
-  have hv : sortedF (Tree.toValue (.table .header root index)) = (Node.table .header st.root).toValue.sorted := by
-    rw [sortedF_eq, toValue_abs, abs_table, hroot]
+  have hv : Tree.toValue (.table .header root index) = (Node.table .header st.root).toValue := by
+    rw [toValue_abs, abs_table, hroot]
   unfold text
   rw [he]
   dsimp only
@@ -970,9 +972,9 @@ theorem not_holds_integer (b : ByteArray) (n : Int) : ¬ Holds b (.integer n) :=
   cases hms
 
 /-- read_text rejects a reader that reads everything as the empty table, which is deeper than the bound 0. -/
-theorem read_text_rejects_empty : kill% read_text (read := fun _ _ => .ok (.table #[])) := by
+theorem read_text_rejects_empty : kill% read_text (read := fun _ _ => .ok (.table .nil)) := by
   intro h
-  have := ((h 0 ByteArray.empty (.table #[])).mp rfl).2
+  have := ((h 0 ByteArray.empty (.table .nil)).mp rfl).2
   exact absurd this (by decide)
 
 /-- read_text rejects ExactJSON's reader of JSON, which reads `1` as an integer, which no TOML text holds. -/

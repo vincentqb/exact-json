@@ -1,6 +1,7 @@
 module
 
 public import ExactTOML.Grammar
+public import ExactJSON.ValueLaws
 
 /-!
 The tables that the reader builds: a `Node` of `ExactTOML.Grammar`, but with the members of each table in an array, in
@@ -61,7 +62,7 @@ def Tree.clash : Tree → Clash
   | .tables _ => .tables
 
 /-- The members and index of a table. -/
-abbrev Members : Type := Array (String × Tree) × Index
+abbrev Entries : Type := Array (String × Tree) × Index
 
 /-! ### The node a tree stands for -/
 
@@ -79,7 +80,7 @@ def absMembers : List (String × Tree) → List (String × Node)
   | (k, t) :: rest => (k, t.abs) :: absMembers rest
 
 /-- The elements that the elements of an array of tables stand for. -/
-def absElements : List Members → List (List (String × Node))
+def absElements : List Entries → List (List (String × Node))
   | [] => []
   | (⟨ms⟩, _) :: rest => absMembers ms :: absElements rest
 
@@ -94,7 +95,7 @@ abbrev modifyAt (ms : Array (String × Tree)) (i : Nat) (f : String × Tree → 
   ms.modifyM i f
 
 /-- `put n` on the members `ms` with index `ix`. -/
-def tput (n : Nat) (ms : Array (String × Tree)) (ix : Index) : List String → Value → Except Why Members
+def tput (n : Nat) (ms : Array (String × Tree)) (ix : Index) : List String → Value → Except Why Entries
   | [], _ => .error ⟨0, .value, false⟩
   | [k], v =>
     match ix[k]? with
@@ -120,8 +121,8 @@ def tput (n : Nat) (ms : Array (String × Tree)) (ix : Index) : List String → 
       | .error e => .error e
 
 /-- `within f` on the members `ms` with index `ix`. -/
-def twithin (f : Array (String × Tree) → Index → Except Why Members) :
-    List String → Array (String × Tree) → Index → Except Why Members
+def twithin (f : Array (String × Tree) → Index → Except Why Entries) :
+    List String → Array (String × Tree) → Index → Except Why Entries
   | [], ms, ix => f ms ix
   | k :: ks, ms, ix =>
     match ix[k]? with
@@ -142,8 +143,8 @@ def twithin (f : Array (String × Tree) → Index → Except Why Members) :
       | .error e => .error e
 
 /-- `underHeader f` on the members `ms` with index `ix`. -/
-def tunderHeader (f : String → Array (String × Tree) → Index → Except Why Members) :
-    List String → Array (String × Tree) → Index → Except Why Members
+def tunderHeader (f : String → Array (String × Tree) → Index → Except Why Entries) :
+    List String → Array (String × Tree) → Index → Except Why Entries
   | [], _, _ => .error ⟨0, .value, false⟩
   | [k], ms, ix => f k ms ix
   | k :: ks, ms, ix =>
@@ -168,7 +169,7 @@ def tunderHeader (f : String → Array (String × Tree) → Index → Except Why
       | .error e => .error e
 
 /-- `defineTable k` on the members `ms` with index `ix`. -/
-def tdefine (k : String) (ms : Array (String × Tree)) (ix : Index) : Except Why Members :=
+def tdefine (k : String) (ms : Array (String × Tree)) (ix : Index) : Except Why Entries :=
   match ix[k]? with
   | none => let i := ms.size; .ok (ms.push (k, .table .header #[] ∅), ix.insert k i)
   | some i =>
@@ -180,7 +181,7 @@ def tdefine (k : String) (ms : Array (String × Tree)) (ix : Index) : Except Why
     | .error e => .error e
 
 /-- `appendTable k` on the members `ms` with index `ix`. -/
-def tappend (k : String) (ms : Array (String × Tree)) (ix : Index) : Except Why Members :=
+def tappend (k : String) (ms : Array (String × Tree)) (ix : Index) : Except Why Entries :=
   match ix[k]? with
   | none => let i := ms.size; .ok (ms.push (k, .tables [(#[], ∅)]), ix.insert k i)
   | some i =>
@@ -210,7 +211,7 @@ def tpathDepth : List String → Array (String × Tree) → Index → Nat
     | some (_, .tables ((newest, nix) :: _)) => tpathDepth ks newest nix + 2
     | _ => 0
 
-/-! ### Values, without deep recursion over long lists -/
+/-! ### Values, without deep recursion over long arrays -/
 
 theorem sizeOf_member_lt {ms : Array (String × Tree)} {p : String × Tree} (h : p ∈ ms.toList) :
     sizeOf p.2 < sizeOf ms := by
@@ -220,21 +221,18 @@ theorem sizeOf_member_lt {ms : Array (String × Tree)} {p : String × Tree} (h :
   simp only [Array.mk.sizeOf_spec, Prod.mk.sizeOf_spec] at h1 ⊢
   omega
 
-theorem sizeOf_element_lt {es : List Members} {e : Members} (h : e ∈ es) : sizeOf e.1 < sizeOf es := by
+theorem sizeOf_element_lt {es : List Entries} {e : Entries} (h : e ∈ es) : sizeOf e.1 < sizeOf es := by
   have h1 := List.sizeOf_lt_of_mem h
   obtain ⟨a, b⟩ := e
   simp only [Prod.mk.sizeOf_spec] at h1 ⊢
   omega
 
-/-- The members of a table in key order. -/
-def keyOrder (ms : List (String × Value)) : List (String × Value) := ms.mergeSort fun a b => decide (a.1 ≤ b.1)
-
 /-- The value of a tree: `t.abs.toValue`, by maps over arrays. -/
 def Tree.toValue : Tree → Value
   | .value v => v
-  | .table _ ms _ => .table (ms.toList.map fun p => (p.1, p.2.toValue)).toArray
+  | .table _ ms _ => .tableOf (ms.toList.map fun p => (p.1, p.2.toValue))
   | .tables es =>
-    .array (es.reverse.map fun e => Value.table (e.1.toList.map fun p => (p.1, p.2.toValue)).toArray).toArray
+    .array (es.reverse.map fun e => Value.tableOf (e.1.toList.map fun p => (p.1, p.2.toValue))).toArray
 decreasing_by
   · have := sizeOf_member_lt ‹_›
     simp only [Tree.table.sizeOf_spec]
@@ -245,29 +243,10 @@ decreasing_by
     simp only [Tree.tables.sizeOf_spec]
     omega
 
-/-- `v.sorted`, by maps over arrays. -/
-def sortedF : Value → Value
-  | .array items => .array (items.toList.map sortedF).toArray
-  | .table members => .table (keyOrder (members.toList.map fun p => (p.1, sortedF p.2))).toArray
-  | v => v
-decreasing_by
-  · rename_i h
-    have := List.sizeOf_lt_of_mem h
-    simp only [Value.array.sizeOf_spec]
-    cases items
-    simp only [Array.mk.sizeOf_spec] at this ⊢
-    omega
-  · rename_i h
-    have h1 := List.sizeOf_lt_of_mem h
-    cases members
-    obtain ⟨a, b⟩ := p
-    simp only [Value.table.sizeOf_spec, Array.mk.sizeOf_spec, Prod.mk.sizeOf_spec] at h1 ⊢
-    omega
-
 /-- `v.depth`, by maps over arrays. -/
 def depthF : Value → Nat
   | .array items => (items.toList.map depthF).foldr max 0 + 1
-  | .table members => (members.toList.map fun p => depthF p.2).foldr max 0 + 1
+  | .table members => (members.toList.attach.map fun p => depthF p.1.2).foldr max 0 + 1
   | _ => 0
 decreasing_by
   · rename_i h
@@ -276,11 +255,8 @@ decreasing_by
     cases items
     simp only [Array.mk.sizeOf_spec] at this ⊢
     omega
-  · rename_i h
-    have h1 := List.sizeOf_lt_of_mem h
-    cases members
-    obtain ⟨a, b⟩ := p
-    simp only [Value.table.sizeOf_spec, Array.mk.sizeOf_spec, Prod.mk.sizeOf_spec] at h1 ⊢
+  · have := Members.sizeOf_lt_of_mem_toList members p.2
+    simp only [Value.table.sizeOf_spec]
     omega
 
 end ExactJSON.TOML

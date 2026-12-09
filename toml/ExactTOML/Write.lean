@@ -10,8 +10,8 @@ table `{"key" = value, ...}`, an array `[value, ...]`, a basic string, a boolean
 an integer in decimal and a decimal by `Decimal.text`, which TOML reads as the same number. A basic string escapes `"`
 and `\` with a backslash, and the control characters but tab, and U+007F, as `\u00XX`.
 
-The text of a valid table with no null in it holds the table (`holds_write`). So the values that bytes read as, within
-the bound, are exactly the valid tables with no null in them, no deeper than the bound (`read_values`).
+The text of a table with no null in it holds the table (`holds_write`). So the values that bytes read as, within the
+bound, are exactly the tables with no null in them, no deeper than the bound (`read_values`).
 -/
 
 @[expose] public section
@@ -42,7 +42,7 @@ def valueText : Value → List Char
   | .decimal d => d.text.toList
   | .string s => basicText s
   | .array ⟨items⟩ => '[' :: itemsText items
-  | .table ⟨members⟩ => '{' :: membersText members
+  | .table members => '{' :: membersText members
 
 /-- The items of an array, with `, ` between them, and the `]` after them. -/
 def itemsText : List Value → List Char
@@ -51,10 +51,10 @@ def itemsText : List Value → List Char
   | v :: rest => valueText v ++ (',' :: ' ' :: itemsText rest)
 
 /-- The key/value pairs of an inline table, with `, ` between them, and the `}` after them. -/
-def membersText : List (String × Value) → List Char
-  | [] => ['}']
-  | [(k, v)] => basicText k ++ (' ' :: '=' :: ' ' :: (valueText v ++ ['}']))
-  | (k, v) :: rest => basicText k ++ (' ' :: '=' :: ' ' :: (valueText v ++ (',' :: ' ' :: membersText rest)))
+def membersText {lo : Option String} : Members lo → List Char
+  | .nil => ['}']
+  | .cons k _ v .nil => basicText k ++ (' ' :: '=' :: ' ' :: (valueText v ++ ['}']))
+  | .cons k _ v rest => basicText k ++ (' ' :: '=' :: ' ' :: (valueText v ++ (',' :: ' ' :: membersText rest)))
 
 end
 
@@ -64,7 +64,7 @@ def tableText : List (String × Value) → List Char
   | (k, v) :: rest => basicText k ++ (' ' :: '=' :: ' ' :: (valueText v ++ ('\n' :: tableText rest)))
 
 /-- The TOML text of the table with members `ms`. -/
-def write (ms : Array (String × Value)) : String := String.ofList (tableText ms.toList)
+def write (ms : Members none) : String := String.ofList (tableText ms.toList)
 
 /-! ### Strings -/
 
@@ -398,7 +398,7 @@ theorem valueText_head : (v : Value) → ∃ c t, valueText v = c :: t ∧ Start
   | .decimal d => number_starts (decimal_number d)
   | .string _ => ⟨_, _, rfl, by unfold Starts; decide⟩
   | .array ⟨_⟩ => ⟨_, _, rfl, by unfold Starts; decide⟩
-  | .table ⟨_⟩ => ⟨_, _, rfl, by unfold Starts; decide⟩
+  | .table _ => ⟨_, _, rfl, by unfold Starts; decide⟩
 
 theorem itemsText_head : (items : List Value) → ∃ c t, itemsText items = c :: t ∧ Starts c
   | [] => ⟨_, _, rfl, by unfold Starts; decide⟩
@@ -411,10 +411,11 @@ theorem itemsText_head : (items : List Value) → ∃ c t, itemsText items = c :
     show valueText v ++ (',' :: ' ' :: itemsText (w :: more)) = _
     rw [h, List.cons_append]
 
-theorem membersText_head : (members : List (String × Value)) → ∃ c t, membersText members = c :: t ∧ Starts c
-  | [] => ⟨_, _, rfl, by unfold Starts; decide⟩
-  | [_] => ⟨_, _, rfl, by unfold Starts; decide⟩
-  | _ :: _ :: _ => ⟨_, _, rfl, by unfold Starts; decide⟩
+theorem membersText_head {lo : Option String} :
+    (members : Members lo) → ∃ c t, membersText members = c :: t ∧ Starts c
+  | .nil => ⟨_, _, rfl, by unfold Starts; decide⟩
+  | .cons _ _ _ .nil => ⟨_, _, rfl, by unfold Starts; decide⟩
+  | .cons _ _ _ (.cons _ _ _ _) => ⟨_, _, rfl, by unfold Starts; decide⟩
 
 theorem wscn_head {s : List Char} (h : ∃ c t, s = c :: t ∧ Starts c) (rest : List Char) :
     wscn (s ++ rest) = s ++ rest := by
@@ -485,94 +486,86 @@ theorem membersValue_singles : ∀ l : List (String × Value),
   | [] => rfl
   | (k, v) :: rest => congrArg ((k, v) :: ·) (membersValue_singles rest)
 
-theorem inlineTable_members (members : List (String × Value)) (hd : (members.map (·.1)).Nodup) :
-    inlineTable (members.map fun p => ([p.1], p.2)) = some (.table ⟨members⟩) := by
+theorem inlineTable_members (t : Members none) :
+    inlineTable (t.toList.map fun p => ([p.1], p.2)) = some (.table t) := by
   unfold inlineTable
-  rw [foldlM_put_singles 0 members [] (by simpa using hd)]
+  rw [foldlM_put_singles 0 t.toList [] (by simpa using Members.toList_nodup t)]
   simp only [List.nil_append, Option.map_some]
-  show some (Value.table (Node.membersValue _).toArray) = _
-  rw [membersValue_singles]
+  rw [Node.toValue, membersValue_singles, Value.tableOf_toList]
 
 mutual
 
-/-- The text of a valid value with no null in it holds the value, before a newline, a comma, `]` or `}`. -/
-theorem val_valueText : (v : Value) → v.Valid → noNull v = true → ∀ rest, Follows rest →
-    Val (valueText v ++ rest) v rest
-  | .null, _, hn, _, _ => absurd hn (by decide)
-  | .boolean true, _, _, rest, _ => .scalar (scalar?_true rest)
-  | .boolean false, _, _, rest, _ => .scalar (scalar?_false rest)
-  | .integer n, _, _, _, hr => .scalar (scalar?_number (integer_number n) hr)
-  | .decimal d, _, _, _, hr => .scalar (scalar?_number (decimal_number d) hr)
-  | .string s, _, _, _, hr => .scalar (scalar?_string s hr)
-  | .array ⟨items⟩, hv, hn, rest, _ => by
+/-- The text of a value with no null in it holds the value, before a newline, a comma, `]` or `}`. -/
+theorem val_valueText : (v : Value) → noNull v = true → ∀ rest, Follows rest → Val (valueText v ++ rest) v rest
+  | .null, hn, _, _ => absurd hn (by decide)
+  | .boolean true, _, rest, _ => .scalar (scalar?_true rest)
+  | .boolean false, _, rest, _ => .scalar (scalar?_false rest)
+  | .integer n, _, _, hr => .scalar (scalar?_number (integer_number n) hr)
+  | .decimal d, _, _, hr => .scalar (scalar?_number (decimal_number d) hr)
+  | .string s, _, _, hr => .scalar (scalar?_string s hr)
+  | .array ⟨items⟩, hn, rest, _ => by
     refine Val.array (s := itemsText items ++ rest) (xs := items) ?_
     rw [wscn_head (itemsText_head items)]
-    exact values_itemsText items hv hn rest
-  | .table ⟨members⟩, hv, hn, rest, _ => by
-    have hv' := and_true_split hv
-    refine Val.inlineTable (s := membersText members ++ rest) ?_
-      (inlineTable_members members (nodup_of_increase hv'.1))
+    exact values_itemsText items hn rest
+  | .table members, hn, rest, _ => by
+    refine Val.inlineTable (s := membersText members ++ rest) ?_ (inlineTable_members members)
     rw [wscn_head (membersText_head members)]
-    exact keyVals_membersText members hv'.2 hn rest
+    exact keyVals_membersText members hn rest
 
 /-- The text of an array's items holds them, and `]` after them. -/
-theorem values_itemsText : (items : List Value) → itemsValid items = true → itemsNoNull items = true → ∀ rest,
+theorem values_itemsText : (items : List Value) → itemsNoNull items = true → ∀ rest,
     Values (itemsText items ++ rest) items rest
-  | [], _, _, _ => .nil
-  | [v], hv, hn, rest => by
-    have hv' := and_true_split hv
+  | [], _, _ => .nil
+  | [v], hn, rest => by
     have hn' := and_true_split hn
     show Values ((valueText v ++ [']']) ++ rest) [v] rest
     rw [List.append_assoc, List.singleton_append]
-    exact .last (val_valueText v hv'.1 hn'.1 _ (follows_close rest)) (wscn_starts (by unfold Starts; decide) rest)
-  | v :: w :: more, hv, hn, rest => by
-    have hv' := and_true_split hv
+    exact .last (val_valueText v hn'.1 _ (follows_close rest)) (wscn_starts (by unfold Starts; decide) rest)
+  | v :: w :: more, hn, rest => by
     have hn' := and_true_split hn
     show Values ((valueText v ++ (',' :: ' ' :: itemsText (w :: more))) ++ rest) (v :: w :: more) rest
     rw [List.append_assoc, List.cons_append, List.cons_append]
-    refine .cons (val_valueText v hv'.1 hn'.1 _ (follows_comma _)) (wscn_starts (by unfold Starts; decide) _) ?_
+    refine .cons (val_valueText v hn'.1 _ (follows_comma _)) (wscn_starts (by unfold Starts; decide) _) ?_
     rw [wscn_space, wscn_head (itemsText_head (w :: more))]
-    exact values_itemsText (w :: more) hv'.2 hn'.2 rest
+    exact values_itemsText (w :: more) hn'.2 rest
 
 /-- The text of an inline table's members holds them, each a key/value pair of one key, and `}` after them. -/
-theorem keyVals_membersText : (members : List (String × Value)) → membersValid members = true →
+theorem keyVals_membersText {lo : Option String} : (members : Members lo) →
     membersNoNull members = true → ∀ rest,
-    KeyVals (membersText members ++ rest) (members.map fun p => ([p.1], p.2)) rest
-  | [], _, _, _ => .nil
-  | [(k, v)], hv, hn, rest => by
-    have hv' := and_true_split hv
+    KeyVals (membersText members ++ rest) (members.toList.map fun p => ([p.1], p.2)) rest
+  | .nil, _, _ => .nil
+  | .cons k _ v .nil, hn, rest => by
     have hn' := and_true_split hn
     show KeyVals ((basicText k ++ (' ' :: '=' :: ' ' :: (valueText v ++ ['}']))) ++ rest) [([k], v)] rest
     rw [List.append_assoc, List.cons_append, List.cons_append, List.cons_append, List.append_assoc,
       List.singleton_append]
-    exact .last (keyVal_pair (val_valueText v hv'.1 hn'.1 _ (follows_brace rest)))
+    exact .last (keyVal_pair (val_valueText v hn'.1 _ (follows_brace rest)))
       (wscn_starts (by unfold Starts; decide) rest)
-  | (k, v) :: (k', v') :: more, hv, hn, rest => by
-    have hv' := and_true_split hv
+  | .cons k _ v (.cons k' h' v' more), hn, rest => by
     have hn' := and_true_split hn
     show KeyVals ((basicText k ++ (' ' :: '=' :: ' ' :: (valueText v ++ (',' :: ' ' ::
-      membersText ((k', v') :: more))))) ++ rest) (([k], v) :: ((k', v') :: more).map fun p => ([p.1], p.2)) rest
+      membersText (.cons k' h' v' more))))) ++ rest)
+      (([k], v) :: (Members.cons k' h' v' more).toList.map fun p => ([p.1], p.2)) rest
     rw [List.append_assoc, List.cons_append, List.cons_append, List.cons_append, List.append_assoc,
       List.cons_append, List.cons_append]
-    refine .cons (keyVal_pair (val_valueText v hv'.1 hn'.1 _ (follows_comma _)))
+    refine .cons (keyVal_pair (val_valueText v hn'.1 _ (follows_comma _)))
       (wscn_starts (by unfold Starts; decide) _) ?_
-    rw [wscn_space, wscn_head (membersText_head ((k', v') :: more))]
-    exact keyVals_membersText ((k', v') :: more) hv'.2 hn'.2 rest
+    rw [wscn_space, wscn_head (membersText_head (.cons k' h' v' more))]
+    exact keyVals_membersText (.cons k' h' v' more) hn'.2 rest
 
 end
 
 /-! ### Tables -/
 
-theorem expressions_tableText : ∀ (l : List (String × Value)), membersValid l = true → membersNoNull l = true →
+theorem expressions_tableText : ∀ (l : List (String × Value)), (∀ p ∈ l, noNull p.2 = true) →
     Expressions (tableText l) (l.map fun p => .keyval [p.1] p.2)
-  | [], _, _ => .nil
-  | (k, v) :: rest, hv, hn => by
-    have hv' := and_true_split hv
-    have hn' := and_true_split hn
-    have hk := keyVal_pair (k := k) (val_valueText v hv'.1 hn'.1 _ (follows_newline (tableText rest)))
+  | [], _ => .nil
+  | (k, v) :: rest, hn => by
+    have hk := keyVal_pair (k := k) (val_valueText v (hn _ List.mem_cons_self) _ (follows_newline (tableText rest)))
     have hw : ws (tableText ((k, v) :: rest)) = tableText ((k, v) :: rest) :=
       ws_starts (c := '"') (by unfold Starts; decide) _
-    refine Expressions.keyval (t := '\n' :: tableText rest) ?_ rfl (expressions_tableText rest hv'.2 hn'.2)
+    refine Expressions.keyval (t := '\n' :: tableText rest) ?_ rfl
+      (expressions_tableText rest fun p hp => hn p (List.mem_cons_of_mem _ hp))
     rw [hw]
     exact hk
 
@@ -588,45 +581,41 @@ theorem foldlM_step_singles : ∀ (l : List (String × Value)) (root : List (Str
     rw [foldlM_step_singles rest _ (nodup_step hd)]
     simp
 
-/-- The lines of a valid table with no null in it hold the table. -/
-theorem text_tableText {l : List (String × Value)} (hv : (Value.table ⟨l⟩).Valid)
-    (hn : noNull (.table ⟨l⟩) = true) : Text (tableText l) (.table ⟨l⟩) := by
-  have hv' := and_true_split hv
-  refine ⟨_, expressions_tableText l hv'.2 hn, ?_⟩
+/-- The lines of a table with no null in it hold the table. -/
+theorem text_tableText {t : Members none} (hn : noNull (.table t) = true) :
+    Text (tableText t.toList) (.table t) := by
+  refine ⟨_, expressions_tableText t.toList ((membersNoNull_iff t).mp hn), ?_⟩
   unfold build
-  rw [foldlM_step_singles l [] (by simpa using nodup_of_increase hv'.1)]
+  rw [foldlM_step_singles t.toList [] (by simpa using Members.toList_nodup t)]
   simp only [List.nil_append, Option.map_some]
-  show some (Value.table (Node.membersValue _).toArray).sorted = _
-  rw [membersValue_singles]
-  exact congrArg some (sorted_of_valid _ hv)
+  rw [Node.toValue, membersValue_singles, Value.tableOf_toList]
 
-/-- The text that the writer writes for a valid table with no null in it holds the table. -/
-theorem holds_write (ms : Array (String × Value)) (hv : (Value.table ms).Valid) (hn : noNull (.table ms) = true) :
+/-- The text that the writer writes for a table with no null in it holds the table. -/
+theorem holds_write (ms : Members none) (hn : noNull (.table ms) = true) :
     Holds (write ms).toUTF8 (.table ms) := by
-  obtain ⟨l⟩ := ms
-  refine ⟨write ⟨l⟩, Utf8.fromUTF8?_eq_some_iff.mpr (Utf8.toList_toUTF8 _), ?_⟩
+  refine ⟨write ms, Utf8.fromUTF8?_eq_some_iff.mpr (Utf8.toList_toUTF8 _), ?_⟩
   unfold write
   rw [String.toList_ofList]
-  exact text_tableText hv hn
+  exact text_tableText hn
 
 /-! ### The values that bytes read as -/
 
 theorem read_values (maxDepth : Nat) (v : Value) :
-    (∃ b, read maxDepth b = .ok v) ↔ (∃ ms, v = .table ms) ∧ v.Valid ∧ noNull v = true ∧ v.depth ≤ maxDepth := by
+    (∃ b, read maxDepth b = .ok v) ↔ (∃ ms, v = .table ms) ∧ noNull v = true ∧ v.depth ≤ maxDepth := by
   constructor
   · rintro ⟨b, hb⟩
     obtain ⟨⟨s, -, ht⟩, hd⟩ := (read_text maxDepth b v).mp hb
-    obtain ⟨hms, hv, hn⟩ := ht.clean
-    exact ⟨hms, hv, hn, hd⟩
-  · rintro ⟨⟨ms, rfl⟩, hv, hn, hd⟩
-    exact ⟨(write ms).toUTF8, (read_text maxDepth _ _).mpr ⟨holds_write ms hv hn, hd⟩⟩
+    obtain ⟨hms, hn⟩ := ht.clean
+    exact ⟨hms, hn, hd⟩
+  · rintro ⟨⟨ms, rfl⟩, hn, hd⟩
+    exact ⟨(write ms).toUTF8, (read_text maxDepth _ _).mpr ⟨holds_write ms hn, hd⟩⟩
 
 /-! ### Kills of read_values -/
 
 /-- read_values rejects a reader that reads everything as the empty table, which is deeper than the bound 0. -/
-theorem read_values_rejects_empty : kill% read_values (read := fun _ _ => .ok (.table #[])) := by
+theorem read_values_rejects_empty : kill% read_values (read := fun _ _ => .ok (.table .nil)) := by
   intro h
-  have := ((h 0 (.table #[])).mp ⟨ByteArray.empty, rfl⟩).2.2.2
+  have := ((h 0 (.table .nil)).mp ⟨ByteArray.empty, rfl⟩).2.2
   exact absurd this (by decide)
 
 /-- read_values rejects ExactJSON's reader of JSON, which reads `1` as an integer, which is not a table. -/

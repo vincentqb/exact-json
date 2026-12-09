@@ -14,8 +14,7 @@ names and its value (`put_lower`, `within_lower`), and a header's table as deep 
 through (`underHeader_path`, `pathDepth_le`). So a text nested deeper than a bound shows it where it goes past the
 bound, which is where the reader refuses it.
 
-And the table that `build` gives is a valid table, with no null in it, when the values put in it have distinct keys and
-no null (`build_valid`).
+And the table that `build` gives has no null in it when the values put in it have none (`Text.clean`).
 -/
 
 public section
@@ -24,44 +23,74 @@ namespace ExactJSON.TOML
 
 /-! ### Depth of members -/
 
-/-- The depth of the values of the members `ms`: that of their table, less one. -/
-def tableDepth (ms : List (String × Node)) : Nat := membersDepth (Node.membersValue ms)
-
-theorem membersDepth_append (l₁ l₂ : List (String × Value)) :
-    membersDepth (l₁ ++ l₂) = max (membersDepth l₁) (membersDepth l₂) := by
+theorem itemsDepth_append (l₁ l₂ : List Value) : itemsDepth (l₁ ++ l₂) = max (itemsDepth l₁) (itemsDepth l₂) := by
   induction l₁ with
-  | nil => simp [membersDepth]
-  | cons p l ih =>
-    obtain ⟨k, v⟩ := p
-    simp [membersDepth, ih, Nat.max_assoc]
+  | nil => simp [itemsDepth]
+  | cons v l ih => simp [itemsDepth, ih, Nat.max_assoc]
 
-theorem membersValue_append (l₁ l₂ : List (String × Node)) :
-    Node.membersValue (l₁ ++ l₂) = Node.membersValue l₁ ++ Node.membersValue l₂ := by
-  simp [membersValue_eq]
+/-- The depth of the values of the members `ms`: that of their table, less one, when their keys are distinct
+(`depth_table`). -/
+def tableDepth (ms : List (String × Node)) : Nat := itemsDepth (ms.map (·.2.toValue))
 
 theorem tableDepth_append (ms : List (String × Node)) (k : String) (n : Node) :
     tableDepth (ms ++ [(k, n)]) = max (tableDepth ms) n.toValue.depth := by
-  simp [tableDepth, membersValue_append, Node.membersValue, membersDepth, membersDepth_append]
+  simp [tableDepth, itemsDepth_append, itemsDepth]
 
 theorem le_tableDepth {ms : List (String × Node)} {p : String × Node} (h : p ∈ ms) :
-    p.2.toValue.depth ≤ tableDepth ms := by
-  induction ms with
-  | nil => cases h
-  | cons q ms ih =>
-    obtain ⟨k, n⟩ := q
-    simp only [tableDepth, Node.membersValue, membersDepth] at ih ⊢
-    rcases List.mem_cons.mp h with rfl | h
-    · exact Nat.le_max_left _ _
-    · exact Nat.le_trans (ih h) (Nat.le_max_right _ _)
+    p.2.toValue.depth ≤ tableDepth ms :=
+  le_itemsDepth (List.mem_map.mpr ⟨p, h, rfl⟩)
 
 theorem tableDepth_le {ms : List (String × Node)} {X : Nat} (h : ∀ p ∈ ms, p.2.toValue.depth ≤ X) :
-    tableDepth ms ≤ X := by
-  induction ms with
-  | nil => exact Nat.zero_le _
-  | cons q ms ih =>
-    obtain ⟨k, n⟩ := q
-    simp only [tableDepth, Node.membersValue, membersDepth] at ih ⊢
-    exact Nat.max_le.mpr ⟨h (k, n) List.mem_cons_self, ih fun p hp => h p (List.mem_cons_of_mem _ hp)⟩
+    tableDepth ms ≤ X :=
+  itemsDepth_le fun _ hx => by
+    obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hx
+    exact h p hp
+
+theorem pairwise_lt_mergeSort {l : List (String × Value)} (h : (l.map (·.1)).Nodup) :
+    ((l.mergeSort fun a b => decide (a.1 ≤ b.1)).map (·.1)).Pairwise (· < ·) := by
+  have hs := List.pairwise_mergeSort (le := fun a b : String × Value => decide (a.1 ≤ b.1))
+    (fun _ _ _ hab hbc => decide_eq_true (Std.le_trans (of_decide_eq_true hab) (of_decide_eq_true hbc)))
+    (fun a b => by
+      rcases (Std.le_total : a.1 ≤ b.1 ∨ b.1 ≤ a.1) with h | h
+      · simp [h]
+      · simp [h]) l
+  have hnd := ((List.mergeSort_perm l fun a b => decide (a.1 ≤ b.1)).map (·.1)).nodup_iff.mpr h
+  rw [List.Nodup, List.pairwise_map] at hnd
+  rw [List.pairwise_map]
+  exact (hs.and hnd).imp fun hab => Std.lt_of_le_of_ne (of_decide_eq_true hab.1) hab.2
+
+/-- The table of members holds some of them. -/
+theorem tableOf_subset (l : List (String × Value)) : ∃ t, Value.tableOf l = .table t ∧ ∀ m ∈ t.toList, m ∈ l :=
+  ⟨_, rfl, fun _ hm => (List.mergeSort_perm l _).subset ((Members.toList_ofSorted_sublist _).subset hm)⟩
+
+/-- The table of members whose keys are distinct holds them all. -/
+theorem tableOf_perm {l : List (String × Value)} (h : (l.map (·.1)).Nodup) :
+    ∃ t, Value.tableOf l = .table t ∧ t.toList.Perm l :=
+  ⟨_, rfl, by rw [Members.toList_ofSorted_none (pairwise_lt_mergeSort h)]; exact List.mergeSort_perm _ _⟩
+
+theorem mem_membersValue {ms : List (String × Node)} {m : String × Value} :
+    m ∈ Node.membersValue ms ↔ ∃ p ∈ ms, (p.1, p.2.toValue) = m := by
+  rw [membersValue_eq, List.mem_map]
+
+theorem depth_tableOf_le (ms : List (String × Node)) :
+    (Value.tableOf (Node.membersValue ms)).depth ≤ tableDepth ms + 1 := by
+  obtain ⟨t, ht, hsub⟩ := tableOf_subset (Node.membersValue ms)
+  rw [ht]
+  show membersDepth t + 1 ≤ tableDepth ms + 1
+  have := Members.depth_le t (n := tableDepth ms) fun m hm => by
+    obtain ⟨p, hp, rfl⟩ := mem_membersValue.mp (hsub m hm)
+    exact le_tableDepth hp
+  omega
+
+theorem depth_tableOf {ms : List (String × Node)} (hnd : (ms.map (·.1)).Nodup) :
+    (Value.tableOf (Node.membersValue ms)).depth = tableDepth ms + 1 := by
+  refine Nat.le_antisymm (depth_tableOf_le ms) ?_
+  obtain ⟨t, ht, hperm⟩ := tableOf_perm (l := Node.membersValue ms) (by rw [membersValue_eq, List.map_map]; exact hnd)
+  rw [ht]
+  show tableDepth ms + 1 ≤ membersDepth t + 1
+  have := tableDepth_le (ms := ms) (X := membersDepth t) fun p hp =>
+    Members.le_depth t (p.1, p.2.toValue) (hperm.symm.subset (mem_membersValue.mpr ⟨p, hp, rfl⟩))
+  omega
 
 theorem mem_of_lookup {β : Type} {l : List (String × β)} {k : String} {b : β} (h : l.lookup k = some b) :
     (k, b) ∈ l := by
@@ -88,20 +117,25 @@ theorem le_tableDepth_of_lookup {ms : List (String × Node)} {k : String} {n : N
     n.toValue.depth ≤ tableDepth ms :=
   le_tableDepth (p := (k, n)) (mem_of_lookup h)
 
-theorem depth_table (kind : Kind) (ms : List (String × Node)) :
+theorem depth_table_le (kind : Kind) (ms : List (String × Node)) :
+    (Node.table kind ms).toValue.depth ≤ tableDepth ms + 1 := by
+  rw [Node.toValue]
+  exact depth_tableOf_le ms
+
+theorem depth_table {kind : Kind} {ms : List (String × Node)} (hnd : (ms.map (·.1)).Nodup) :
     (Node.table kind ms).toValue.depth = tableDepth ms + 1 := by
   rw [Node.toValue]
-  rfl
+  exact depth_tableOf hnd
 
-theorem depth_tables_ge {es : List (List (String × Node))} {e : List (String × Node)} (h : e ∈ es) :
-    tableDepth e + 2 ≤ (Node.tables es).toValue.depth := by
+theorem depth_tables_ge {es : List (List (String × Node))} {e : List (String × Node)} (h : e ∈ es)
+    (hnd : (e.map (·.1)).Nodup) : tableDepth e + 2 ≤ (Node.tables es).toValue.depth := by
   rw [Node.toValue]
   show tableDepth e + 2 ≤ itemsDepth (Node.elementsValue es).reverse + 1
-  have hm : Value.table (Node.membersValue e).toArray ∈ (Node.elementsValue es).reverse := by
+  have hm : Value.tableOf (Node.membersValue e) ∈ (Node.elementsValue es).reverse := by
     rw [List.mem_reverse, elementsValue_eq]
     exact List.mem_map.mpr ⟨e, h, rfl⟩
   have := le_itemsDepth hm
-  have hd : (Value.table (Node.membersValue e).toArray).depth = tableDepth e + 1 := rfl
+  have := depth_tableOf hnd
   omega
 
 theorem depth_tables_le {es : List (List (String × Node))} {X : Nat} (h : ∀ e ∈ es, tableDepth e + 1 ≤ X) :
@@ -113,27 +147,27 @@ theorem depth_tables_le {es : List (List (String × Node))} {X : Nat} (h : ∀ e
     intro x hx
     rw [List.mem_reverse, elementsValue_eq] at hx
     obtain ⟨e, he, rfl⟩ := List.mem_map.mp hx
-    exact h e he
+    exact Nat.le_trans (depth_tableOf_le e) (h e he)
   omega
 
 theorem depth_tables_mono {newest newest' : List (String × Node)} {older : List (List (String × Node))}
-    (h : tableDepth newest ≤ tableDepth newest') :
+    (hnd : ∀ e ∈ newest' :: older, (e.map (·.1)).Nodup) (h : tableDepth newest ≤ tableDepth newest') :
     (Node.tables (newest :: older)).toValue.depth ≤ (Node.tables (newest' :: older)).toValue.depth := by
-  have h1 := depth_tables_ge (es := newest' :: older) List.mem_cons_self
+  have h1 := depth_tables_ge (es := newest' :: older) List.mem_cons_self (hnd _ List.mem_cons_self)
   have := depth_tables_le (es := newest :: older) (X := (Node.tables (newest' :: older)).toValue.depth - 1)
     (fun e he => by
       rcases List.mem_cons.mp he with rfl | he
       · omega
-      · have := depth_tables_ge (es := newest' :: older) (List.mem_cons_of_mem _ he)
+      · have := depth_tables_ge (es := newest' :: older) (List.mem_cons_of_mem _ he) (hnd _ (List.mem_cons_of_mem _ he))
         omega)
   omega
 
-theorem depth_tables_cons (es : List (List (String × Node))) :
+theorem depth_tables_cons {es : List (List (String × Node))} (hnd : ∀ e ∈ es, (e.map (·.1)).Nodup) :
     (Node.tables es).toValue.depth ≤ (Node.tables ([] :: es)).toValue.depth := by
-  have h1 := depth_tables_ge (es := [] :: es) List.mem_cons_self
+  have h1 := depth_tables_ge (es := [] :: es) List.mem_cons_self List.nodup_nil
   have := depth_tables_le (es := es) (X := (Node.tables ([] :: es)).toValue.depth - 1)
     (fun e he => by
-      have := depth_tables_ge (es := [] :: es) (List.mem_cons_of_mem _ he)
+      have := depth_tables_ge (es := [] :: es) (List.mem_cons_of_mem _ he) (hnd e he)
       omega)
   omega
 
@@ -209,6 +243,9 @@ def MembersWf (P : Value → Prop) (ms : List (String × Node)) : Prop :=
 
 theorem MembersWf.nil {P : Value → Prop} : MembersWf P [] := ⟨by simp, by simp⟩
 
+theorem MembersWf.nodup {P : Value → Prop} {ms : List (String × Node)} (h : MembersWf P ms) : (ms.map (·.1)).Nodup :=
+  h.1
+
 theorem MembersWf.append {P : Value → Prop} {ms : List (String × Node)} {k : String} {n : Node}
     (h : MembersWf P ms) (hk : ms.lookup k = none) (hn : NodeWf P n) : MembersWf P (ms ++ [(k, n)]) := by
   refine ⟨?_, fun p hp => ?_⟩
@@ -272,6 +309,11 @@ theorem NodeWf.tables_new {P : Value → Prop} {es : List (List (String × Node)
     · rcases List.mem_cons.mp he with rfl | he
       · simp
       · exact hmem e he
+
+theorem NodeWf.tables_nodup {P : Value → Prop} {es : List (List (String × Node))} (h : NodeWf P (.tables es)) :
+    ∀ e ∈ es, (e.map (·.1)).Nodup := by
+  cases h with
+  | tables hnd _ => exact hnd
 
 theorem Tree.Good.wf : ∀ {t : Tree}, Tree.Good t → NodeWf (fun _ => True) t.abs := by
   intro t h
@@ -341,8 +383,8 @@ theorem put_wf {P : Value → Prop} {n : Nat} {v : Value} (hv : P v) :
       · cases h
     · cases h
 
-theorem put_mono {P : Value → Prop} {n : Nat} {v : Value} :
-    ∀ {ks : List String} {ms ms' : List (String × Node)}, MembersWf P ms → put n ms ks v = some ms' →
+theorem put_mono {n : Nat} {v : Value} :
+    ∀ {ks : List String} {ms ms' : List (String × Node)}, MembersWf (fun _ => True) ms → put n ms ks v = some ms' →
       tableDepth ms ≤ tableDepth ms'
   | [], ms, ms', _, h => by simp [put] at h
   | [k], ms, ms', hw, h => by
@@ -363,16 +405,16 @@ theorem put_mono {P : Value → Prop} {n : Nat} {v : Value} :
       · obtain ⟨inner', hi, rfl⟩ := Option.map_eq_some_iff.mp h
         have := put_mono (hw.lookup hk).members hi
         apply tableDepth_replace_mono hw.1 hk
-        rw [depth_table, depth_table]
+        rw [depth_table (hw.lookup hk).members.1, depth_table (put_wf trivial (hw.lookup hk).members hi).1]
         omega
       · cases h
     · cases h
 
 theorem put_lower {n : Nat} {v : Value} :
-    ∀ {ks : List String} {ms ms' : List (String × Node)}, put n ms ks v = some ms' →
+    ∀ {ks : List String} {ms ms' : List (String × Node)}, MembersWf (fun _ => True) ms → put n ms ks v = some ms' →
       ks.length + v.depth ≤ tableDepth ms' + 1
-  | [], ms, ms', h => by simp [put] at h
-  | [k], ms, ms', h => by
+  | [], ms, ms', _, h => by simp [put] at h
+  | [k], ms, ms', _, h => by
     simp only [put] at h
     split at h
     · cases h
@@ -381,20 +423,20 @@ theorem put_lower {n : Nat} {v : Value} :
       have : (Node.value v).toValue.depth = v.depth := rfl
       simp only [List.length_cons, List.length_nil]
       omega
-  | k :: k' :: ks, ms, ms', h => by
+  | k :: k' :: ks, ms, ms', hw, h => by
     rw [put.eq_3 _ _ _ _ _ (List.cons_ne_nil _ _)] at h
     split at h
     · obtain ⟨inner, hi, rfl⟩ := Option.map_eq_some_iff.mp h
-      have := put_lower hi
-      rw [tableDepth_append, depth_table]
+      have := put_lower MembersWf.nil hi
+      rw [tableDepth_append, depth_table (put_wf (P := fun _ => True) trivial MembersWf.nil hi).1]
       simp only [List.length_cons] at this ⊢
       omega
     · rename_i m inner hk
       split at h
       · obtain ⟨inner', hi, rfl⟩ := Option.map_eq_some_iff.mp h
-        have := put_lower hi
+        have := put_lower (hw.lookup hk).members hi
         have := tableDepth_replace_ge hk (.table (.dotted n) inner')
-        rw [depth_table] at this
+        rw [depth_table (put_wf trivial (hw.lookup hk).members hi).1] at this
         simp only [List.length_cons] at *
         omega
       · cases h
@@ -402,20 +444,21 @@ theorem put_lower {n : Nat} {v : Value} :
 
 /-! ### The tables that names go through -/
 
-theorem pathDepth_le : ∀ (c : List String) (ms : List (String × Node)), pathDepth c ms ≤ tableDepth ms
-  | [], _ => Nat.zero_le _
-  | k :: ks, ms => by
+theorem pathDepth_le {P : Value → Prop} : ∀ (c : List String) {ms : List (String × Node)}, MembersWf P ms →
+    pathDepth c ms ≤ tableDepth ms
+  | [], _, _ => Nat.zero_le _
+  | k :: ks, ms, hw => by
     rw [pathDepth]
     split
     · rename_i kind inner hk
-      have h1 := pathDepth_le ks inner
+      have h1 := pathDepth_le ks (hw.lookup hk).members
       have h2 := le_tableDepth_of_lookup hk
-      rw [depth_table] at h2
+      rw [depth_table (hw.lookup hk).members.1] at h2
       omega
     · rename_i newest older hk
-      have h1 := pathDepth_le ks newest
+      have h1 := pathDepth_le ks (hw.lookup hk).newest
       have h2 := le_tableDepth_of_lookup hk
-      have h3 := depth_tables_ge (es := newest :: older) List.mem_cons_self
+      have h3 := depth_tables_ge (es := newest :: older) List.mem_cons_self (hw.lookup hk).newest.1
       omega
     · exact Nat.zero_le _
 
@@ -451,38 +494,44 @@ theorem within_mono {P : Value → Prop} {f : List (String × Node) → Option (
       obtain ⟨inner', hi, rfl⟩ := Option.map_eq_some_iff.mp h
       have := within_mono hfw hf (hw.lookup hk).members hi
       apply tableDepth_replace_mono hw.1 hk
-      rw [depth_table, depth_table]
+      rw [depth_table (hw.lookup hk).members.1, depth_table (within_wf hfw (hw.lookup hk).members hi).1]
       omega
     · rename_i newest older hk
       obtain ⟨newest', hi, rfl⟩ := Option.map_eq_some_iff.mp h
       have := within_mono hfw hf (hw.lookup hk).newest hi
-      exact tableDepth_replace_mono hw.1 hk (depth_tables_mono this)
+      exact tableDepth_replace_mono hw.1 hk
+        (depth_tables_mono ((hw.lookup hk).tables_cons (within_wf hfw (hw.lookup hk).newest hi)).tables_nodup this)
     · cases h
 
 theorem within_lower {f : List (String × Node) → Option (List (String × Node))} {X : Nat}
-    (hf : ∀ {inner inner' : List (String × Node)}, f inner = some inner' → X ≤ tableDepth inner') :
-    ∀ {c : List String} {ms ms' : List (String × Node)}, within f c ms = some ms' → pathDepth c ms + X ≤ tableDepth ms'
-  | [], ms, ms', h => by
+    (hfw : ∀ {inner inner' : List (String × Node)}, MembersWf (fun _ => True) inner → f inner = some inner' →
+      MembersWf (fun _ => True) inner')
+    (hf : ∀ {inner inner' : List (String × Node)}, MembersWf (fun _ => True) inner → f inner = some inner' →
+      X ≤ tableDepth inner') :
+    ∀ {c : List String} {ms ms' : List (String × Node)}, MembersWf (fun _ => True) ms → within f c ms = some ms' →
+      pathDepth c ms + X ≤ tableDepth ms'
+  | [], ms, ms', hw, h => by
     rw [pathDepth]
-    have := hf h
+    have := hf hw h
     omega
-  | k :: ks, ms, ms', h => by
+  | k :: ks, ms, ms', hw, h => by
     rw [within] at h
     rw [pathDepth]
     split at h
     · rename_i kind inner hk
       obtain ⟨inner', hi, rfl⟩ := Option.map_eq_some_iff.mp h
-      have h1 := within_lower hf hi
+      have h1 := within_lower hfw hf (hw.lookup hk).members hi
       have h2 := tableDepth_replace_ge hk (.table kind inner')
-      rw [depth_table] at h2
+      rw [depth_table (within_wf hfw (hw.lookup hk).members hi).1] at h2
       rw [hk]
       dsimp only
       omega
     · rename_i newest older hk
       obtain ⟨newest', hi, rfl⟩ := Option.map_eq_some_iff.mp h
-      have h1 := within_lower hf hi
+      have h1 := within_lower hfw hf (hw.lookup hk).newest hi
       have h2 := tableDepth_replace_ge hk (.tables (newest' :: older))
       have h3 := depth_tables_ge (es := newest' :: older) List.mem_cons_self
+        (within_wf hfw (hw.lookup hk).newest hi).1
       rw [hk]
       dsimp only
       omega
@@ -531,12 +580,14 @@ theorem underHeader_mono {P : Value → Prop} {g : String → List (String × No
       obtain ⟨inner', hi, rfl⟩ := Option.map_eq_some_iff.mp h
       have := underHeader_mono hgw hg (hw.lookup hk).members hi
       apply tableDepth_replace_mono hw.1 hk
-      rw [depth_table, depth_table]
+      rw [depth_table (hw.lookup hk).members.1, depth_table (underHeader_wf hgw (hw.lookup hk).members hi).1]
       omega
     · rename_i newest older hk
       obtain ⟨newest', hi, rfl⟩ := Option.map_eq_some_iff.mp h
       have := underHeader_mono hgw hg (hw.lookup hk).newest hi
-      exact tableDepth_replace_mono hw.1 hk (depth_tables_mono this)
+      exact tableDepth_replace_mono hw.1 hk
+        (depth_tables_mono ((hw.lookup hk).tables_cons (underHeader_wf hgw (hw.lookup hk).newest hi)).tables_nodup
+          this)
     · cases h
 
 theorem underHeader_path {g : String → List (String × Node) → Option (List (String × Node))}
@@ -590,7 +641,7 @@ theorem defineTable_mono {P : Value → Prop} {k : String} {ms ms' : List (Strin
   · rename_i inner hk
     cases h
     apply tableDepth_replace_mono hw.1 hk
-    rw [depth_table, depth_table]
+    rw [depth_table (hw.lookup hk).members.1, depth_table (hw.lookup hk).members.1]
     exact Nat.le_refl _
   · cases h
 
@@ -629,7 +680,7 @@ theorem appendTable_mono {P : Value → Prop} {k : String} {ms ms' : List (Strin
     exact Nat.le_max_left _ _
   · rename_i es hk
     cases h
-    exact tableDepth_replace_mono hw.1 hk (depth_tables_cons es)
+    exact tableDepth_replace_mono hw.1 hk (depth_tables_cons (hw.lookup hk).tables_nodup)
   · cases h
 
 theorem appendTable_path {k : String} {ms ms' : List (String × Node)} (h : appendTable k ms = some ms') :
@@ -733,7 +784,7 @@ theorem foldlM_put_lower :
     obtain ⟨ms₁, h₁, h₂⟩ := Option.bind_eq_some_iff.mp h
     intro kv' hkv'
     rcases List.mem_cons.mp hkv' with rfl | hkv'
-    · have := put_lower h₁
+    · have := put_lower hw h₁
       have := foldlM_put_mono (put_wf trivial hw h₁) h₂
       omega
     · exact foldlM_put_lower (put_wf trivial hw h₁) h₂ kv' hkv'
@@ -746,65 +797,40 @@ theorem inlineTable_some {kvs : List (List String × Value)} {v : Value} (h : in
 theorem inlineTable_lower {kvs : List (List String × Value)} {v : Value} (h : inlineTable kvs = some v) :
     ∀ kv ∈ kvs, kv.1.length + kv.2.depth ≤ v.depth := by
   obtain ⟨F, hF, rfl⟩ := inlineTable_some h
-  rw [depth_table]
+  rw [depth_table (foldlM_put_wf (P := fun _ => True) (fun _ _ => trivial) MembersWf.nil hF).1]
   exact foldlM_put_lower MembersWf.nil hF
 
 theorem inlineTable_depth {kvs : List (List String × Value)} {v : Value} (h : inlineTable kvs = some v) :
     1 ≤ v.depth := by
   obtain ⟨F, hF, rfl⟩ := inlineTable_some h
-  rw [depth_table]
+  rw [depth_table (foldlM_put_wf (P := fun _ => True) (fun _ _ => trivial) MembersWf.nil hF).1]
   omega
 
 /-! ### The values that `build` gives -/
 
-/-- The value's tables have their keys once each, and no null is in it. -/
-abbrev Clean (v : Value) : Prop := v.isDistinct = true ∧ noNull v = true
-
-theorem itemsDistinct_iff (l : List Value) : itemsDistinct l = true ↔ ∀ v ∈ l, v.isDistinct = true := by
-  induction l with
-  | nil => simp [itemsDistinct]
-  | cons v rest ih => simp [itemsDistinct, ih]
-
-theorem membersDistinct_iff (l : List (String × Value)) :
-    membersDistinct l = true ↔ ∀ p ∈ l, p.2.isDistinct = true := by
-  induction l with
-  | nil => simp [membersDistinct]
-  | cons p rest ih =>
-    obtain ⟨k, v⟩ := p
-    simp [membersDistinct, ih]
+/-- No null is in the value. -/
+abbrev Clean (v : Value) : Prop := noNull v = true
 
 theorem itemsNoNull_iff (l : List Value) : itemsNoNull l = true ↔ ∀ v ∈ l, noNull v = true := by
   induction l with
   | nil => simp [itemsNoNull]
   | cons v rest ih => simp [itemsNoNull, ih]
 
-theorem membersNoNull_iff (l : List (String × Value)) : membersNoNull l = true ↔ ∀ p ∈ l, noNull p.2 = true := by
-  induction l with
-  | nil => simp [membersNoNull]
-  | cons p rest ih =>
-    obtain ⟨k, v⟩ := p
-    simp [membersNoNull, ih]
+theorem membersNoNull_iff {lo : Option String} : ∀ t : Members lo,
+    membersNoNull t = true ↔ ∀ p ∈ t.toList, noNull p.2 = true
+  | .nil => by simp [membersNoNull, Members.toList]
+  | .cons _ _ _ rest => by simp [membersNoNull, Members.toList, membersNoNull_iff rest]
 
-theorem clean_array {xs : List Value} : Clean (.array xs.toArray) ↔ ∀ x ∈ xs, Clean x := by
-  show itemsDistinct xs = true ∧ itemsNoNull xs = true ↔ _
-  rw [itemsDistinct_iff, itemsNoNull_iff]
-  exact ⟨fun h x hx => ⟨h.1 x hx, h.2 x hx⟩, fun h => ⟨fun x hx => (h x hx).1, fun x hx => (h x hx).2⟩⟩
+theorem clean_array {xs : List Value} : Clean (.array xs.toArray) ↔ ∀ x ∈ xs, Clean x :=
+  itemsNoNull_iff xs
 
-theorem clean_table {ms : List (String × Value)} :
-    Clean (.table ms.toArray) ↔ (ms.map (·.1)).Nodup ∧ ∀ p ∈ ms, Clean p.2 := by
-  show (decide ((ms.map (·.1)).Nodup) && membersDistinct ms) = true ∧ membersNoNull ms = true ↔ _
-  rw [Bool.and_eq_true, decide_eq_true_iff, membersDistinct_iff, membersNoNull_iff]
-  exact ⟨fun h => ⟨h.1.1, fun p hp => ⟨h.1.2 p hp, h.2 p hp⟩⟩,
-    fun h => ⟨⟨h.1, fun p hp => (h.2 p hp).1⟩, fun p hp => (h.2 p hp).2⟩⟩
-
-theorem clean_members {ms : List (String × Node)} (hnd : (ms.map (·.1)).Nodup)
-    (h : ∀ p ∈ ms, Clean p.2.toValue) : Clean (.table (Node.membersValue ms).toArray) := by
-  refine clean_table.mpr ⟨?_, fun p hp => ?_⟩
-  · rw [membersValue_eq, List.map_map]
-    exact hnd
-  · rw [membersValue_eq] at hp
-    obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hp
-    exact h q hq
+theorem clean_members {ms : List (String × Node)} (h : ∀ p ∈ ms, Clean p.2.toValue) :
+    Clean (Value.tableOf (Node.membersValue ms)) := by
+  obtain ⟨t, ht, hsub⟩ := tableOf_subset (Node.membersValue ms)
+  rw [ht]
+  refine (membersNoNull_iff t).mpr fun m hm => ?_
+  obtain ⟨p, hp, rfl⟩ := mem_membersValue.mp (hsub m hm)
+  exact h p hp
 
 theorem NodeWf.clean : ∀ {n : Node}, NodeWf Clean n → Clean n.toValue := by
   intro n h
@@ -812,17 +838,17 @@ theorem NodeWf.clean : ∀ {n : Node}, NodeWf Clean n → Clean n.toValue := by
   | value hv => exact hv
   | @table kind ms hnd hmem ih =>
     rw [Node.toValue]
-    exact clean_members hnd ih
+    exact clean_members ih
   | @tables es hnd hmem ih =>
     rw [Node.toValue]
     refine clean_array.mpr fun x hx => ?_
     rw [List.mem_reverse, elementsValue_eq] at hx
     obtain ⟨e, he, rfl⟩ := List.mem_map.mp hx
-    exact clean_members (hnd e he) (ih e he)
+    exact clean_members (ih e he)
 
 theorem numberOf_clean (negative : Bool) (whole : List Char) (fraction : Option (List Char)) (exponent : Option Int) :
     Clean (Rfc8259.numberOf negative whole fraction exponent) := by
-  cases fraction <;> cases exponent <;> exact ⟨rfl, rfl⟩
+  cases fraction <;> cases exponent <;> rfl
 
 theorem decimal?_clean {s r : List Char} {v : Value} (h : decimal? s = some (v, r)) : Clean v := by
   unfold decimal? at h
@@ -875,21 +901,21 @@ theorem prefixed?_clean {s r : List Char} {v : Value} (h : prefixed? s = some (v
   all_goals first
     | (obtain ⟨p, -, hp⟩ := Option.map_eq_some_iff.mp h
        cases hp
-       exact ⟨rfl, rfl⟩)
+       rfl)
     | cases h
 
 theorem scalar?_clean {s r : List Char} {v : Value} (h : scalar? s = some (v, r)) : Clean v := by
   unfold scalar? at h
   split at h
   · cases h
-    exact ⟨rfl, rfl⟩
+    rfl
   · cases h
-    exact ⟨rfl, rfl⟩
+    rfl
   · cases h
-    exact ⟨rfl, rfl⟩
+    rfl
   · split at h
     · cases h
-      exact ⟨rfl, rfl⟩
+      rfl
     · rcases Option.or_eq_some_iff.mp h with h | ⟨-, h⟩
       · exact prefixed?_clean h
       · exact decimal?_clean h
@@ -954,169 +980,19 @@ theorem Expressions.clean {s : List Char} {es : List Expression} (h : Expression
     · cases he
     · exact ih k v hk
 
-/-! ### Sorting -/
-
-theorem membersDepth_perm {l₁ l₂ : List (String × Value)} (h : l₁.Perm l₂) : membersDepth l₁ = membersDepth l₂ :=
-  Nat.le_antisymm (membersDepth_le fun _ hp => le_membersDepth (h.mem_iff.mp hp))
-    (membersDepth_le fun _ hp => le_membersDepth (h.mem_iff.mpr hp))
-
-theorem membersNoNull_perm {l₁ l₂ : List (String × Value)} (h : l₁.Perm l₂) :
-    membersNoNull l₁ = membersNoNull l₂ := by
-  apply Bool.eq_iff_iff.mpr
-  rw [membersNoNull_iff, membersNoNull_iff]
-  exact ⟨fun h' p hp => h' p (h.mem_iff.mpr hp), fun h' p hp => h' p (h.mem_iff.mp hp)⟩
-
-theorem keys_membersSorted (l : List (String × Value)) : (membersSorted l).map (·.1) = l.map (·.1) := by
-  rw [membersSorted_eq, List.map_map]
-  rfl
-
-mutual
-
-theorem depth_sorted : (v : Value) → v.sorted.depth = v.depth
-  | .null | .string _ | .integer _ | .decimal _ | .boolean _ => rfl
-  | .array ⟨items⟩ => by
-    show itemsDepth (itemsSorted items) + 1 = itemsDepth items + 1
-    rw [itemsDepth_sorted items]
-  | .table ⟨members⟩ => by
-    show membersDepth ((membersSorted members).mergeSort fun a b => decide (a.1 ≤ b.1)) + 1 =
-      membersDepth members + 1
-    rw [membersDepth_perm (List.mergeSort_perm _ _), membersDepth_sorted members]
-
-theorem itemsDepth_sorted : (l : List Value) → itemsDepth (itemsSorted l) = itemsDepth l
-  | [] => rfl
-  | v :: rest => by
-    show max v.sorted.depth (itemsDepth (itemsSorted rest)) = max v.depth (itemsDepth rest)
-    rw [depth_sorted v, itemsDepth_sorted rest]
-
-theorem membersDepth_sorted : (l : List (String × Value)) → membersDepth (membersSorted l) = membersDepth l
-  | [] => rfl
-  | (k, v) :: rest => by
-    show max v.sorted.depth (membersDepth (membersSorted rest)) = max v.depth (membersDepth rest)
-    rw [depth_sorted v, membersDepth_sorted rest]
-
-end
-
-mutual
-
-theorem noNull_sorted : (v : Value) → noNull v.sorted = noNull v
-  | .null | .string _ | .integer _ | .decimal _ | .boolean _ => rfl
-  | .array ⟨items⟩ => by
-    show itemsNoNull (itemsSorted items) = itemsNoNull items
-    exact itemsNoNull_sorted items
-  | .table ⟨members⟩ => by
-    show membersNoNull ((membersSorted members).mergeSort fun a b => decide (a.1 ≤ b.1)) = membersNoNull members
-    rw [membersNoNull_perm (List.mergeSort_perm _ _), membersNoNull_sorted members]
-
-theorem itemsNoNull_sorted : (l : List Value) → itemsNoNull (itemsSorted l) = itemsNoNull l
-  | [] => rfl
-  | v :: rest => by
-    show (noNull v.sorted && itemsNoNull (itemsSorted rest)) = (noNull v && itemsNoNull rest)
-    rw [noNull_sorted v, itemsNoNull_sorted rest]
-
-theorem membersNoNull_sorted : (l : List (String × Value)) → membersNoNull (membersSorted l) = membersNoNull l
-  | [] => rfl
-  | (k, v) :: rest => by
-    show (noNull v.sorted && membersNoNull (membersSorted rest)) = (noNull v && membersNoNull rest)
-    rw [noNull_sorted v, membersNoNull_sorted rest]
-
-end
-
-theorem pairwise_lt_mergeSort {l : List (String × Value)} (h : (l.map (·.1)).Nodup) :
-    ((l.mergeSort fun a b => decide (a.1 ≤ b.1)).map (·.1)).Pairwise (· < ·) := by
-  have hs := List.pairwise_mergeSort (le := fun a b : String × Value => decide (a.1 ≤ b.1))
-    (fun _ _ _ hab hbc => decide_eq_true (Std.le_trans (of_decide_eq_true hab) (of_decide_eq_true hbc)))
-    (fun a b => by
-      rcases (Std.le_total : a.1 ≤ b.1 ∨ b.1 ≤ a.1) with h | h
-      · simp [h]
-      · simp [h]) l
-  have hnd := ((List.mergeSort_perm l fun a b => decide (a.1 ≤ b.1)).map (·.1)).nodup_iff.mpr h
-  rw [List.Nodup, List.pairwise_map] at hnd
-  rw [List.pairwise_map]
-  exact (hs.and hnd).imp fun hab => Std.lt_of_le_of_ne (of_decide_eq_true hab.1) hab.2
-
-mutual
-
-theorem valid_sorted : (v : Value) → v.isDistinct = true → v.sorted.Valid
-  | .null, _ | .string _, _ | .integer _, _ | .decimal _, _ | .boolean _, _ => rfl
-  | .array ⟨items⟩, h => by
-    show itemsValid (itemsSorted items) = true
-    exact itemsValid_sorted items h
-  | .table ⟨members⟩, h => by
-    have h' : (members.map (·.1)).Nodup ∧ membersDistinct members = true := by
-      simpa [Value.isDistinct] using h
-    show (keysIncrease (((membersSorted members).mergeSort fun a b => decide (a.1 ≤ b.1)).map (·.1)) &&
-      membersValid ((membersSorted members).mergeSort fun a b => decide (a.1 ≤ b.1))) = true
-    rw [Bool.and_eq_true, keysIncrease_iff, membersValid_iff]
-    refine ⟨pairwise_lt_mergeSort (by rw [keys_membersSorted]; exact h'.1), fun p hp => ?_⟩
-    exact membersValid_sorted members h'.2 p ((List.mergeSort_perm _ _).mem_iff.mp hp)
-
-theorem itemsValid_sorted : (l : List Value) → itemsDistinct l = true → itemsValid (itemsSorted l) = true
-  | [], _ => rfl
-  | v :: rest, h => by
-    simp only [itemsDistinct, Bool.and_eq_true] at h
-    show (Value.isValid v.sorted && itemsValid (itemsSorted rest)) = true
-    rw [Bool.and_eq_true]
-    exact ⟨valid_sorted v h.1, itemsValid_sorted rest h.2⟩
-
-theorem membersValid_sorted : (l : List (String × Value)) → membersDistinct l = true →
-    ∀ p ∈ membersSorted l, p.2.Valid
-  | [], _ => by simp [membersSorted]
-  | (k, v) :: rest, h => by
-    simp only [membersDistinct, Bool.and_eq_true] at h
-    intro p hp
-    simp only [membersSorted, List.mem_cons] at hp
-    rcases hp with rfl | hp
-    · exact valid_sorted v h.1
-    · exact membersValid_sorted rest h.2 p hp
-
-end
-
-mutual
-
-theorem sorted_of_valid : (v : Value) → v.Valid → v.sorted = v
-  | .null, _ | .string _, _ | .integer _, _ | .decimal _, _ | .boolean _, _ => rfl
-  | .array ⟨items⟩, h => by
-    show Value.array ⟨itemsSorted items⟩ = .array ⟨items⟩
-    rw [itemsSorted_of_valid items h]
-  | .table ⟨members⟩, h => by
-    have h' : keysIncrease (members.map (·.1)) = true ∧ membersValid members = true := by
-      simpa [Value.Valid, Value.isValid] using h
-    show Value.table ⟨(membersSorted members).mergeSort fun a b => decide (a.1 ≤ b.1)⟩ = .table ⟨members⟩
-    rw [membersSorted_of_valid members h'.2, mergeSort_of_keysIncrease members h'.1]
-
-theorem itemsSorted_of_valid : (l : List Value) → itemsValid l = true → itemsSorted l = l
-  | [], _ => rfl
-  | v :: rest, h => by
-    simp only [itemsValid, Bool.and_eq_true] at h
-    show v.sorted :: itemsSorted rest = v :: rest
-    rw [sorted_of_valid v h.1, itemsSorted_of_valid rest h.2]
-
-theorem membersSorted_of_valid : (l : List (String × Value)) → membersValid l = true → membersSorted l = l
-  | [], _ => rfl
-  | (k, v) :: rest, h => by
-    simp only [membersValid, Bool.and_eq_true] at h
-    show (k, v.sorted) :: membersSorted rest = (k, v) :: rest
-    rw [sorted_of_valid v h.1, membersSorted_of_valid rest h.2]
-
-end
-
 /-! ### What `build` gives -/
 
 theorem build_some {es : List Expression} {v : Value} (h : build es = some v) :
-    ∃ st, es.foldlM State.step ⟨[], [], 0⟩ = some st ∧ v = (Node.table .header st.root).toValue.sorted := by
+    ∃ st, es.foldlM State.step ⟨[], [], 0⟩ = some st ∧ v = (Node.table .header st.root).toValue := by
   obtain ⟨st, hst, rfl⟩ := Option.map_eq_some_iff.mp h
   exact ⟨st, hst, rfl⟩
 
-/-- A TOML text holds a valid table with no null in it. -/
-theorem Text.clean {cs : List Char} {v : Value} (h : Text cs v) :
-    (∃ ms, v = .table ms) ∧ v.Valid ∧ noNull v = true := by
+/-- A TOML text holds a table with no null in it. -/
+theorem Text.clean {cs : List Char} {v : Value} (h : Text cs v) : (∃ ms, v = .table ms) ∧ noNull v = true := by
   obtain ⟨es, hes, hb⟩ := h
   obtain ⟨st, hst, rfl⟩ := build_some hb
   have hw := foldlM_step_wf (P := Clean) hes.clean MembersWf.nil hst
-  have hc : Clean (Node.table .header st.root).toValue := NodeWf.clean (.table hw.1 hw.2)
-  refine ⟨⟨_, rfl⟩, valid_sorted _ hc.1, ?_⟩
-  rw [noNull_sorted]
-  exact hc.2
+  exact ⟨⟨_, rfl⟩, NodeWf.clean (.table hw.1 hw.2)⟩
 
 end ExactJSON.TOML
 

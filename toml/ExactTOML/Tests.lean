@@ -155,7 +155,7 @@ def copies (n : Nat) (s : String) : String := String.join (List.replicate n s)
   some "{\"a\":3.1415,\"b\":-1e-2,\"c\":5e22,\"d\":1e6,\"e\":-2e-2,\"f\":6626e-37}"
 #guard reads "a = 224_617.445_991_228\n" == some "{\"a\":224617.445991228}"
 #guard reads "a = -0.0\nb = +0.0\nc = 0e0\nd = -0e0\n" == some "{\"a\":0.0,\"b\":0.0,\"c\":0.0,\"d\":0.0}"
-#guard (read 64 "a = -0.0\n".toUTF8).toOption == some (.table #[("a", .decimal ⟨0, 0, by decide⟩)])
+#guard (read 64 "a = -0.0\n".toUTF8).toOption == some (.tableOf [("a", .decimal ⟨0, 0, by decide⟩)])
 #guard reads "a = 0.1\nb = 1.000\nc = 12.5e-1\nd = 1e1000\ne = 1e-1000\n" ==
   some "{\"a\":0.1,\"b\":1.0,\"c\":1.25,\"d\":1e1000,\"e\":1e-1000}"
 #guard reads "a = 0.0_1\n" == some "{\"a\":1e-2}"
@@ -370,13 +370,15 @@ def copies (n : Nat) (s : String) : String := String.join (List.replicate n s)
 
 /-! ### The writer -/
 
-/-- The table that the writer writes the text of, read back, as a JSON text, and the table as a JSON text. -/
-private def roundTrip (ms : Array (String × Value)) : Option String × String :=
-  ((read 100 (TOML.write ms).toUTF8).toOption.map Value.render, (Value.table ms).render)
+/-- The table of the members `ms`, their keys increasing, that the writer writes the text of, read back, as a JSON
+text, and the table as a JSON text. -/
+private def roundTrip (ms : List (String × Value)) : Option String × String :=
+  let t := Members.ofSorted none ms
+  ((read 100 (TOML.write t).toUTF8).toOption.map Value.render, (Value.table t).render)
 
 /-- Strings of every escape class: quotation marks and backslashes; the control characters, each escaped but tab;
 U+007F; and characters past ASCII, which are not escaped. Keys too are basic strings. -/
-private def strings : Array (String × Value) := #[
+private def strings : List (String × Value) := [
   ("", .string ""),
   ("\u0001 key", .string "\u0000\u0001\u0008\n\u000b\u000c\r\u001b\u001f"),
   ("a b", .string "tab\there"),
@@ -386,7 +388,7 @@ private def strings : Array (String × Value) := #[
   ("unicode", .string "é\u0080 😀\uFEFF\u2028")]
 
 /-- Decimals with negative and positive exponents, zero, and integers of any size. -/
-private def numbers : Array (String × Value) := #[
+private def numbers : List (String × Value) := [
   ("big", .integer (2 ^ 100)),
   ("d1", .decimal (Decimal.normalize 15 (-3))),
   ("d2", .decimal (Decimal.normalize 0 5)),
@@ -399,26 +401,27 @@ private def numbers : Array (String × Value) := #[
   ("n3", .integer (-(2 ^ 100)))]
 
 /-- Arrays and tables, empty and nested, and booleans. -/
-private def nested : Array (String × Value) := #[
+private def nested : List (String × Value) := [
   ("a", .array #[]),
-  ("b", .array #[.boolean true, .boolean false, .array #[.integer 1, .string "x"], .table #[("k", .integer 2)]]),
-  ("t", .table #[]),
-  ("u", .table #[("v", .table #[("w", .array #[.table #[], .table #[("x", .boolean true)]])])])]
+  ("b", .array #[.boolean true, .boolean false, .array #[.integer 1, .string "x"], .tableOf [("k", .integer 2)]]),
+  ("t", .table .nil),
+  ("u", .tableOf [("v", .tableOf [("w", .array #[.table .nil, .tableOf [("x", .boolean true)]])])])]
 
 -- What the writer writes: a line for each member, its key a basic string.
-#guard TOML.write #[("a", .integer 1), ("b", .integer (-42))] == "\"a\" = 1\n\"b\" = -42\n"
-#guard TOML.write #[("d", .decimal (Decimal.normalize 0 0)), ("e", .decimal (Decimal.normalize (-15) (-3)))] ==
-  "\"d\" = 0.0\n\"e\" = -15e-3\n"
-#guard TOML.write #[("s", .string "\"\\\u0001\n\u007f\té")] == "\"s\" = \"\\\"\\\\\\u0001\\u000a\\u007f\té\"\n"
-#guard TOML.write #[("t", .table #[("x", .array #[.boolean true, .boolean false])])] ==
+#guard TOML.write (.ofSorted none [("a", .integer 1), ("b", .integer (-42))]) == "\"a\" = 1\n\"b\" = -42\n"
+#guard TOML.write (.ofSorted none [("d", .decimal (Decimal.normalize 0 0)),
+    ("e", .decimal (Decimal.normalize (-15) (-3)))]) == "\"d\" = 0.0\n\"e\" = -15e-3\n"
+#guard TOML.write (.ofSorted none [("s", .string "\"\\\u0001\n\u007f\té")]) ==
+  "\"s\" = \"\\\"\\\\\\u0001\\u000a\\u007f\té\"\n"
+#guard TOML.write (.ofSorted none [("t", .tableOf [("x", .array #[.boolean true, .boolean false])])]) ==
   "\"t\" = {\"x\" = [true, false]}\n"
-#guard TOML.write #[] == ""
+#guard TOML.write .nil == ""
 
 -- Written tables read back as themselves.
 #guard let (a, b) := roundTrip strings; a == some b
 #guard let (a, b) := roundTrip numbers; a == some b
 #guard let (a, b) := roundTrip nested; a == some b
-#guard let (a, b) := roundTrip #[]; a == some b
+#guard let (a, b) := roundTrip []; a == some b
 
 /-! ### Typed decoding -/
 

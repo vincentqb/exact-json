@@ -190,7 +190,7 @@ decreasing_by
 /-- `KeyVals` at the head of `s`, within depth `d`, its pairs put in the members `ms` with index `ix` as those of an
 inline table: the members, their index, and the rest. -/
 def keyVals (d : Nat) (s₀ s : List Char) (hs : s.length ≤ s₀.length) (ms : Array (String × Tree)) (ix : Index) :
-    Except Fail (Members × Rest s₀) :=
+    Except Fail (Entries × Rest s₀) :=
   match s, hs with
   | '}' :: r, hs => .ok ((ms, ix), ⟨r, by simp only [List.length_cons] at hs; omega⟩)
   | s, hs =>
@@ -248,7 +248,7 @@ end
 those of the expressions before, the current table named `current`, after `headers` headers. The root's members and
 index at the end. -/
 def exprs (d : Nat) (s : List Char) (root : Array (String × Tree)) (index : Index) (current : List String)
-    (headers : Nat) : Except Fail Members :=
+    (headers : Nat) : Except Fail Entries :=
   match s with
   | [] => .ok (root, index)
   | c :: s' =>
@@ -333,7 +333,7 @@ def text (d : Nat) (cs : List Char) : Except Fail Value :=
   match exprs d cs #[] ∅ [] 0 with
   | .error e => .error e
   | .ok (root, index) =>
-    let v := sortedF (Tree.toValue (.table .header root index))
+    let v := Tree.toValue (.table .header root index)
     if depthF v ≤ d then .ok v else .error ⟨[], .deep⟩
 
 /-! ### Bytes -/
