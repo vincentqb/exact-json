@@ -96,7 +96,7 @@ def neighboursDistinct : List (String × Value) → Bool
 
 def table (members : List (String × Value)) : Except String Value :=
   let sorted := members.mergeSort fun a b => decide (a.1 ≤ b.1)
-  if neighboursDistinct sorted then .ok (.table sorted.toArray)
+  if neighboursDistinct sorted then .ok (.table (Members.ofSorted none sorted))
   else .error "a key repeats"
 
 mutual
@@ -118,7 +118,7 @@ def value : Nat → List Char → Reading Value
       | first => elements fuel first #[]
     | '{' :: rest =>
       match skipWs rest with
-      | '}' :: after => .ok (.table #[], after)
+      | '}' :: after => .ok (.table .nil, after)
       | first => members fuel first #[]
     | input =>
       let (token, rest) := input.span isNumberChar

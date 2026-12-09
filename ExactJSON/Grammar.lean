@@ -34,21 +34,21 @@ inductive Val : List Char → Value → Prop
   | emptyArray {w : List Char} : Ws w → Val ('[' :: w ++ [']']) (.array #[])
   | array {a cs b : List Char} {vs : List Value} : Ws a → Elements cs vs → Ws b →
       Val ('[' :: a ++ cs ++ b ++ [']']) (.array vs.toArray)
-  | emptyTable {w : List Char} : Ws w → Val ('{' :: w ++ ['}']) (.table #[])
-  | table {a cs b : List Char} {ms sorted : List (String × Value)} : Ws a → Members cs ms → Ws b →
-      sorted.Perm ms → (sorted.map (·.1)).Pairwise (· < ·) → Val ('{' :: a ++ cs ++ b ++ ['}']) (.table sorted.toArray)
+  | emptyTable {w : List Char} : Ws w → Val ('{' :: w ++ ['}']) (.table .nil)
+  | table {a cs b : List Char} {ms : List (String × Value)} {t : Members none} : Ws a → Pairs cs ms →
+      Ws b → t.toList.Perm ms → Val ('{' :: a ++ cs ++ b ++ ['}']) (.table t)
 
 inductive Elements : List Char → List Value → Prop
   | last {cs : List Char} {v : Value} : Val cs v → Elements cs [v]
   | cons {cs a b rest : List Char} {v : Value} {vs : List Value} : Val cs v → Ws a → Ws b → Elements rest vs →
       Elements (cs ++ a ++ ',' :: b ++ rest) (v :: vs)
 
-inductive Members : List Char → List (String × Value) → Prop
+inductive Pairs : List Char → List (String × Value) → Prop
   | last {k a b cs : List Char} {key : String} {v : Value} : Str k key → Ws a → Ws b → Val cs v →
-      Members (k ++ a ++ ':' :: b ++ cs) [(key, v)]
+      Pairs (k ++ a ++ ':' :: b ++ cs) [(key, v)]
   | cons {k a b cs c d rest : List Char} {key : String} {v : Value} {ms : List (String × Value)} : Str k key →
-      Ws a → Ws b → Val cs v → Ws c → Ws d → Members rest ms →
-      Members (k ++ a ++ ':' :: b ++ cs ++ c ++ ',' :: d ++ rest) ((key, v) :: ms)
+      Ws a → Ws b → Val cs v → Ws c → Ws d → Pairs rest ms →
+      Pairs (k ++ a ++ ':' :: b ++ cs ++ c ++ ',' :: d ++ rest) ((key, v) :: ms)
 
 end
 

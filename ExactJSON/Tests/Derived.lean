@@ -138,35 +138,33 @@ example : ¬ (Value.string "1").Part (.integer 1) := nofun
 example (x : Wide) (w : Value) : fromValue? w = .ok x ↔ FromValue.view (α := Wide) w = toValue x :=
   LawfulValue.fromValue_iff x w
 
-#guard FromValue.view (α := Pair Nat String) (.table #[("fst", .integer 1), ("zz", .integer 0)]) ==
-  .table #[("fst", .integer 1)]
-#guard keeps (Pair Nat String) (.table #[("fst", .integer 1), ("zz", .integer 0)]) (.table #[("fst", .integer 1)])
-#guard keeps (Pair Nat String) (.table #[("a", .null), ("fst", .integer 1), ("snd", .string "s"), ("zz", .integer 0)])
-  (.table #[("fst", .integer 1), ("snd", .string "s")])
-#guard keeps Empty0 (.table #[("x", .null)]) (.table #[])
-#guard keeps Op (.table #[("add", .table #[("lhs", .table #[("nop", .table #[])]), ("rhs", .table #[("nop", .table #[])]),
+#guard FromValue.view (α := Pair Nat String) (.tableOf [("fst", .integer 1), ("zz", .integer 0)]) ==
+  .tableOf [("fst", .integer 1)]
+#guard keeps (Pair Nat String) (.tableOf [("fst", .integer 1), ("zz", .integer 0)]) (.tableOf [("fst", .integer 1)])
+#guard keeps (Pair Nat String) (.tableOf [("a", .null), ("fst", .integer 1), ("snd", .string "s"), ("zz", .integer 0)])
+  (.tableOf [("fst", .integer 1), ("snd", .string "s")])
+#guard keeps Empty0 (.tableOf [("x", .null)]) (.tableOf [])
+#guard keeps Op (.tableOf [("add", .tableOf [("lhs", .tableOf [("nop", .tableOf [])]), ("rhs", .tableOf [("nop", .tableOf [])]),
     ("zz", .null)])])
-  (.table #[("add", .table #[("lhs", .table #[("nop", .table #[])]), ("rhs", .table #[("nop", .table #[])])])])
-#guard keeps Op (.table #[("lit", .table #[("n", .integer 1), ("m", .null)]), ("zz", .null)])
-  (.table #[("lit", .table #[("n", .integer 1)])])
-#guard keeps Op (.table #[("nop", .table #[("x", .null)])]) (toValue Op.nop)
-#guard keeps (Chain Nat) (.table #[("link", .table #[("head", .integer 1), ("rest", .table #[("done", .table #[])]),
+  (.tableOf [("add", .tableOf [("lhs", .tableOf [("nop", .tableOf [])]), ("rhs", .tableOf [("nop", .tableOf [])])])])
+#guard keeps Op (.tableOf [("lit", .tableOf [("n", .integer 1), ("m", .null)]), ("zz", .null)])
+  (.tableOf [("lit", .tableOf [("n", .integer 1)])])
+#guard keeps Op (.tableOf [("nop", .tableOf [("x", .null)])]) (toValue Op.nop)
+#guard keeps (Chain Nat) (.tableOf [("link", .tableOf [("head", .integer 1), ("rest", .tableOf [("done", .tableOf [])]),
     ("z", .null)])])
   (toValue (Chain.link 1 .done))
-#guard rejects (Pair Nat String) (.table #[("snd", .string "s")])
-#guard rejects (Pair Nat String) (.table #[("fst", .integer 1), ("snd", .null)])
-#guard rejects (Pair Nat String) (.table #[("snd", .string "s"), ("fst", .integer 1)])
-#guard rejects (Pair Nat String) (.table #[("fst", .integer 1), ("fst", .integer 1)])
-#guard rejects Op (.table #[("nop", .null)])
+#guard rejects (Pair Nat String) (.tableOf [("snd", .string "s")])
+#guard rejects (Pair Nat String) (.tableOf [("fst", .integer 1), ("snd", .null)])
+#guard rejects Op (.tableOf [("nop", .null)])
 #guard rejects Op (.string "nop")
 #guard rejects Op (.string "lit")
-#guard rejects Op (.table #[("lit", .integer 1)])
-#guard rejects Op (.table #[("lit", .table #[("n", .string "1")])])
-#guard rejects Op (.table #[("call", .array #[.string "f", .array #[]])])
-#guard rejects Op (.table #[("call", .table #[("args", .array #[]), ("flag", .null), ("name", .string "f")])])
-#guard rejects Op (.table #[("lit", .table #[("n", .integer 1)]), ("neg", .table #[("arg", .table #[("nop", .table #[])])])])
-#guard rejects Op (.table #[("other", .table #[])])
-#guard rejects (Chain Nat) (.table #[("link", .table #[("head", .integer 1), ("rest", .table #[("done", .null)])])])
+#guard rejects Op (.tableOf [("lit", .integer 1)])
+#guard rejects Op (.tableOf [("lit", .tableOf [("n", .string "1")])])
+#guard rejects Op (.tableOf [("call", .array #[.string "f", .array #[]])])
+#guard rejects Op (.tableOf [("call", .tableOf [("args", .array #[]), ("flag", .null), ("name", .string "f")])])
+#guard rejects Op (.tableOf [("lit", .tableOf [("n", .integer 1)]), ("neg", .tableOf [("arg", .tableOf [("nop", .tableOf [])])])])
+#guard rejects Op (.tableOf [("other", .tableOf [])])
+#guard rejects (Chain Nat) (.tableOf [("link", .tableOf [("head", .integer 1), ("rest", .tableOf [("done", .null)])])])
 #guard !rejects (Chain Nat) (toValue (Chain.link 1 .done))
 
 namespace Domain
@@ -271,25 +269,25 @@ example (x : OptOpt) (w : Value) : fromValue? w = .ok x ↔ FromValue.view (α :
 #guard ((decodeText "{\"inner\":{\"a\":1,\"b\":\"s\",\"c\":2},\"items\":[{\"a\":2,\"d\":[]}],\"map\":{\"k\":{\"a\":3,\"e\":1}},\"pair\":[{\"a\":4,\"f\":0},0.5],\"z\":null}" :
     Except String ReqNested).map encode).toOption ==
   some "{\"inner\":{\"a\":1,\"b\":\"s\"},\"items\":[{\"a\":2}],\"map\":{\"k\":{\"a\":3}},\"pair\":[{\"a\":4},0.5]}"
-#guard keeps Tree (.table #[("node", .table #[("left", .table #[("leaf", .table #[])]), ("right", .table #[("wrap",
-    .table #[("inner", .table #[("leaf", .table #[("y", .null)])])]), ("x", .null)]), ("value", .integer 3), ("w", .null)])])
+#guard keeps Tree (.tableOf [("node", .tableOf [("left", .tableOf [("leaf", .tableOf [])]), ("right", .tableOf [("wrap",
+    .tableOf [("inner", .tableOf [("leaf", .tableOf [("y", .null)])])]), ("x", .null)]), ("value", .integer 3), ("w", .null)])])
   (toValue (Tree.node .leaf 3 (.wrap .leaf)))
-#guard keeps Shapes (.table #[("namedMixed", .table #[("a", .integer 5), ("c", .null)]), ("other", .null)])
+#guard keeps Shapes (.tableOf [("namedMixed", .tableOf [("a", .integer 5), ("c", .null)]), ("other", .null)])
   (toValue (Shapes.namedMixed 5 none))
-#guard rejects Shapes (.table #[("named1", .table #[("a", .integer 1)]), ("named2", .table #[("a", .integer 2),
+#guard rejects Shapes (.tableOf [("named1", .tableOf [("a", .integer 1)]), ("named2", .tableOf [("a", .integer 2),
   ("b", .string "q")])])
 
-#guard rejects Opt1 (.table #[("a", .null)])
-#guard !rejects OptOpt (.table #[("a", .null), ("b", .boolean true)])
-#guard rejects OptOpt (.table #[("a", .null), ("b", .null)])
-#guard rejects ReqDefault (.table #[("a", .integer 1)])
-#guard rejects Shapes (.table #[("namedOpt", .table #[("a", .null)])])
-#guard !rejects Shapes (.table #[("none0", .table #[])])
+#guard rejects Opt1 (.tableOf [("a", .null)])
+#guard !rejects OptOpt (.tableOf [("a", .null), ("b", .boolean true)])
+#guard rejects OptOpt (.tableOf [("a", .null), ("b", .null)])
+#guard rejects ReqDefault (.tableOf [("a", .integer 1)])
+#guard rejects Shapes (.tableOf [("namedOpt", .tableOf [("a", .null)])])
+#guard !rejects Shapes (.tableOf [("none0", .tableOf [])])
 #guard rejects Shapes (.string "none0")
-#guard rejects Shapes (.table #[("named1", .array #[.integer 1])])
-#guard rejects Tree (.table #[("wrap", .table #[("inner", .table #[("leaf", .null)])])])
-#guard rejects Tree (.table #[("wrap", .table #[("leaf", .table #[])])])
-#guard rejects Tree (.table #[("maybe", .table #[("label", .null), ("rest", .table #[("leaf", .table #[])])])])
+#guard rejects Shapes (.tableOf [("named1", .array #[.integer 1])])
+#guard rejects Tree (.tableOf [("wrap", .tableOf [("inner", .tableOf [("leaf", .null)])])])
+#guard rejects Tree (.tableOf [("wrap", .tableOf [("leaf", .tableOf [])])])
+#guard rejects Tree (.tableOf [("maybe", .tableOf [("label", .null), ("rest", .tableOf [("leaf", .tableOf [])])])])
 
 structure Price where
   amount : Decimal
@@ -351,31 +349,31 @@ def dir : Dir := ⟨"/", #[⟨"bin", #[]⟩, ⟨"usr", #[⟨"lib", #[]⟩]⟩]�
 
 #guard ((decodeText "{\"part\":{\"children\":[{\"item\":{\"title\":\"b\",\"z\":1}}],\"title\":\"a\"}}" :
   Except String Outline).map encode).toOption == some "{\"part\":{\"children\":[{\"item\":{\"title\":\"b\"}}],\"title\":\"a\"}}"
-#guard keeps Outline (.table #[("part", .table #[("children", .array #[.table #[("item", .table #[("title", .string "b"),
+#guard keeps Outline (.tableOf [("part", .tableOf [("children", .array #[.tableOf [("item", .tableOf [("title", .string "b"),
     ("z", .null)])]]), ("extra", .integer 1), ("title", .string "a")])])
   (toValue (Outline.part "a" #[.item "b"]))
-#guard keeps Thread (.table #[("reply", .table #[("note", .null), ("text", .string "b")]), ("text", .string "a")])
+#guard keeps Thread (.tableOf [("reply", .tableOf [("note", .null), ("text", .string "b")]), ("text", .string "a")])
   (toValue (Thread.mk "a" (some ⟨"b", none⟩)))
-#guard keeps Dir (.table #[("name", .string "/"), ("subdirs", .array #[.table #[("mode", .integer 7), ("name", .string "x"),
+#guard keeps Dir (.tableOf [("name", .string "/"), ("subdirs", .array #[.tableOf [("mode", .integer 7), ("name", .string "x"),
     ("subdirs", .array #[])]])])
   (toValue (Dir.mk "/" #[⟨"x", #[]⟩]))
 
-#guard rejects Outline (.table #[("part", .table #[("children", .array #[.integer 1]), ("title", .string "a")])])
-#guard rejects Outline (.table #[("part", .table #[("children", .string "x"), ("title", .string "a")])])
-#guard rejects Outline (.table #[("part", .table #[("children", .array #[.table #[("item", .table #[])]]),
+#guard rejects Outline (.tableOf [("part", .tableOf [("children", .array #[.integer 1]), ("title", .string "a")])])
+#guard rejects Outline (.tableOf [("part", .tableOf [("children", .string "x"), ("title", .string "a")])])
+#guard rejects Outline (.tableOf [("part", .tableOf [("children", .array #[.tableOf [("item", .tableOf [])]]),
   ("title", .string "a")])])
-#guard rejects Thread (.table #[("reply", .null), ("text", .string "a")])
-#guard rejects Forest (.table #[("grove", .table #[("pairs", .array #[.array #[.table #[("leaf", .table #[("n", .integer 1)])]]]),
+#guard rejects Thread (.tableOf [("reply", .null), ("text", .string "a")])
+#guard rejects Forest (.tableOf [("grove", .tableOf [("pairs", .array #[.array #[.tableOf [("leaf", .tableOf [("n", .integer 1)])]]]),
   ("trees", .array #[])])])
-#guard rejects Dir (.table #[("name", .string "/"), ("subdirs", .array #[.null])])
+#guard rejects Dir (.tableOf [("name", .string "/"), ("subdirs", .array #[.null])])
 
 example (p q : Pair Nat String)
-    (h : fromValue? (.table #[("fst", .integer 1), ("snd", .string "s"), ("zz", .null)]) = .ok p)
-    (hq : (toValue q).Part (.table #[("fst", .integer 1), ("snd", .string "s"), ("zz", .null)])) :
+    (h : fromValue? (.tableOf [("fst", .integer 1), ("snd", .string "s"), ("zz", .null)]) = .ok p)
+    (hq : (toValue q).Part (.tableOf [("fst", .integer 1), ("snd", .string "s"), ("zz", .null)])) :
     (toValue q).Part (toValue p) :=
   LawfulValue.read_greatest h q hq
 
-#guard (fromValue? (.table #[("fst", .integer 1), ("snd", .string "s"), ("zz", .null)]) :
+#guard (fromValue? (.tableOf [("fst", .integer 1), ("snd", .string "s"), ("zz", .null)]) :
   Except String (Pair Nat String)).isOk
 
 namespace HandWritten
@@ -424,7 +422,6 @@ instance : LawfulValue Ending where
   view_toValue _ := rfl
   view_part w := Value.Part.refl w
   view_max _ _ h := h
-  toValue_valid e := by cases e <;> rfl
 
 end HandWritten
 

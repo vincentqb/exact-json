@@ -2,6 +2,7 @@ module
 
 public import ExactJSON.Scanner
 public import ExactJSON.Grammar
+public import ExactJSON.ValueLaws
 
 public section
 
@@ -9,7 +10,7 @@ namespace ExactJSON
 
 namespace Scan
 
-open Rfc8259 (Ws Digits Whole Fraction Exponent Chars Str Number Val Elements Members Strict hexValue? hex4? unescape?
+open Rfc8259 (Ws Digits Whole Fraction Exponent Chars Str Number Val Elements Pairs Strict hexValue? hex4? unescape?
   digitsValue numberOf)
 
 @[simp] private theorem run_nil (st : State) : run st [] = some st := rfl
@@ -457,19 +458,6 @@ private theorem num_run {st : State} {cs : List Char} {v : Value} (h : Number cs
     simp only [Num.value, List.reverse_reverse, Option.map_map, Function.comp_def, hpw]
     simp
 
-private theorem mem_eq_of_key {l : List (String × Value)} (h : (l.map (·.1)).Nodup) :
-    ∀ {a b : String × Value}, a ∈ l → b ∈ l → a.1 = b.1 → a = b := by
-  induction l with
-  | nil => intro a b ha; cases ha
-  | cons x l ih =>
-    intro a b ha hb hab
-    simp only [List.map_cons, List.nodup_cons, List.mem_map, not_exists, not_and] at h
-    rcases List.mem_cons.mp ha with rfl | ha' <;> rcases List.mem_cons.mp hb with rfl | hb'
-    · rfl
-    · exact absurd hab.symm (h.1 b hb')
-    · exact absurd hab (h.1 a ha')
-    · exact ih h.2 ha' hb' hab
-
 private theorem pairwise_sortMembers (ms : List (String × Value)) : (sortMembers ms).Pairwise (fun a b => a.1 ≤ b.1) := by
   rw [sortMembers_eq_mergeSort]
   exact (List.pairwise_mergeSort (le := fun a b : String × Value => decide (a.1 ≤ b.1))
@@ -490,7 +478,7 @@ private theorem sortMembers_eq {ms sorted : List (String × Value)} (hperm : sor
   refine List.Perm.eq_of_pairwise (le := fun a b : String × Value => a.1 ≤ b.1) (fun a b ha hb hab hba => ?_)
     (pairwise_sortMembers ms) (hlt.imp Std.le_of_lt) ((sortMembers_perm ms).trans hperm.symm)
   have ha' : a ∈ sorted := hperm.symm.subset ((sortMembers_perm ms).subset ha)
-  exact mem_eq_of_key hnd ha' hb (Std.le_antisymm hab hba)
+  exact eq_of_mem_of_key hnd ha' hb (Std.le_antisymm hab hba)
 
 private theorem sortMembers_lt {l : List (String × Value)} (h : (l.map (·.1)).Nodup) :
     ((sortMembers l).map (·.1)).Pairwise (· < ·) := by
@@ -500,6 +488,55 @@ private theorem sortMembers_lt {l : List (String × Value)} (h : (l.map (·.1)).
   rw [List.pairwise_map]
   rw [List.Nodup, List.pairwise_map] at hnd
   exact (hle.and hnd).imp fun ⟨h1, h2⟩ => Std.lt_of_le_of_ne h1 h2
+
+private theorem keysDescend_pairwise : ∀ {l : List (String × Value)}, keysDescend l = true →
+    (l.map (·.1)).Pairwise (fun a b => b < a)
+  | [], _ => List.Pairwise.nil
+  | [_], _ => List.pairwise_singleton _ _
+  | a :: b :: rest, h => by
+    have h' := (Bool.and_eq_true _ _).mp h
+    have ih := keysDescend_pairwise h'.2
+    refine List.Pairwise.cons (fun x hx => ?_) ih
+    rcases List.mem_cons.mp hx with rfl | hx'
+    · exact of_decide_eq_true h'.1
+    · exact Std.lt_trans (List.rel_of_pairwise_cons ih hx') (of_decide_eq_true h'.1)
+
+private theorem reverse_sorted {l : List (String × Value)} (h : keysDescend l = true) :
+    (l.reverse.map (·.1)).Pairwise (· < ·) := by
+  rw [List.map_reverse, List.pairwise_reverse]
+  exact keysDescend_pairwise h
+
+private theorem toList_buildDown : ∀ {k : String} {v : Value} {acc : Members (some k)} {rest : List (String × Value)}
+    (h : keysDescend ((k, v) :: rest) = true), (buildDown k v acc rest h).toList = rest.reverse ++ (k, v) :: acc.toList
+  | _, _, _, [], _ => rfl
+  | _, _, _, (_, _) :: _, _ => by
+    rw [buildDown, toList_buildDown]
+    simp [Members.toList]
+
+private theorem buildDown_eq {k : String} {v : Value} {rest : List (String × Value)}
+    (h : keysDescend ((k, v) :: rest) = true) :
+    buildDown k v .nil rest h = Members.ofSorted none ((k, v) :: rest).reverse :=
+  Members.toList_inj (by rw [toList_buildDown, Members.toList_ofSorted_none (reverse_sorted h)]; simp [Members.toList])
+
+/-- The reader's table of members is the one its sorted members give. -/
+theorem tableOfReversed_eq (ms : List (String × Value)) :
+    tableOfReversed ms = Members.ofSorted none (sortMembers ms.reverse) := by
+  match ms with
+  | [] => rfl
+  | (k, v) :: rest =>
+    rw [tableOfReversed.eq_2]
+    by_cases h : keysDescend ((k, v) :: rest) = true
+    · rw [dite_eq_left h, buildDown_eq h, sortMembers_eq_mergeSort, mergeSort_keys (reverse_sorted h)]
+    · rw [dite_eq_right h]
+      split
+      · rename_i hd
+        split
+        · rw [buildDown_eq ‹_›, ← hd, List.reverse_reverse]
+        · rw [← hd, List.reverse_reverse]
+      · rename_i hd
+        have := (sortMembers_perm ((k, v) :: rest).reverse).length_eq
+        rw [List.reverse_eq_nil_iff.mp hd] at this
+        simp at this
 
 private theorem fresh_of_keyed {ms₀ rest : List (String × Value)} {key : String} {v : Value}
     (h : ((ms₀.reverse ++ (key, v) :: rest).map (·.1)).Nodup) : key ∉ ms₀.map (·.1) := by
@@ -511,24 +548,7 @@ private theorem depth_array (a : Array Value) : (Value.array a).depth = itemsDep
   cases a
   rfl
 
-private theorem depth_table (a : Array (String × Value)) : (Value.table a).depth = membersDepth a.toList + 1 := by
-  cases a
-  rfl
-
-private theorem le_itemsDepth : ∀ {vs : List Value} {x : Value}, x ∈ vs → x.depth ≤ itemsDepth vs
-  | v :: vs, x, h => by
-    simp only [itemsDepth]
-    rcases List.mem_cons.mp h with rfl | h
-    · exact Nat.le_max_left _ _
-    · exact Nat.le_trans (le_itemsDepth h) (Nat.le_max_right _ _)
-
-private theorem le_membersDepth : ∀ {ms : List (String × Value)}
-    {x : String × Value}, x ∈ ms → x.2.depth ≤ membersDepth ms
-  | (k, v) :: ms, x, h => by
-    simp only [membersDepth]
-    rcases List.mem_cons.mp h with rfl | h
-    · exact Nat.le_max_left _ _
-    · exact Nat.le_trans (le_membersDepth h) (Nat.le_max_right _ _)
+private theorem depth_table (t : Members none) : (Value.table t).depth = membersDepth t + 1 := rfl
 
 private theorem deliver_array {st : State} {items : List Value} {fs : List Frame} (hf : st.frames = .array items :: fs)
     (v : Value) : deliver st v = { st with frames := .array (v :: items) :: fs, mode := .after } := by
@@ -600,7 +620,7 @@ private theorem val_run : ∀ {cs : List Char} {v : Value}, Val cs v → ∀ (st
     have hlt : 0 < st.budget := by
       rw [depth_table] at hd
       omega
-    refine ⟨deliver st (.table #[]), ?_, flush_after (mode_deliver _ _)⟩
+    refine ⟨deliver st (.table .nil), ?_, flush_after (mode_deliver _ _)⟩
     have s : step st '{' =
         some { st with budget := st.budget - 1, frames := .table [] {} "" :: st.frames, mode := .key } := by
       simp [step, hm, stepValue, startValue, openFrame, hlt]
@@ -609,11 +629,11 @@ private theorem val_run : ∀ {cs : List Char} {v : Value}, Val cs v → ∀ (st
     rw [run_append, run_gap (Or.inr (Or.inl rfl)) hw]
     simp [run_cons, step, stepKey, closeTable]
     exact deliver_reopen st hlt _ _
-  | _, _, .table (a := a) (cs := cs) (b := b) (ms := ms) (sorted := sorted) ha hms hb hp hs, st, hm, hd => by
+  | _, _, .table (a := a) (cs := cs) (b := b) (ms := ms) (t := t) ha hms hb hp, st, hm, hd => by
     have hlt : 0 < st.budget := by
       rw [depth_table] at hd
       omega
-    refine ⟨deliver st (.table sorted.toArray), ?_, flush_after (mode_deliver _ _)⟩
+    refine ⟨deliver st (.table t), ?_, flush_after (mode_deliver _ _)⟩
     have s : step st '{' =
         some { st with budget := st.budget - 1, frames := .table [] {} "" :: st.frames, mode := .key } := by
       simp [step, hm, stepValue, startValue, openFrame, hlt]
@@ -622,19 +642,20 @@ private theorem val_run : ∀ {cs : List Char} {v : Value}, Val cs v → ∀ (st
     rw [run_append, run_gap (Or.inr (Or.inl rfl)) ha]
     simp only [Option.bind_some]
     have hnd : (ms.map (·.1)).Nodup :=
-      ((hp.map (fun x : String × Value => x.1)).nodup_iff).mp (hs.imp Std.ne_of_lt)
-    obtain ⟨st₁, keys', p', h₁, h₂, -⟩ := members_run hms
+      ((hp.map (fun x : String × Value => x.1)).nodup_iff).mp (Members.toList_nodup t)
+    obtain ⟨st₁, keys', p', h₁, h₂, -⟩ := pairs_run hms
       { st with budget := st.budget - 1, frames := .table [] {} "" :: st.frames, mode := .key }
       [] {} "" st.frames rfl rfl keyMem_empty (by simpa using hnd)
       (fun x hx => by
-        have := le_membersDepth (hp.symm.subset hx)
+        have := Members.le_depth t x (hp.symm.subset hx)
         rw [depth_table] at hd
         simp at hd ⊢
         omega)
     rw [run_append, h₁]
     simp only [Option.bind_some]
     rw [flush_sep h₂ hb (c := '}') rfl [], run_append, run_gap (Or.inr (Or.inr (Or.inr rfl))) hb]
-    simp [run_cons, step, stepAfter, closeTable, sortMembers_eq hp hs]
+    simp [run_cons, step, stepAfter, closeTable, tableOfReversed_eq,
+      sortMembers_eq hp (Members.toList_sorted t), Members.ofSorted_toList]
     exact deliver_reopen st hlt _ _
 
 private theorem elements_run : ∀ {cs : List Char} {vs : List Value}, Elements cs vs →
@@ -664,7 +685,7 @@ private theorem elements_run : ∀ {cs : List Char} {vs : List Value}, Elements 
       (v :: items) fs rfl rfl (fun x hx => hd x (List.mem_cons_of_mem _ hx))
     exact ⟨st₄, h₄, by rw [h₅]; simp⟩
 
-private theorem members_run : ∀ {cs : List Char} {ms : List (String × Value)}, Members cs ms →
+private theorem pairs_run : ∀ {cs : List Char} {ms : List (String × Value)}, Pairs cs ms →
     ∀ (st : State) (ms₀ : List (String × Value)) (keys : Std.TreeSet String compare) (pending : String)
     (fs : List Frame), st.mode = .key → st.frames = .table ms₀ keys pending :: fs →
     KeyMem keys (ms₀.map (·.1)) → ((ms₀.reverse ++ ms).map (·.1)).Nodup →
@@ -721,7 +742,7 @@ private theorem members_run : ∀ {cs : List Char} {ms : List (String × Value)}
     simp only [Option.bind_some]
     rw [run_append, run_gap (Or.inr (Or.inl rfl)) hd']
     simp only [Option.bind_some]
-    obtain ⟨st₄, keys', p', h₄, h₅, h₆⟩ := members_run hr
+    obtain ⟨st₄, keys', p', h₄, h₅, h₆⟩ := pairs_run hr
       { st with frames := .table ((key, v) :: ms₀) keys₁ key :: fs, mode := .key } ((key, v) :: ms₀) keys₁ key fs
       rfl rfl (by simpa using hkm) (by simpa using hkd)
       (fun x hx => hd x (List.mem_cons_of_mem _ hx))
@@ -1215,7 +1236,7 @@ private def ItemsAfter (items : List Value) (t : List Char) : Prop :=
 
 private def KeyPos (ms : List (String × Value)) (t : List Char) : Prop :=
   (ms = [] ∧ ∃ a, t = '{' :: a ∧ Ws a) ∨
-    ∃ a mt b c, t = '{' :: a ++ mt ++ b ++ ',' :: c ∧ Ws a ∧ Members mt ms.reverse ∧ Ws b ∧ Ws c
+    ∃ a mt b c, t = '{' :: a ++ mt ++ b ++ ',' :: c ∧ Ws a ∧ Pairs mt ms.reverse ∧ Ws b ∧ Ws c
 
 private def ColonPos (ms : List (String × Value)) (key : String) (t : List Char) : Prop :=
   ∃ t₀ k b, t = t₀ ++ k ++ b ∧ KeyPos ms t₀ ∧ Str k key ∧ Ws b
@@ -1223,8 +1244,8 @@ private def ColonPos (ms : List (String × Value)) (key : String) (t : List Char
 private def MemberPos (ms : List (String × Value)) (key : String) (t : List Char) : Prop :=
   ∃ t₀ c, t = t₀ ++ ':' :: c ∧ ColonPos ms key t₀ ∧ Ws c
 
-private def MembersAfter (ms : List (String × Value)) (t : List Char) : Prop :=
-  ∃ a mt b, t = '{' :: a ++ mt ++ b ∧ Ws a ∧ Members mt ms.reverse ∧ Ws b
+private def PairsAfter (ms : List (String × Value)) (t : List Char) : Prop :=
+  ∃ a mt b, t = '{' :: a ++ mt ++ b ∧ Ws a ∧ Pairs mt ms.reverse ∧ Ws b
 
 private def ItemsOk (budget n : Nat) (items : List Value) : Prop := ∀ x ∈ items, x.depth + n + 1 ≤ budget
 
@@ -1262,7 +1283,7 @@ private def Inv (cs : List Char) (st : State) : Prop :=
       ItemsAfter items t₀
   | .after, .table ms keys _ :: fs => ∃ pre t₀, cs = pre ++ t₀ ∧
       Outer (st.budget + fs.length + 1) fs st.result pre ∧ MembersOk (st.budget + fs.length + 1) fs.length ms ∧
-      KeyMem keys (ms.map (·.1)) ∧ MembersAfter ms t₀
+      KeyMem keys (ms.map (·.1)) ∧ PairsAfter ms t₀
   | _, _ => False
 
 private theorem outer_cast {B B' : Nat} {fs : List Frame} {r : Option Value} {t : List Char}
@@ -1276,42 +1297,23 @@ private theorem elements_snoc : ∀ {es : List Char} {xs : List Value}, Elements
     have := Elements.cons hx ha hb' (elements_snoc hr hb hc hv)
     simpa [List.append_assoc] using this
 
-private theorem members_snoc : ∀ {mt : List Char} {ms : List (String × Value)}, Members mt ms →
+private theorem pairs_snoc : ∀ {mt : List Char} {ms : List (String × Value)}, Pairs mt ms →
     ∀ {c d k a b vt : List Char} {key : String} {v : Value}, Ws c → Ws d → Str k key → Ws a →
-      Ws b → Val vt v → Members (mt ++ c ++ ',' :: d ++ k ++ a ++ ':' :: b ++ vt) (ms ++ [(key, v)])
+      Ws b → Val vt v → Pairs (mt ++ c ++ ',' :: d ++ k ++ a ++ ':' :: b ++ vt) (ms ++ [(key, v)])
   | _, _, .last hk' ha' hb' hv', _, _, _, _, _, _, _, _, hc, hd, hk, ha, hb, hv => by
-    have := Members.cons hk' ha' hb' hv' hc hd (.last hk ha hb hv)
+    have := Pairs.cons hk' ha' hb' hv' hc hd (.last hk ha hb hv)
     simpa [List.append_assoc] using this
   | _, _, .cons hk' ha' hb' hv' hc' hd' hr, _, _, _, _, _, _, _, _, hc, hd, hk, ha, hb, hv => by
-    have := Members.cons hk' ha' hb' hv' hc' hd' (members_snoc hr hc hd hk ha hb hv)
+    have := Pairs.cons hk' ha' hb' hv' hc' hd' (pairs_snoc hr hc hd hk ha hb hv)
     simpa [List.append_assoc] using this
 
 private theorem elements_ne_nil {es : List Char} {xs : List Value} (h : Elements es xs) :
     xs ≠ [] := by
   cases h <;> simp
 
-private theorem members_ne_nil {mt : List Char} {ms : List (String × Value)}
-    (h : Members mt ms) : ms ≠ [] := by
+private theorem pairs_ne_nil {mt : List Char} {ms : List (String × Value)}
+    (h : Pairs mt ms) : ms ≠ [] := by
   cases h <;> simp
-
-private theorem itemsDepth_le {m b : Nat} (hm : m ≤ b) : ∀ {l : List Value},
-    (∀ x ∈ l, x.depth + m ≤ b) → itemsDepth l + m ≤ b
-  | [], _ => by simpa [itemsDepth] using hm
-  | v :: l, h => by
-    simp only [itemsDepth]
-    have h1 := h v List.mem_cons_self
-    have h2 := itemsDepth_le hm (l := l) (fun x hx => h x (List.mem_cons_of_mem _ hx))
-    omega
-
-private theorem membersDepth_le {m b : Nat} (hm : m ≤ b) :
-    ∀ {l : List (String × Value)}, (∀ x ∈ l, x.2.depth + m ≤ b) → membersDepth l + m ≤ b
-  | [], _ => by simpa [membersDepth] using hm
-  | (k, v) :: l, h => by
-    simp only [membersDepth]
-    have h1 := h (k, v) List.mem_cons_self
-    have h2 := membersDepth_le hm (l := l) (fun x hx => h x (List.mem_cons_of_mem _ hx))
-    simp at h1
-    omega
 
 private theorem keyed_cons {ms : List (String × Value)} {key : String} (v : Value)
     (h : (ms.reverse.map (·.1)).Nodup) (hf : key ∉ ms.map (·.1)) : (((key, v) :: ms).reverse.map (·.1)).Nodup := by
@@ -1383,9 +1385,10 @@ private theorem deliver_inv {b : Nat} {fs : List Frame} {r : Option Value} {pre 
       · exact hdep x hx
     · obtain ⟨t₀, c, rfl, ⟨t₀', k, b', rfl, hkp, hks, hb'⟩, hc⟩ := hpos
       rcases hkp with ⟨rfl, a, rfl, ha⟩ | ⟨a, mt, b'', c'', rfl, ha, hm, hb'', hc''⟩
-      · exact ⟨a, k ++ b' ++ ':' :: c ++ vt, [], by simp, ha, by simpa using Members.last hks hb' hc hv, gap_nil⟩
+      · exact ⟨a, k ++ b' ++ ':' :: c ++ vt, [], by simp, ha,
+          by simpa using Pairs.last hks hb' hc hv, gap_nil⟩
       · exact ⟨a, mt ++ b'' ++ ',' :: c'' ++ k ++ b' ++ ':' :: c ++ vt, [], by simp, ha,
-          by simpa using members_snoc hm hb'' hc'' hks hb' hc hv, gap_nil⟩
+          by simpa using pairs_snoc hm hb'' hc'' hks hb' hc hv, gap_nil⟩
 
 private theorem deliver_inv' {b : Nat} {fs : List Frame} {r : Option Value} {pre t : List Char}
     (h : Outer (b + fs.length) fs r pre) {v : Value} (hv : Val t v) (hd : v.depth ≤ b) (m : Mode)
@@ -1429,24 +1432,26 @@ private theorem inv_close_array {cs : List Char} {b : Nat} {items : List Value} 
   obtain ⟨pre, t₀, rfl, ho, hok, a, es, b', rfl, ha, he, hb'⟩ := h
   refine deliver_inv' (by rwa [Nat.add_right_comm]) (Val.array ha he hb') ?_ m (by simp)
   rw [depth_array]
-  have := itemsDepth_le (m := fs.length + 1) (b := b + fs.length + 1) (by omega) (l := items.reverse)
-    (fun x hx => by have := hok x (List.mem_reverse.mp hx); omega)
+  have := itemsDepth_le (d := b) (xs := items.reverse) fun x hx => by have := hok x (List.mem_reverse.mp hx); omega
   simp
   omega
 
 private theorem inv_close_table {cs : List Char} {b : Nat} {ms : List (String × Value)}
     {keys : Std.TreeSet String compare} {key : String} {fs : List Frame} {r : Option Value}
     (h : Inv cs ⟨b, .table ms keys key :: fs, r, .after⟩) (m : Mode) :
-    Inv (cs ++ ['}']) (deliver ⟨b + 1, fs, r, m⟩ (.table (sortMembers ms.reverse).toArray)) := by
+    Inv (cs ++ ['}'])
+      (deliver ⟨b + 1, fs, r, m⟩ (.table (tableOfReversed ms))) := by
+  rw [tableOfReversed_eq]
   dsimp only [Inv] at h
   obtain ⟨pre, t₀, rfl, ho, ⟨hdep, hnd⟩, hk, a, mt, b', rfl, ha, hm, hb'⟩ := h
+  have hsorted := Members.toList_ofSorted_none (sortMembers_lt hnd)
   refine deliver_inv' (by rwa [Nat.add_right_comm])
-    (Val.table ha hm hb' (sortMembers_perm _) (sortMembers_lt hnd)) ?_ m (by simp)
+    (Val.table ha hm hb' (by rw [hsorted]; exact sortMembers_perm _)) ?_ m (by simp)
   rw [depth_table]
-  have := membersDepth_le (m := fs.length + 1) (b := b + fs.length + 1) (by omega) (l := sortMembers ms.reverse)
-    (fun x hx => by
-      have := hdep x (List.mem_reverse.mp ((sortMembers_perm _).subset hx))
-      omega)
+  have := Members.depth_le _ (n := b) fun x hx => by
+    rw [hsorted] at hx
+    have := hdep x (List.mem_reverse.mp ((sortMembers_perm _).subset hx))
+    omega
   simp
   omega
 
@@ -1608,11 +1613,11 @@ private theorem key_inv {cs : List Char} {b : Nat} {fs : List Frame} {r : Option
             simp only [closeTable, Option.some.injEq] at hs
             subst hs
             rcases hkp with ⟨-, a, rfl, ha⟩ | ⟨a, mt, b', c', -, -, hm, -, -⟩
-            · have e : (Value.table (sortMembers ([] : List (String × Value)).reverse).toArray) = .table #[] := rfl
+            · have e : Value.table (tableOfReversed []) = .table .nil := rfl
               rw [e]
               exact deliver_inv' (outer_cast ho (by dsimp only; omega)) (Val.emptyTable ha)
                 (by rw [depth_table]; simp [membersDepth]) _ (by simp)
-            · exact absurd rfl (members_ne_nil hm)
+            · exact absurd rfl (pairs_ne_nil hm)
           · cases hs
         · cases hs
 
@@ -2130,8 +2135,8 @@ private theorem run_close : ∀ (fs : List Frame) (f : Frame) (b : Nat) (r : Opt
       | array items =>
         exact ⟨.array items.reverse.toArray, by simp [closer, run_cons, step, stepAfter, closeArray, deliver]⟩
       | table ms keys key =>
-        exact ⟨.table (sortMembers ms.reverse).toArray, by simp [closer, run_cons, step, stepAfter, closeTable,
-          deliver]⟩
+        exact ⟨.table (tableOfReversed ms), by
+          simp [closer, run_cons, step, stepAfter, closeTable, deliver]⟩
     | cons f' fs ih =>
       have key : ∀ v : Value, ∃ f'', closer f'' = closer f' ∧
           deliver ⟨b + 1, f' :: fs, r, .after⟩ v = ⟨b + 1, f'' :: fs, r, .after⟩ := by
@@ -2151,7 +2156,7 @@ private theorem run_close : ∀ (fs : List Frame) (f : Frame) (b : Nat) (r : Opt
         rw [hd, List.map_cons, ← hc, ← List.map_cons]
         exact hv
       | table ms keys k =>
-        obtain ⟨f'', hc, hd⟩ := key (.table (sortMembers ms.reverse).toArray)
+        obtain ⟨f'', hc, hd⟩ := key (.table (tableOfReversed ms))
         obtain ⟨v, hv⟩ := ih f'' (b + 1) r
         refine ⟨v, ?_⟩
         rw [List.map_cons, run_cons, hlen]

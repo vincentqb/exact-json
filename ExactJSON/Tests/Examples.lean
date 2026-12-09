@@ -102,17 +102,17 @@ def errorOf {α : Type} (e : Except String α) : String :=
 #guard spelled "{\"b\":1,\"a\":2}" "{\"a\":2,\"b\":1}"
 #guard check "{\"a\":1,\"a\":2}" == "at byte 9: no JSON text within the depth limit goes on with this character"
 #guard check "{\"a\":null}" == "ok"
-#guard Rfc8259.read? (Value.table #[("b", .array #[.table #[("d", .null), ("c", .integer 1)]]), ("a", .null)]).render ==
-  some (.table #[("a", .null), ("b", .array #[.table #[("c", .integer 1), ("d", .null)]])])
-#guard Rfc8259.read? (Value.array #[.table #[("k", .null), ("j", .null), ("k", .integer 2)]]).render == none
-#guard !(Value.array #[.table #[("k", .null), ("j", .null), ("k", .integer 2)]]).isDistinct
+#guard (Value.tableOf [("b", .array #[.tableOf [("d", .null), ("c", .integer 1)]]), ("a", .null)]).render ==
+  "{\"a\":null,\"b\":[{\"c\":1,\"d\":null}]}"
+#guard Rfc8259.read? (Value.tableOf [("b", .array #[.tableOf [("d", .null), ("c", .integer 1)]]), ("a", .null)]).render ==
+  some (.tableOf [("a", .null), ("b", .array #[.tableOf [("c", .integer 1), ("d", .null)]])])
+#guard Value.tableOf [("k", .null), ("j", .null), ("k", .integer 2)] == .tableOf [("j", .null), ("k", .null)]
 
 #guard ["", "{", "[1,]", "[,1]", "{\"a\":1,}", "1.", ".5", "-", "1e", "+1", "tru", "nul",
   "[1 2]", "{}x", "'a'", "{1:2}", "NaN", "Infinity", "\"\\x\"", "0x10", "1_000"].all
   fun s => !(parseText s).isOk
 
-#guard (Value.table #[("b", .integer 1), ("a", .integer 2)]).render == "{\"b\":1,\"a\":2}"
-#guard !(Value.table #[("b", .integer 1), ("a", .integer 2)]).isValid
+#guard (Value.tableOf [("b", .integer 1), ("a", .integer 2)]).render == "{\"a\":2,\"b\":1}"
 #guard (Value.decimal (Decimal.normalize 150 (-2))).render == "1.5"
 #guard (Value.decimal (Decimal.normalize 10 0)).render == "1e1"
 #guard Decimal.normalize 10 0 == ⟨1, 1, by decide⟩
@@ -140,12 +140,10 @@ def errorOf {α : Type} (e : Except String α) : String :=
 #guard errorOf (decodeText "-1e-400" : Except String FiniteFloat) == "a float -0.0, which is not a JSON number: -1e-400"
 #guard ["0.0", "-0.0", "-0e5"].all fun s =>
   gives ((decodeText s : Except String FiniteFloat).map (·.val.toBits)) (0.0 : Float).toBits
-#guard gives ((fromValue? (.table #[("a", .integer 1), ("b", .integer 2)]) : Except String (Std.ExtTreeMap String Nat)).map
-  (·.toList)) [("a", 1), ("b", 2)]
-#guard errorOf (fromValue? (.table #[("b", .integer 1), ("a", .integer 2)]) : Except String (Std.ExtTreeMap String Nat)) ==
-  "expected a table whose keys increase, found table {\"b\":1,\"a\":2}"
-#guard errorOf (fromValue? (.table #[("a", .integer 1), ("a", .integer 2)]) : Except String (Std.ExtTreeMap String Nat)) ==
-  "expected a table whose keys increase, found table {\"a\":1,\"a\":2}"
+#guard gives ((fromValue? (.tableOf [("b", .integer 1), ("a", .integer 2)]) : Except String (Std.ExtTreeMap String Nat)).map
+  (·.toList)) [("a", 2), ("b", 1)]
+#guard toValue (Std.ExtTreeMap.ofList [("b", 1), ("a", 2)] compare : Std.ExtTreeMap String Nat) ==
+  .tableOf [("a", .integer 2), ("b", .integer 1)]
 
 #guard check "[[[[" == "at byte 4: the text ends early"
 #guard check "{\"a\":[{\"b\":" == "at byte 11: the text ends early"

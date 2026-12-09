@@ -437,38 +437,36 @@ private theorem ofList_toList {α : Type u} (m : Std.ExtTreeMap String α) : Std
     (List.pairwise_map.mpr (Std.ExtTreeMap.ordered_keys_toList.imp fun h => Std.compare_eq_lt.mp h)))
 
 theorem codec_extTreeMap {α : Type u} [ToValue α] [FromValue α] (m : Std.ExtTreeMap String α) :
-    toValue m = .table (m.toList.map fun (k, a) => (k, toValue a)).toArray ∧
+    toValue m = Value.tableOf (m.toList.map fun (k, a) => (k, toValue a)) ∧
       (∀ w : Value, fromValue? w = .ok m ↔
-        ∃ ms : Array (String × Value), w = .table ms ∧ ms.toList.mapM (fun (k, v) => (k, ·) <$> fromValue? v) = .ok m.toList) ∧
+        ∃ ms : Members none, w = .table ms ∧ ms.toList.mapM (fun (k, v) => (k, ·) <$> fromValue? v) = .ok m.toList) ∧
       ∀ w : Value, FromValue.view (α := Std.ExtTreeMap String α) w =
         match w with
-        | .table ms => .table (ms.map fun (k, v) => (k, FromValue.view (α := α) v))
+        | .table ms => .table (ms.map (FromValue.view (α := α)))
         | w => w := by
-  refine ⟨rfl, fun w => ?_, fun w => by cases w <;> rfl⟩
+  have hkeys : ((m.toList.map fun (k, a) => (k, toValue a)).map (·.1)).Pairwise (· < ·) := by
+    have h : m.toList.Pairwise (fun a b => a.1 < b.1) :=
+      Std.ExtTreeMap.ordered_keys_toList.imp fun h => Std.compare_eq_lt.mp h
+    simpa [List.pairwise_map] using h
+  refine ⟨(Value.tableOf_sorted hkeys).symm, fun w => ?_, fun w => by cases w <;> rfl⟩
   cases w with
   | table ms =>
     simp only [fromValue?]
     constructor
     · intro h
-      split at h
-      · rename_i hinc
-        cases hl : ms.toList.mapM (fun (k, v) => (k, ·) <$> withContext k (fromValue? v : Except String α)) with
-        | error e => rw [hl] at h; cases h
-        | ok l =>
-          rw [hl] at h
-          have hm : Std.ExtTreeMap.ofList l compare = m := Except.ok.inj h
-          subst hm
-          have hl' := (members_eq_ok _ _).mp hl
-          refine ⟨ms, rfl, ?_⟩
-          rw [toList_ofList l (by rw [members_keys _ _ hl']; exact (keysIncrease_iff _).mp hinc)]
-          exact hl'
-      · cases h
+      cases hl : ms.toList.mapM (fun (k, v) => (k, ·) <$> withContext k (fromValue? v : Except String α)) with
+      | error e => rw [hl] at h; cases h
+      | ok l =>
+        rw [hl] at h
+        have hm : Std.ExtTreeMap.ofList l compare = m := Except.ok.inj h
+        subst hm
+        have hl' := (members_eq_ok _ _).mp hl
+        refine ⟨ms, rfl, ?_⟩
+        rw [toList_ofList l (by rw [members_keys _ _ hl']; exact Members.toList_sorted ms)]
+        exact hl'
     · rintro ⟨ms', hms, h⟩
       cases hms
-      have hinc : keysIncrease (ms.toList.map (·.1)) = true := by
-        rw [keysIncrease_iff, ← members_keys _ _ h]
-        exact List.pairwise_map.mpr (Std.ExtTreeMap.ordered_keys_toList.imp fun h => Std.compare_eq_lt.mp h)
-      rw [ite_eq_left hinc, (members_eq_ok _ _).mpr h]
+      rw [(members_eq_ok _ _).mpr h]
       exact congrArg Except.ok (ofList_toList m)
   | _ =>
     simp only [fromValue?, typeMismatch]
@@ -638,6 +636,7 @@ theorem codec_extTreeMap_rejects_null : kill% codec_extTreeMap (instToValueExtTr
 theorem codec_extTreeMap_rejects_failure :
     kill% codec_extTreeMap (instFromValueExtTreeMapString := ⟨fun _ => .error "", id⟩) := by
   intro h
-  cases ((@h PUnit ⟨fun _ => .null⟩ ⟨fun _ => .ok ⟨⟩, id⟩ ∅).2.1 (.table #[])).mpr ⟨#[], rfl, by rw [Std.ExtTreeMap.toList_eq_nil_iff.mpr rfl]; rfl⟩
+  cases ((@h PUnit ⟨fun _ => .null⟩ ⟨fun _ => .ok ⟨⟩, id⟩ ∅).2.1 (.table .nil)).mpr
+    ⟨.nil, rfl, by rw [Std.ExtTreeMap.toList_eq_nil_iff.mpr rfl]; rfl⟩
 
 end ExactJSON

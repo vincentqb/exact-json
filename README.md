@@ -61,8 +61,8 @@ a value within the bound on depth. A TOML text holds a table, its members in key
 any size; a float is the exact decimal it writes; a date-time, a date or a time is the string that `DateTime.text`
 writes for it; and a newline in a multi-line string is a line feed. Refused: the floats `inf` and `nan`, which no value
 holds; a byte order mark; and a dotted key that extends a table that a header made for a table under it (`b.d = 1`
-under `[a]` after `[a.b.c]`). The values that TOML texts hold within the bound are exactly the valid tables with no
-null in them (`read_values`), so TOML holds fewer values than JSON. A type with a `FromValue` instance decodes from
+under `[a]` after `[a.b.c]`). The values that TOML texts hold within the bound are exactly the tables with no null
+in them (`read_values`), so TOML holds fewer values than JSON. A type with a `FromValue` instance decodes from
 TOML as `decode` decodes it from JSON: `decodeRead (TOML.read maxDepth b)`. Run the commands above in `toml/`;
 `lake exe exacttoml < input.toml` writes the JSON text of the table, and `python3 python/crosscheck.py SUITE`
 compares it with toml-test.

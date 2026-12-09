@@ -34,17 +34,17 @@ def renderTo (out : String) : Value → String
   | .decimal d => out ++ decimalText d
   | .boolean b => out ++ if b then "true" else "false"
   | .array ⟨items⟩ => (renderItems (out.push '[') items).push ']'
-  | .table ⟨members⟩ => (renderMembers (out.push '{') members).push '}'
+  | .table members => (renderMembers (out.push '{') members).push '}'
 
 def renderItems (out : String) : List Value → String
   | [] => out
   | [v] => renderTo out v
   | v :: rest => renderItems ((renderTo out v).push ',') rest
 
-def renderMembers (out : String) : List (String × Value) → String
-  | [] => out
-  | [(k, v)] => renderTo ((pushString out k).push ':') v
-  | (k, v) :: rest => renderMembers ((renderTo ((pushString out k).push ':') v).push ',') rest
+def renderMembers {lo : Option String} (out : String) : Members lo → String
+  | .nil => out
+  | .cons k _ v .nil => renderTo ((pushString out k).push ':') v
+  | .cons k _ v rest => renderMembers ((renderTo ((pushString out k).push ':') v).push ',') rest
 
 end
 

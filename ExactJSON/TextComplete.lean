@@ -118,7 +118,7 @@ private theorem val_head {cs : List Char} {v : Value} (h : Val cs v) :
   | emptyArray _ => exact ⟨'[', _, rfl, by decide⟩
   | array _ _ _ => exact ⟨'[', _, rfl, by decide⟩
   | emptyTable _ => exact ⟨'{', _, rfl, by decide⟩
-  | table _ _ _ _ _ => exact ⟨'{', _, rfl, by decide⟩
+  | table _ _ _ _ => exact ⟨'{', _, rfl, by decide⟩
 
 private theorem elements_head {cs : List Char} {vs : List Value} (h : Elements cs vs) :
     ∃ c t, cs = c :: t ∧ isWs c = false ∧ c ≠ ']' := by
@@ -130,7 +130,7 @@ private theorem elements_head {cs : List Char} {vs : List Value} (h : Elements c
     obtain ⟨c, t, rfl, hc, hb, -⟩ := val_head hv
     exact ⟨c, _, rfl, hc, hb⟩
 
-private theorem members_head {cs : List Char} {ms : List (String × Value)} (h : Members cs ms) :
+private theorem pairs_head {cs : List Char} {ms : List (String × Value)} (h : Pairs cs ms) :
     ∃ t, cs = '"' :: t := by
   cases h with
   | last hk _ _ _ =>
@@ -159,38 +159,6 @@ private theorem value_open_table (f : Nat) {a : List Char} (Y : List Char) {t : 
   rw [spec_value_brace] at this
   rw [spec_value_brace, skipWs_ws _ ha]
   exact this
-
-private theorem mem_eq_of_key {l : List (String × Value)} (h : (l.map (·.1)).Nodup) :
-    ∀ {a b : String × Value}, a ∈ l → b ∈ l → a.1 = b.1 → a = b := by
-  induction l with
-  | nil => intro a b ha; cases ha
-  | cons x l ih =>
-    intro a b ha hb hab
-    simp only [List.map_cons, List.nodup_cons, List.mem_map, not_exists, not_and] at h
-    rcases List.mem_cons.mp ha with rfl | ha' <;> rcases List.mem_cons.mp hb with rfl | hb'
-    · rfl
-    · exact absurd hab.symm (h.1 b hb')
-    · exact absurd hab (h.1 a ha')
-    · exact ih h.2 ha' hb' hab
-
-private theorem table_sorted {ms sorted : List (String × Value)} (hperm : sorted.Perm ms)
-    (hs : (sorted.map (·.1)).Pairwise (· < ·)) : (table ms).toOption = some (.table sorted.toArray) := by
-  have hlt : sorted.Pairwise (fun a b => a.1 < b.1) := List.pairwise_map.mp hs
-  have hnd : (sorted.map (·.1)).Nodup := hs.imp Std.ne_of_lt
-  have hnd' : (ms.map (·.1)).Nodup := ((hperm.map (·.1)).nodup_iff).mp hnd
-  have hle := List.pairwise_mergeSort (le := fun a b : String × Value => decide (a.1 ≤ b.1))
-    (fun _ _ _ hab hbc => decide_eq_true (Std.le_trans (of_decide_eq_true hab) (of_decide_eq_true hbc)))
-    (fun a b => by
-      rcases (Std.le_total : a.1 ≤ b.1 ∨ b.1 ≤ a.1) with h | h
-      · simp [h]
-      · simp [h]) ms
-  have hmerge : ms.mergeSort (fun a b => decide (a.1 ≤ b.1)) = sorted := by
-    refine List.Perm.eq_of_pairwise (le := fun a b : String × Value => a.1 ≤ b.1) (fun a b ha hb hab hba => ?_)
-      (hle.imp of_decide_eq_true) (hlt.imp Std.le_of_lt) ((List.mergeSort_perm ms _).trans hperm.symm)
-    have ha' : a ∈ sorted := hperm.symm.subset ((List.mergeSort_perm ms _).subset ha)
-    exact mem_eq_of_key hnd ha' hb (Std.le_antisymm hab hba)
-  rw [spec_table]
-  simp only [hnd', ite_true, hmerge]
 
 private theorem stop_of_ws {w : List Char} (hw : Ws w) : Stop w := by
   have := stop_ws [] hw stop_nil
@@ -223,14 +191,14 @@ private theorem val_complete : ∀ {cs : List Char} {v : Value}, Val cs v → �
     simp only [List.cons_append, List.append_assoc, List.nil_append]
     rw [spec_value_brace, skipWs_ws _ hw, skipWs_head _ (by decide)]
     rfl
-  | _, _, @Val.table a cs b ms sorted ha hm hb hperm hs, f + 1, rest, hlen, _ => by
-    obtain ⟨t, hct⟩ := members_head hm
+  | _, _, @Val.table a cs b ms t ha hm hb hperm, f + 1, rest, hlen, _ => by
+    obtain ⟨t, hct⟩ := pairs_head hm
     simp only [List.cons_append, List.append_assoc, List.nil_append]
     rw [value_open_table f _ ha (by rw [hct, List.cons_append])]
     simp only [List.length_cons, List.length_append] at hlen
-    have h := members_complete hm f b rest #[] (by omega) hb
+    have h := pairs_complete hm f b rest #[] (by omega) hb
     rw [List.append_assoc] at h
-    simp only [List.nil_append, table_sorted hperm hs, Option.map_some] at h
+    simp only [List.nil_append, table_perm hperm, Except.toOption, Option.map_some] at h
     exact toOption_eq_some.mp h
 
 private theorem elements_complete : ∀ {cs : List Char} {vs : List Value}, Elements cs vs →
@@ -257,11 +225,11 @@ private theorem elements_complete : ∀ {cs : List Char} {vs : List Value}, Elem
     rw [h]
     simp [array_push_eq]
 
-private theorem members_complete : ∀ {cs : List Char} {ms : List (String × Value)}, Members cs ms →
+private theorem pairs_complete : ∀ {cs : List Char} {ms : List (String × Value)}, Pairs cs ms →
     ∀ (fuel : Nat) (b rest : List Char) (acc : Array (String × Value)), cs.length + 1 ≤ fuel → Ws b →
       (members fuel (cs ++ b ++ '}' :: rest) acc).toOption = (table (acc.toList ++ ms)).toOption.map (·, rest)
   | _, _, _, 0, _, _, _, hlen, _ => absurd hlen (by omega)
-  | _, _, @Members.last k a b' cs key v hk ha hb' hv, f + 1, b, rest, acc, hlen, hb => by
+  | _, _, @Pairs.last k a b' cs key v hk ha hb' hv, f + 1, b, rest, acc, hlen, hb => by
     obtain ⟨kt, held, rfl, hc, rfl⟩ := hk
     simp only [List.cons_append, List.append_assoc, List.nil_append]
     simp only [List.length_append, List.length_cons, List.length_nil] at hlen
@@ -275,7 +243,7 @@ private theorem members_complete : ∀ {cs : List Char} {ms : List (String × Va
     rw [skipWs_ws _ hb, skipWs_head _ (by decide)]
     simp only [Array.toList_push]
     cases table (acc.toList ++ [(String.ofList held, v)]) <;> rfl
-  | _, _, @Members.cons k a b' cs c d rest' key v ms hk ha hb' hv hc hd hm, f + 1, b, rest, acc, hlen, hb => by
+  | _, _, @Pairs.cons k a b' cs c d rest' key v ms hk ha hb' hv hc hd hm, f + 1, b, rest, acc, hlen, hb => by
     obtain ⟨kt, held, rfl, hch, rfl⟩ := hk
     simp only [List.cons_append, List.append_assoc, List.nil_append]
     simp only [List.length_append, List.length_cons, List.length_nil] at hlen
@@ -288,10 +256,10 @@ private theorem members_complete : ∀ {cs : List Char} {ms : List (String × Va
     simp only
     rw [skipWs_ws _ hc, skipWs_head _ (by decide)]
     simp only
-    obtain ⟨t, ht⟩ := members_head hm
+    obtain ⟨t, ht⟩ := pairs_head hm
     rw [skipWs_ws _ hd, show skipWs (rest' ++ (b ++ '}' :: rest)) = rest' ++ (b ++ '}' :: rest) from by
       rw [ht, List.cons_append, skipWs_head _ (by decide)]]
-    have h := members_complete hm f b rest (acc.push (String.ofList held, v)) (by omega) hb
+    have h := pairs_complete hm f b rest (acc.push (String.ofList held, v)) (by omega) hb
     rw [List.append_assoc] at h
     rw [h]
     simp

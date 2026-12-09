@@ -10,37 +10,38 @@ namespace ExactJSON
 universe u
 
 theorem codec_point (p : Example.Point) :
-    toValue p = .table ((match p.label? with | none => #[] | some l => #[("label", toValue l)]) ++
-      #[("x", toValue p.x), ("y", toValue p.y)]) := by
+    toValue p = Value.tableOf ((match p.label? with | none => [] | some l => [("label", toValue l)]) ++
+      [("x", toValue p.x), ("y", toValue p.y)]) := by
   obtain ⟨x, y, label?⟩ := p
   cases label? <;> rfl
 
 theorem codec_shape (s : Example.Shape) :
     toValue s = (match s with
-      | .dot => .table #[("dot", .table #[])]
-      | .circle r => .table #[("circle", .table #[("radius", toValue r)])]
-      | .rect w h => .table #[("rect", .table #[("height", toValue h), ("width", toValue w)])]
-      | .scaled f inner => .table #[("scaled", .table #[("factor", toValue f), ("inner", toValue inner)])]) := by
+      | .dot => Value.tableOf [("dot", Value.tableOf [])]
+      | .circle r => Value.tableOf [("circle", Value.tableOf [("radius", toValue r)])]
+      | .rect w h => Value.tableOf [("rect", Value.tableOf [("height", toValue h), ("width", toValue w)])]
+      | .scaled f inner =>
+        Value.tableOf [("scaled", Value.tableOf [("factor", toValue f), ("inner", toValue inner)])]) := by
   cases s <;> rfl
 
 theorem codec_envelope (e : Example.Envelope) :
-    toValue e = .table (#[("id", toValue e.id)] ++
-      (match e.note? with | none => #[] | some none => #[("note", .null)] | some (some n) => #[("note", toValue n)]) ++
-      #[("shape", toValue e.shape)]) := by
+    toValue e = Value.tableOf ([("id", toValue e.id)] ++
+      (match e.note? with | none => [] | some none => [("note", .null)] | some (some n) => [("note", toValue n)]) ++
+      [("shape", toValue e.shape)]) := by
   obtain ⟨id, note?, shape⟩ := e
   rcases note? with _ | _ | n <;> rfl
 
 theorem codec_outline (o : Example.Outline) :
     toValue o = (match o with
-      | .item t => .table #[("item", .table #[("title", toValue t)])]
-      | .part t cs => .table #[("part", .table #[("children", toValue cs), ("title", toValue t)])]) := by
+      | .item t => Value.tableOf [("item", Value.tableOf [("title", toValue t)])]
+      | .part t cs => Value.tableOf [("part", Value.tableOf [("children", toValue cs), ("title", toValue t)])]) := by
   cases o with
   | item t => exact Example.exactJSON.ExactJSON.Example.Outline.toValue_item t
   | part t cs => exact Example.exactJSON.ExactJSON.Example.Outline.toValue_part t cs
 
 theorem codec_thread (t : Example.Thread) :
-    toValue t = .table ((match t.reply? with | none => #[] | some r => #[("reply", toValue r)]) ++
-      #[("text", toValue t.text)]) := by
+    toValue t = Value.tableOf ((match t.reply? with | none => [] | some r => [("reply", toValue r)]) ++
+      [("text", toValue t.text)]) := by
   obtain ⟨text, reply?⟩ := t
   refine (Example.exactJSON.ExactJSON.Example.Thread.toValue_mk text reply?).trans ?_
   cases reply? <;> rfl
@@ -49,18 +50,16 @@ theorem LawfulValue.laws {α : Type u} [ToValue α] [FromValue α] [LawfulValue 
     (∀ (a : α) (w : Value), fromValue? w = .ok a ↔ FromValue.view (α := α) w = toValue a) ∧
       (∀ a : α, FromValue.view (α := α) (toValue a) = toValue a) ∧
       (∀ w : Value, (FromValue.view (α := α) w).Part w) ∧
-      (∀ (b : α) (w : Value), (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := α) w)) ∧
-      ∀ a : α, (toValue a).isValid = true :=
+      (∀ (b : α) (w : Value), (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := α) w)) :=
   ⟨LawfulValue.fromValue_iff, LawfulValue.view_toValue, LawfulValue.view_part,
-    fun b w => ⟨LawfulValue.view_max b w, fun h => h.trans (LawfulValue.view_part w)⟩, LawfulValue.toValue_valid⟩
+    fun b w => ⟨LawfulValue.view_max b w, fun h => h.trans (LawfulValue.view_part w)⟩⟩
 
 theorem lawful_point :
     (∀ (a : Example.Point) (w : Value), fromValue? w = .ok a ↔ FromValue.view (α := Example.Point) w = toValue a) ∧
       (∀ a : Example.Point, FromValue.view (α := Example.Point) (toValue a) = toValue a) ∧
       (∀ w : Value, (FromValue.view (α := Example.Point) w).Part w) ∧
       (∀ (b : Example.Point) (w : Value),
-          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Point) w)) ∧
-      ∀ a : Example.Point, (toValue a).isValid = true :=
+          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Point) w)) :=
   LawfulValue.laws
 
 theorem lawful_shape :
@@ -68,8 +67,7 @@ theorem lawful_shape :
       (∀ a : Example.Shape, FromValue.view (α := Example.Shape) (toValue a) = toValue a) ∧
       (∀ w : Value, (FromValue.view (α := Example.Shape) w).Part w) ∧
       (∀ (b : Example.Shape) (w : Value),
-          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Shape) w)) ∧
-      ∀ a : Example.Shape, (toValue a).isValid = true :=
+          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Shape) w)) :=
   LawfulValue.laws
 
 theorem lawful_envelope :
@@ -78,8 +76,7 @@ theorem lawful_envelope :
       (∀ a : Example.Envelope, FromValue.view (α := Example.Envelope) (toValue a) = toValue a) ∧
       (∀ w : Value, (FromValue.view (α := Example.Envelope) w).Part w) ∧
       (∀ (b : Example.Envelope) (w : Value),
-          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Envelope) w)) ∧
-      ∀ a : Example.Envelope, (toValue a).isValid = true :=
+          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Envelope) w)) :=
   LawfulValue.laws
 
 theorem lawful_outline :
@@ -87,8 +84,7 @@ theorem lawful_outline :
       (∀ a : Example.Outline, FromValue.view (α := Example.Outline) (toValue a) = toValue a) ∧
       (∀ w : Value, (FromValue.view (α := Example.Outline) w).Part w) ∧
       (∀ (b : Example.Outline) (w : Value),
-          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Outline) w)) ∧
-      ∀ a : Example.Outline, (toValue a).isValid = true :=
+          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Outline) w)) :=
   LawfulValue.laws
 
 theorem lawful_thread :
@@ -96,8 +92,7 @@ theorem lawful_thread :
       (∀ a : Example.Thread, FromValue.view (α := Example.Thread) (toValue a) = toValue a) ∧
       (∀ w : Value, (FromValue.view (α := Example.Thread) w).Part w) ∧
       (∀ (b : Example.Thread) (w : Value),
-          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Thread) w)) ∧
-      ∀ a : Example.Thread, (toValue a).isValid = true :=
+          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Thread) w)) :=
   LawfulValue.laws
 
 theorem view_point (w : Value) :
@@ -179,57 +174,57 @@ theorem lawful_thread_rejects_failure :
 
 theorem view_point_rejects_strict : kill% view_point (Example.instFromValuePoint := ⟨fun _ => .error "", id⟩) := by
   intro h
-  exact absurd (h (.table #[("z", .null)])) (by decide)
+  exact absurd (h (.table (.cons "z" rfl .null .nil))) (by decide)
 
 theorem view_point_rejects_dropped :
     kill% view_point (Example.instFromValuePoint := ⟨fun _ => .error "", Value.keepWith [("x", id), ("y", id)]⟩) := by
   intro h
-  exact absurd (h (.table #[("label", .null)])) (by decide)
+  exact absurd (h (.table (.cons "label" rfl .null .nil))) (by decide)
 
 theorem view_shape_rejects_strict : kill% view_shape (Example.instFromValueShape := ⟨fun _ => .error "", id⟩) := by
   intro h
-  exact absurd (h (.table #[("z", .null)])) (by decide)
+  exact absurd (h (.table (.cons "z" rfl .null .nil))) (by decide)
 
 theorem view_shape_rejects_dropped :
     kill% view_shape (Example.instFromValueShape := ⟨fun _ => .error "", Value.keepWith [("circle", id)]⟩) := by
   intro h
-  exact absurd (h (.table #[("dot", .null)])) (by decide)
+  exact absurd (h (.table (.cons "dot" rfl .null .nil))) (by decide)
 
 theorem view_shape_rejects_unfiltered :
     kill% view_shape (Example.instFromValueShape := ⟨fun _ => .error "", Value.keepWith [("circle",
       Value.keepWith [("radius", id)]), ("dot", id), ("rect", Value.keepWith [("height", id), ("width", id)]),
       ("scaled", Value.keepWith [("factor", id), ("inner", id)])]⟩) := by
   intro h
-  exact absurd (h (.table #[("dot", .table #[("z", .null)])])) (by decide)
+  exact absurd (h (.table (.cons "dot" rfl (.table (.cons "z" rfl .null .nil)) .nil))) (by decide)
 
 theorem view_envelope_rejects_strict :
     kill% view_envelope (Example.instFromValueEnvelope := ⟨fun _ => .error "", id⟩) := by
   intro h
-  exact absurd (h (.table #[("z", .null)])) (by decide)
+  exact absurd (h (.table (.cons "z" rfl .null .nil))) (by decide)
 
 theorem view_envelope_rejects_dropped :
     kill% view_envelope (Example.instFromValueEnvelope :=
       ⟨fun _ => .error "", Value.keepWith [("id", id), ("shape", FromValue.view (α := Example.Shape))]⟩) := by
   intro h
-  exact absurd (h (.table #[("note", .null)])) (by decide)
+  exact absurd (h (.table (.cons "note" rfl .null .nil))) (by decide)
 
 theorem view_outline_rejects_strict :
     kill% view_outline (Example.instFromValueOutline := ⟨fun _ => .error "", id⟩) := by
   intro h
-  exact absurd (h (.table #[("z", .null)])) (by decide)
+  exact absurd (h (.table (.cons "z" rfl .null .nil))) (by decide)
 
 theorem view_outline_rejects_dropped :
     kill% view_outline (Example.instFromValueOutline := ⟨fun _ => .error "", Value.keepWith [("item", id)]⟩) := by
   intro h
-  exact absurd (h (.table #[("part", .null)])) (by decide)
+  exact absurd (h (.table (.cons "part" rfl .null .nil))) (by decide)
 
 theorem view_thread_rejects_strict : kill% view_thread (Example.instFromValueThread := ⟨fun _ => .error "", id⟩) := by
   intro h
-  exact absurd (h (.table #[("z", .null)])) (by decide)
+  exact absurd (h (.table (.cons "z" rfl .null .nil))) (by decide)
 
 theorem view_thread_rejects_dropped :
     kill% view_thread (Example.instFromValueThread := ⟨fun _ => .error "", Value.keepWith [("text", id)]⟩) := by
   intro h
-  exact absurd (h (.table #[("reply", .null)])) (by decide)
+  exact absurd (h (.table (.cons "reply" rfl .null .nil))) (by decide)
 
 end ExactJSON

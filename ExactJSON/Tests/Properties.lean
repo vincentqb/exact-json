@@ -109,14 +109,7 @@ def genValue (depth : Nat) : Gen Value := do
     for _ in [0:n] do
       let key ← if (← below 2) == 0 then pick #["a", "b", "A", "é", ""] else genString
       if members.all (·.1 != key) then members := members.push (key, ← genValue d)
-    return .table (members.qsort (·.1 < ·.1))
-
-def genInvalid (depth : Nat) : Gen Value := do
-  let v ← genValue depth
-  match ← below 3 with
-  | 0 => return .table #[("b", v), ("b", v)]
-  | 1 => return .table #[("b", v), ("a", v)]
-  | _ => return .table #[("a", v), ("a", v)]
+    return .tableOf members.toList
 
 def genWs : Gen String := pick #["", "", "", " ", "\n", "\t", "\r\n", "  "]
 
@@ -184,13 +177,16 @@ def loose (v : Value) : Gen String := do
       pure (out ++ (← genWs) ++ "]")
     | .table members => do
       let mut out := "{"
-      for ⟨(k, v), _mem⟩ in (← shuffle members.attach), i in [0:members.size] do
+      for ⟨(k, v), _mem⟩ in (← shuffle members.toList.attach.toArray), i in [0:members.toList.length] do
         if i > 0 then out := out ++ (← genWs) ++ ","
         out := out ++ (← genWs) ++ (← looseString k) ++ (← genWs) ++ ":" ++ (← genWs) ++ (← loose v)
       pure (out ++ (← genWs) ++ "}")
   return (← genWs) ++ body ++ (← genWs)
 termination_by v
-decreasing_by all_goals (have := Array.sizeOf_lt_of_mem _mem; simp at this ⊢; omega)
+decreasing_by
+  all_goals first
+    | (have := Array.sizeOf_lt_of_mem _mem; simp at this ⊢; omega)
+    | (have := Members.sizeOf_lt_of_mem_toList _ _mem; simp at this ⊢; omega)
 
 def check (ok : Bool) (msg : String) : IO Unit :=
   unless ok do throw (IO.userError msg)
@@ -199,7 +195,6 @@ def valueLaws (seed count depth : Nat) : IO Unit := do
   for i in [0:count] do
     let v := (genValue depth).run' (seed + i)
     let text := v.render
-    check v.isValid s!"generated an invalid value: {text}"
     match parseText text with
     | .ok w => check (w == v) s!"parse ∘ render changes {text} into {w.render}"
     | .error e => throw (IO.userError s!"parse rejects the canonical {text}: {e}")
@@ -214,8 +209,6 @@ def valueLaws (seed count depth : Nat) : IO Unit := do
       match readText other with
       | .ok w => check (w == v) s!"readJson reads {other} as {w.render}, not {text}"
       | .error e => throw (IO.userError s!"readJson rejects the JSON {other}: {e}")
-    let bad := (genInvalid (depth - 1)).run' (seed + 5 * i)
-    check (!bad.isValid && (parseText bad.render).toOption != some bad) s!"an invalid value is read: {bad.render}"
 
 structure Sample where
   label : String
@@ -270,8 +263,7 @@ derive_json ToValue, FromValue for SampleV2
 
 def setKey (v : Value) (key : String) (x : Value) : Value :=
   match v with
-  | .table members =>
-    .table ((members.filter (·.1 != key)).push (key, x) |>.qsort (·.1 < ·.1))
+  | .table members => .tableOf (members.toList.filter (·.1 != key) ++ [(key, x)])
   | v => v
 
 def instanceLaws (seed count : Nat) : IO Unit := do

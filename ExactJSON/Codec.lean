@@ -129,17 +129,16 @@ instance {α : Type u} [ToValue α] [FromValue α] [NotNull α] : FromValue (Opt
     | v => some <$> fromValue? v
   view := FromValue.view (α := α)
 
+/-- A map's entries are in key order, so its table holds them as they are, with no sorting. -/
 instance {α : Type u} [ToValue α] : ToValue (Std.ExtTreeMap String α) :=
-  ⟨fun m => .table (m.toList.map fun (k, v) => (k, toValue v)).toArray⟩
+  ⟨fun m => .table (Members.ofSorted none (m.toList.map fun (k, v) => (k, toValue v)))⟩
 instance {α : Type u} [FromValue α] : FromValue (Std.ExtTreeMap String α) where
   fromValue?
     | .table members =>
-      if keysIncrease (members.toList.map (·.1)) then
-        (Std.ExtTreeMap.ofList · compare) <$> members.toList.mapM fun (k, v) => (k, ·) <$> withContext k (fromValue? v)
-      else typeMismatch "a table whose keys increase" (.table members)
+      (Std.ExtTreeMap.ofList · compare) <$> members.toList.mapM fun (k, v) => (k, ·) <$> withContext k (fromValue? v)
     | v => typeMismatch "a table" v
   view
-    | .table members => .table (members.map fun (k, v) => (k, FromValue.view (α := α) v))
+    | .table members => .table (members.map (FromValue.view (α := α)))
     | v => v
 
 instance : NotNull String := ⟨fun _ h => nomatch h⟩

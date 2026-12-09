@@ -1,6 +1,6 @@
 module
 
-public import ExactJSON.Value
+public import ExactJSON.ValueLaws
 
 public section
 
@@ -15,15 +15,15 @@ theorem Value.Part.refl : ∀ v : Value, v.Part v
   | .decimal d => .decimal d
   | .boolean b => .boolean b
   | .array ⟨xs⟩ => .array (ItemsPart.refl xs)
-  | .table ⟨ms⟩ => .table (MembersPart.refl ms)
+  | .table ms => .table (MembersPart.refl ms)
 
 theorem ItemsPart.refl : ∀ xs : List Value, ItemsPart xs xs
   | [] => .nil
   | x :: xs => .cons (Value.Part.refl x) (ItemsPart.refl xs)
 
-theorem MembersPart.refl : ∀ ms : List (String × Value), MembersPart ms ms
-  | [] => .nil
-  | (_, v) :: ms => .keep (Value.Part.refl v) (MembersPart.refl ms)
+theorem MembersPart.refl {lo : Option String} : ∀ ms : Members lo, MembersPart ms.toList ms.toList
+  | .nil => .nil
+  | .cons _ _ v ms => .keep (Value.Part.refl v) (MembersPart.refl ms)
 
 end
 
@@ -67,7 +67,7 @@ theorem Value.Part.antisymm : ∀ {v w : Value}, v.Part w → w.Part v → v = w
   | _, _, .decimal _, _ => rfl
   | _, _, .boolean _, _ => rfl
   | _, _, .array h, .array h' => by rw [ItemsPart.antisymm h h']
-  | _, _, .table h, .table h' => by rw [MembersPart.antisymm h h']
+  | _, _, .table h, .table h' => by rw [Members.toList_inj (MembersPart.antisymm h h')]
 
 theorem ItemsPart.antisymm : ∀ {xs ys : List Value}, ItemsPart xs ys → ItemsPart ys xs → xs = ys
   | _, _, .nil, _ => rfl
@@ -108,12 +108,22 @@ private theorem filterMap_part {keys : List (String × (Value → Value))} (h : 
       simp only [List.filterMap_cons, hl, Option.map_some]
       exact .keep (h (k, f) (lookup_mem hl) v) (filterMap_part h ms)
 
+/-- The members that a view keeps of a table are in key order, so the table it gives holds them as they are. -/
+theorem Value.keepWith_members (keys : List (String × (Value → Value))) (ms : Members none) :
+    (Members.ofSorted none (ms.toList.filterMap fun (k, v) => (List.lookup k keys).map fun f => (k, f v))).toList =
+      ms.toList.filterMap fun (k, v) => (List.lookup k keys).map fun f => (k, f v) := by
+  refine Members.toList_ofSorted_none ((Members.toList_sorted ms).sublist (filterMap_keys_sublist ?_ _))
+  rintro ⟨k, v⟩ m h
+  obtain ⟨f, -, rfl⟩ := Option.map_eq_some_iff.mp h
+  rfl
+
 theorem Value.keepWith_part {keys : List (String × (Value → Value))} (h : ∀ p ∈ keys, ∀ u, (p.2 u).Part u)
     (w : Value) : (Value.keepWith keys w).Part w := by
   cases w with
   | table ms =>
-    obtain ⟨ms⟩ := ms
-    exact .table (filterMap_part h ms)
+    refine .table ?_
+    rw [Value.keepWith_members]
+    exact filterMap_part h ms.toList
   | _ => exact Value.Part.refl _
 
 end ExactJSON

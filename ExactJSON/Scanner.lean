@@ -180,6 +180,32 @@ theorem sortMembers_eq_mergeSort (ms : List (String × Value)) :
   · exact (List.mergeSort_of_pairwise (keysAscend_pairwise ‹_›)).symm
   · rfl
 
+def keysDescend : List (String × Value) → Bool
+  | a :: b :: rest => decide (b.1 < a.1) && keysDescend (b :: rest)
+  | _ => true
+
+/-- The table of `rest.reverse ++ (k, v) :: acc`, members whose keys strictly decrease in `(k, v) :: rest`: each member
+waits for the next to give its lower bound, so the table is built from its last member up, in constant stack. -/
+def buildDown (k : String) (v : Value) (acc : Members (some k)) :
+    (rest : List (String × Value)) → keysDescend ((k, v) :: rest) = true → Members none
+  | [], _ => .cons k rfl v acc
+  | (k', v') :: rest, h =>
+    have h' := (Bool.and_eq_true _ _).mp h
+    buildDown k' v' (.cons k h'.1 v acc) rest h'.2
+
+/-- The table of a table's members `ms`, the last read first: as they are when their keys came in increasing order,
+sorted first otherwise. -/
+def tableOfReversed : List (String × Value) → Members none
+  | [] => .nil
+  | (k, v) :: rest =>
+    if h : keysDescend ((k, v) :: rest) then buildDown k v .nil rest h
+    else
+      match (sortMembers ((k, v) :: rest).reverse).reverse with
+      | (k, v) :: rest =>
+        if h : keysDescend ((k, v) :: rest) then buildDown k v .nil rest h
+        else Members.ofSorted none ((k, v) :: rest).reverse
+      | [] => .nil
+
 @[inline] def addKey (keys : Std.TreeSet String compare) (s : String) : Option (Std.TreeSet String compare) :=
   if keys.contains s then none else some (keys.insert s)
 
@@ -197,7 +223,7 @@ def closeArray (st : State) : Option State :=
 def closeTable (st : State) : Option State :=
   match st.frames with
   | .table ms _ _ :: fs =>
-    some (deliver { st with budget := st.budget + 1, frames := fs } (.table (sortMembers ms.reverse).toArray))
+    some (deliver { st with budget := st.budget + 1, frames := fs } (.table (tableOfReversed ms)))
   | _ => none
 
 def openFrame (st : State) (f : Frame) (m : Mode) : Option State :=

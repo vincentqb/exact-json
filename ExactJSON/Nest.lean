@@ -16,7 +16,7 @@ def Keeps (see : Value → Value) : Prop := ∀ w, see w = .null ↔ w = .null
 theorem keeps_keepWith (views : List (String × (Value → Value))) : Keeps (Value.keepWith views) := by
   intro w
   cases w with
-  | table ms => obtain ⟨ms⟩ := ms; exact ⟨nofun, nofun⟩
+  | table _ => exact ⟨nofun, nofun⟩
   | _ => exact Iff.rfl
 
 section
@@ -274,38 +274,9 @@ theorem prodRead_prodEnc {f₁ : Value → Except String β} {e₁ : β → Valu
   obtain ⟨a, b⟩ := p
   exact ((@codec_prod β γ ⟨e₁⟩ ⟨e₂⟩ ⟨f₁, id⟩ ⟨f₂, id⟩ a b).2.1 _).mpr ⟨e₁ a, e₂ b, rfl, h₁, h₂⟩
 
-private theorem itemsValid_map {e : β → Value} :
-    ∀ {xs : List β}, (∀ y ∈ xs, (e y).Valid) → itemsValid (xs.map e) = true
-  | [], _ => rfl
-  | y :: ys, h => by
-    simp only [List.map_cons, itemsValid, h y List.mem_cons_self,
-      itemsValid_map fun z hz => h z (List.mem_cons_of_mem _ hz), Bool.and_self]
-
-theorem valid_arrEnc {e : β → Value} {xs : Array β} (h : ∀ y ∈ xs, (e y).Valid) : (arrEnc e xs).Valid := by
-  obtain ⟨l⟩ := xs
-  rw [arrEnc, show Array.map e ⟨l⟩ = ⟨l.map e⟩ from Array.ext' (by simp)]
-  exact itemsValid_map fun y hy => h y (Array.mem_def.mpr hy)
-
-theorem valid_listEnc {e : β → Value} {xs : List β} (h : ∀ y ∈ xs, (e y).Valid) : (listEnc e xs).Valid :=
-  valid_arrEnc fun y hy => h y (List.mem_toArray.mp hy)
-
-theorem valid_optEnc {e : β → Value} {o : Option β} (h : ∀ y, o = some y → (e y).Valid) : (optEnc e o).Valid := by
-  cases o with
-  | none => rfl
-  | some y => exact h y rfl
-
-theorem valid_prodEnc {e₁ : β → Value} {e₂ : γ → Value} {p : β × γ} (h₁ : (e₁ p.1).Valid) (h₂ : (e₂ p.2).Valid) :
-    (prodEnc e₁ e₂ p).Valid := by
-  show itemsValid [e₁ p.1, e₂ p.2] = true
-  simp only [itemsValid, h₁, h₂, Bool.and_self]
-
-private theorem depth_le_itemsDepth {v : Value} : ∀ {xs : List Value}, v ∈ xs → v.depth ≤ itemsDepth xs
-  | _ :: _, .head _ => by simp only [itemsDepth]; omega
-  | _ :: _, .tail _ h => by have := depth_le_itemsDepth h; simp only [itemsDepth]; omega
-
 theorem depth_arrEnc {e : β → Value} {xs : Array β} {y : β} (h : y ∈ xs) : (e y).depth ≤ (arrEnc e xs).depth := by
   obtain ⟨l⟩ := xs
-  have := depth_le_itemsDepth (List.mem_map_of_mem (f := e) (show y ∈ l from Array.mem_def.mp h))
+  have := le_itemsDepth (List.mem_map_of_mem (f := e) (show y ∈ l from Array.mem_def.mp h))
   rw [arrEnc, show Array.map e ⟨l⟩ = ⟨l.map e⟩ from Array.ext' (by simp)]
   show (e y).depth ≤ itemsDepth (l.map e) + 1
   omega
@@ -336,7 +307,7 @@ private theorem itemsPart_map_below {g : Value → Value} {n : Nat} (h : ∀ u :
       (itemsPart_map_below h xs fun y hy => hx y (List.mem_cons_of_mem _ hy))
 
 private theorem depth_lt_array {x : Value} {xs : List Value} (hx : x ∈ xs) : x.depth < (Value.array ⟨xs⟩).depth := by
-  have := depth_le_itemsDepth hx
+  have := le_itemsDepth hx
   show x.depth < itemsDepth xs + 1
   omega
 

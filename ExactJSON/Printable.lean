@@ -124,7 +124,7 @@ private theorem printable_renderTo {out : String} (h : Printable out.toList) :
   | .decimal d => printable_string_append h (decimalText_eq d ▸ printable_decimalText d)
   | .boolean b => printable_string_append h (by cases b <;> decide)
   | .array ⟨items⟩ => printable_push (printable_renderItems (printable_push h (by decide)) items) (by decide)
-  | .table ⟨members⟩ =>
+  | .table members =>
     printable_push (printable_renderMembers (printable_push h (by decide)) members) (by decide)
 
 private theorem printable_renderItems {out : String} (h : Printable out.toList) :
@@ -133,14 +133,14 @@ private theorem printable_renderItems {out : String} (h : Printable out.toList) 
   | [v] => printable_renderTo h v
   | v :: w :: rest => printable_renderItems (printable_push (printable_renderTo h v) (by decide)) (w :: rest)
 
-private theorem printable_renderMembers {out : String} (h : Printable out.toList) :
-    (members : List (String × Value)) → Printable (Value.renderMembers out members).toList
-  | [] => h
-  | [(k, v)] => printable_renderTo (printable_push (printable_pushString k h) (by decide)) v
-  | (k, v) :: m :: rest =>
+private theorem printable_renderMembers {out : String} (h : Printable out.toList) {lo : Option String} :
+    (members : Members lo) → Printable (Value.renderMembers out members).toList
+  | .nil => h
+  | .cons k _ v .nil => printable_renderTo (printable_push (printable_pushString k h) (by decide)) v
+  | .cons k _ v (.cons k' h' v' rest) =>
     printable_renderMembers
       (printable_push (printable_renderTo (printable_push (printable_pushString k h) (by decide)) v) (by decide))
-      (m :: rest)
+      (.cons k' h' v' rest)
 
 end
 

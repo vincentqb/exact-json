@@ -176,10 +176,10 @@ private theorem node_of_val : ∀ {cs : List Char} {v : Value}, Val cs v → ∃
   | _, _, .array ha he hb => by
     obtain ⟨xs, hi, hf⟩ := items_of_elements he
     exact ⟨_, .array ha hi hb, .array hf⟩
-  | _, _, .emptyTable h => ⟨_, .emptyObject h, .object .nil List.Perm.nil List.Pairwise.nil⟩
-  | _, _, .table ha hm hb hp hs => by
-    obtain ⟨fs, hfs, hff⟩ := fields_of_members hm
-    exact ⟨_, .object ha hfs hb, .object hff hp hs⟩
+  | _, _, .emptyTable h => ⟨_, .emptyObject h, .object .nil List.Perm.nil⟩
+  | _, _, .table ha hm hb hp => by
+    obtain ⟨fs, hfs, hff⟩ := fields_of_pairs hm
+    exact ⟨_, .object ha hfs hb, .object hff hp⟩
 
 private theorem items_of_elements : ∀ {cs : List Char} {vs : List Value}, Elements cs vs →
     ∃ xs, Items cs xs ∧ FaithfulItems xs vs
@@ -191,7 +191,7 @@ private theorem items_of_elements : ∀ {cs : List Char} {vs : List Value}, Elem
     obtain ⟨xs, hi, hfi⟩ := items_of_elements hr
     exact ⟨_, .cons hn ha hb hi, .cons hf hfi⟩
 
-private theorem fields_of_members : ∀ {cs : List Char} {ms : List (String × Value)}, Members cs ms →
+private theorem fields_of_pairs : ∀ {cs : List Char} {ms : List (String × Value)}, Pairs cs ms →
     ∃ fs, Fields cs fs ∧ FaithfulFields fs ms
   | _, _, .last hk ha hb hv => by
     obtain ⟨us, held, hq, hd, rfl⟩ := quoted_of_str hk
@@ -200,7 +200,7 @@ private theorem fields_of_members : ∀ {cs : List Char} {ms : List (String × V
   | _, _, .cons hk ha hb hv hc hd hr => by
     obtain ⟨us, held, hq, hdec, rfl⟩ := quoted_of_str hk
     obtain ⟨x, hn, hf⟩ := node_of_val hv
-    obtain ⟨fs, hfs, hff⟩ := fields_of_members hr
+    obtain ⟨fs, hfs, hff⟩ := fields_of_pairs hr
     exact ⟨_, .cons hq ha hb hn hc hd hfs, .cons hdec hf hff⟩
 
 end
@@ -215,21 +215,21 @@ private theorem val_of_node : ∀ {cs : List Char} {t : Tree} {v : Value}, Node 
   | _, _, _, .string hq, .string hd => .string (str_of_quoted hq hd)
   | _, _, _, .emptyArray h, .array .nil => .emptyArray h
   | _, _, _, .array ha hi hb, .array hf => .array ha (elements_of_items hi hf) hb
-  | _, _, _, .emptyObject h, .object .nil hp _ => by
-    obtain rfl := hp.eq_nil
+  | _, _, _, .emptyObject h, .object .nil hp => by
+    obtain rfl : _ = Members.nil := Members.toList_inj hp.eq_nil
     exact .emptyTable h
-  | _, _, _, .object ha hfs hb, .object hff hp hs => .table ha (members_of_fields hfs hff) hb hp hs
+  | _, _, _, .object ha hfs hb, .object hff hp => .table ha (pairs_of_fields hfs hff) hb hp
 
 private theorem elements_of_items : ∀ {cs : List Char} {xs : List Tree} {vs : List Value}, Items cs xs →
     FaithfulItems xs vs → Elements cs vs
   | _, _, _, .last hn, .cons hf .nil => .last (val_of_node hn hf)
   | _, _, _, .cons hn ha hb hi, .cons hf hfi => .cons (val_of_node hn hf) ha hb (elements_of_items hi hfi)
 
-private theorem members_of_fields : ∀ {cs : List Char} {fs : List (List Nat × Tree)} {ms : List (String × Value)},
-    Fields cs fs → FaithfulFields fs ms → Members cs ms
+private theorem pairs_of_fields : ∀ {cs : List Char} {fs : List (List Nat × Tree)} {ms : List (String × Value)},
+    Fields cs fs → FaithfulFields fs ms → Pairs cs ms
   | _, _, _, .last hq ha hb hn, .cons hd hf .nil => .last (str_of_quoted hq hd) ha hb (val_of_node hn hf)
   | _, _, _, .cons hq ha hb hn hc hd' hr, .cons hd hf hff =>
-    .cons (str_of_quoted hq hd) ha hb (val_of_node hn hf) hc hd' (members_of_fields hr hff)
+    .cons (str_of_quoted hq hd) ha hb (val_of_node hn hf) hc hd' (pairs_of_fields hr hff)
 
 end
 
@@ -240,40 +240,6 @@ theorem text_iff_strict {cs : List Char} {v : Value} : Text cs v ↔ Strict cs v
   · rintro ⟨a, b, c, rfl, ha, hb, hc⟩
     obtain ⟨t, hn, hf⟩ := node_of_val hb
     exact ⟨t, ⟨a, b, c, rfl, ha, hn, hc⟩, hf⟩
-
-mutual
-
-theorem Val.valid : ∀ {cs : List Char} {v : Value}, Val cs v → v.Valid
-  | _, _, .null | _, _, .true | _, _, .false | _, _, .string _ | _, _, .emptyArray _ | _, _, .emptyTable _ => rfl
-  | _, _, .number ⟨_, _, _, _, fraction, exponent, _, _, _, _, h⟩ => by
-    subst h
-    cases fraction <;> cases exponent <;> rfl
-  | _, _, .array _ he _ => by
-    simpa [Value.Valid, Value.isValid, itemsValid_iff] using Elements.valid he
-  | _, _, .table _ hm _ hp hs => by
-    simp only [Value.Valid, Value.isValid, Bool.and_eq_true, keysIncrease_iff, membersValid_iff]
-    exact ⟨by simpa using hs, fun m h => Members.valid hm m (hp.mem_iff.mp h)⟩
-
-theorem Elements.valid : ∀ {cs : List Char} {vs : List Value}, Elements cs vs → ∀ v ∈ vs, v.Valid
-  | _, _, .last h, _, hv => by rw [List.mem_singleton.mp hv]; exact Val.valid h
-  | _, _, .cons h _ _ hr, v, hv => by
-    rcases List.mem_cons.mp hv with he | hv
-    · rw [he]; exact Val.valid h
-    · exact Elements.valid hr v hv
-
-theorem Members.valid : ∀ {cs : List Char} {ms : List (String × Value)}, Members cs ms → ∀ m ∈ ms, m.2.Valid
-  | _, _, .last _ _ _ h, _, hm => by rw [List.mem_singleton.mp hm]; exact Val.valid h
-  | _, _, .cons _ _ _ h _ _ hr, m, hm => by
-    rcases List.mem_cons.mp hm with he | hm
-    · rw [he]; exact Val.valid h
-    · exact Members.valid hr m hm
-
-end
-
-/-- Every value a JSON text holds is valid: its tables' keys increase. -/
-theorem Text.valid {cs : List Char} {v : Value} (h : Text cs v) : v.Valid := by
-  obtain ⟨_, _, _, -, -, hb, -⟩ := text_iff_strict.mp h
-  exact hb.valid
 
 end Rfc8259
 

@@ -45,7 +45,7 @@ theorem renderTo_toList (out : String) : (v : Value) →
     simp only [renderTo, String.toList_push]
     rw [renderItems_toList (out.push '[') items, renderItems_toList ("".push '[') items]
     simp [String.toList_push]
-  | .table ⟨members⟩ => by
+  | .table members => by
     simp only [renderTo, String.toList_push]
     rw [renderMembers_toList (out.push '{') members, renderMembers_toList ("".push '{') members]
     simp [String.toList_push]
@@ -63,18 +63,18 @@ private theorem renderItems_toList (out : String) : (items : List Value) →
     simp only [String.toList_push, h3]
     simp
 
-private theorem renderMembers_toList (out : String) : (members : List (String × Value)) →
+private theorem renderMembers_toList {lo : Option String} (out : String) : (members : Members lo) →
     (renderMembers out members).toList = out.toList ++ (renderMembers "" members).toList
-  | [] => by simp [renderMembers]
-  | [(k, v)] => by
+  | .nil => by simp [renderMembers]
+  | .cons k _ v .nil => by
     have h3 := renderTo_toList ((pushString out k).push ':') v
     have h4 := renderTo_toList ((pushString "" k).push ':') v
     simp only [renderMembers]
     rw [h3, h4]
     simp [String.toList_push, pushString_toList]
-  | (k, v) :: m :: rest => by
-    have h1 := renderMembers_toList ((renderTo ((pushString out k).push ':') v).push ',') (m :: rest)
-    have h2 := renderMembers_toList ((renderTo ((pushString "" k).push ':') v).push ',') (m :: rest)
+  | .cons k _ v (.cons k' h' v' rest) => by
+    have h1 := renderMembers_toList ((renderTo ((pushString out k).push ':') v).push ',') (.cons k' h' v' rest)
+    have h2 := renderMembers_toList ((renderTo ((pushString "" k).push ':') v).push ',') (.cons k' h' v' rest)
     have h3 := renderTo_toList ((pushString out k).push ':') v
     have h4 := renderTo_toList ((pushString "" k).push ':') v
     simp only [renderMembers]
@@ -86,7 +86,30 @@ end
 
 def itemsText (items : List Value) : List Char := (renderItems "" items).toList
 
-def membersText (members : List (String × Value)) : List Char := (renderMembers "" members).toList
+def memberText (key : String) (v : Value) : List Char :=
+  '"' :: (escapeList key.toList ++ '"' :: ':' :: (render v).toList)
+
+/-- The text of a table's members, each key's text, a colon and its value's text, with commas between them. -/
+def membersText : List (String × Value) → List Char
+  | [] => []
+  | [(k, v)] => memberText k v
+  | (k, v) :: rest => memberText k v ++ ',' :: membersText rest
+
+private theorem renderMembers_text {lo : Option String} (out : String) : (members : Members lo) →
+    (renderMembers out members).toList = out.toList ++ membersText members.toList
+  | .nil => by simp [renderMembers, membersText, Members.toList]
+  | .cons k _ v .nil => by
+    have h := renderTo_toList ((pushString out k).push ':') v
+    simp only [renderMembers, Members.toList, membersText, memberText]
+    rw [h]
+    simp [String.toList_push, pushString_toList, render]
+  | .cons k _ v (.cons k' h' v' rest) => by
+    have h1 := renderMembers_text ((renderTo ((pushString out k).push ':') v).push ',') (.cons k' h' v' rest)
+    have h2 := renderTo_toList ((pushString out k).push ':') v
+    simp only [renderMembers, Members.toList, membersText, memberText] at h1 ⊢
+    rw [h1]
+    simp only [String.toList_push, h2, pushString_toList]
+    simp [render]
 
 theorem text_null : (render .null).toList = ['n', 'u', 'l', 'l'] := by decide
 
@@ -104,12 +127,12 @@ theorem text_array (items : List Value) :
   rw [h]
   simp [itemsText]
 
-theorem text_table (members : List (String × Value)) :
-    (render (.table ⟨members⟩)).toList = '{' :: (membersText members ++ ['}']) := by
-  have h := renderMembers_toList ("".push '{') members
+theorem text_table (members : Members none) :
+    (render (.table members)).toList = '{' :: (membersText members.toList ++ ['}']) := by
+  have h := renderMembers_text ("".push '{') members
   simp only [render, renderTo, String.toList_push]
   rw [h]
-  simp [membersText]
+  simp
 
 theorem itemsText_singleton (v : Value) : itemsText [v] = (render v).toList := by
   simp [itemsText, renderItems, render]
@@ -121,23 +144,10 @@ theorem itemsText_cons (v w : Value) (rest : List Value) :
   rw [h]
   simp [String.toList_push, render]
 
-def memberText (key : String) (v : Value) : List Char :=
-  '"' :: (escapeList key.toList ++ '"' :: ':' :: (render v).toList)
-
-theorem membersText_singleton (key : String) (v : Value) : membersText [(key, v)] = memberText key v := by
-  have h := renderTo_toList ((pushString "" key).push ':') v
-  simp only [membersText, renderMembers, memberText]
-  rw [h]
-  simp [String.toList_push, pushString_toList, render]
+theorem membersText_singleton (key : String) (v : Value) : membersText [(key, v)] = memberText key v := rfl
 
 theorem membersText_cons (key : String) (v : Value) (m : String × Value) (rest : List (String × Value)) :
-    membersText ((key, v) :: m :: rest) = memberText key v ++ ',' :: membersText (m :: rest) := by
-  have h1 := renderMembers_toList ((renderTo ((pushString "" key).push ':') v).push ',') (m :: rest)
-  have h2 := renderTo_toList ((pushString "" key).push ':') v
-  simp only [membersText, renderMembers, memberText]
-  rw [h1]
-  simp only [String.toList_push, h2, pushString_toList]
-  simp [render]
+    membersText ((key, v) :: m :: rest) = memberText key v ++ ',' :: membersText (m :: rest) := rfl
 
 end Value
 

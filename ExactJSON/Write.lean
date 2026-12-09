@@ -56,7 +56,7 @@ private theorem render_write : (v : Value) → (render v).toList = (write v).toL
   | .array ⟨items⟩ => by
     rw [text_array, items_write items]
     simp [write, String.toList_append]
-  | .table ⟨members⟩ => by
+  | .table members => by
     rw [text_table, members_write members]
     simp [write, String.toList_append]
 
@@ -68,14 +68,16 @@ private theorem items_write : (items : List Value) →
     rw [itemsText_cons, render_write v, items_write (w :: rest)]
     simp [writeItems, String.toList_append]
 
-private theorem members_write : (members : List (String × Value)) →
-    membersText members = (writeMembers members).toList
-  | [] => by simp [membersText, renderMembers, writeMembers]
-  | [(k, v)] => by
-    rw [membersText_singleton]
+private theorem members_write {lo : Option String} : (members : Members lo) →
+    membersText members.toList = (writeMembers members).toList
+  | .nil => by simp [membersText, Members.toList, writeMembers]
+  | .cons k _ v .nil => by
+    rw [Members.toList, Members.toList, membersText_singleton]
     simp [memberText, writeMembers, String.toList_append, stringText_toList, render_write v]
-  | (k, v) :: m :: rest => by
-    rw [membersText_cons, members_write (m :: rest)]
+  | .cons k _ v (.cons k' h' v' rest) => by
+    have ih := members_write (.cons k' h' v' rest)
+    simp only [Members.toList] at ih ⊢
+    rw [membersText_cons, ih]
     simp [memberText, writeMembers, String.toList_append, stringText_toList, render_write v]
 
 end
@@ -92,7 +94,7 @@ private theorem depth_le_write : ∀ v : Value, v.depth ≤ (write v).length
     have h : ("[" : String).length = 1 := by decide
     simp only [Value.depth, write, String.length_append]
     omega
-  | .table ⟨ms⟩ => by
+  | .table ms => by
     have := membersDepth_le_writeMembers ms
     have h : ("{" : String).length = 1 := by decide
     simp only [Value.depth, write, String.length_append]
@@ -110,16 +112,16 @@ private theorem itemsDepth_le_writeItems : ∀ items : List Value, itemsDepth it
     simp only [itemsDepth, writeItems, String.length_append] at *
     omega
 
-private theorem membersDepth_le_writeMembers : ∀ ms : List (String × Value),
+private theorem membersDepth_le_writeMembers {lo : Option String} : ∀ ms : Members lo,
     membersDepth ms ≤ (writeMembers ms).length
-  | [] => Nat.zero_le _
-  | [(k, v)] => by
+  | .nil => Nat.zero_le _
+  | .cons k _ v .nil => by
     have := depth_le_write v
     simp only [membersDepth, writeMembers, String.length_append]
     omega
-  | (k, v) :: m :: ms => by
+  | .cons k _ v (.cons k' h' v' ms) => by
     have h1 := depth_le_write v
-    have h2 := membersDepth_le_writeMembers (m :: ms)
+    have h2 := membersDepth_le_writeMembers (.cons k' h' v' ms)
     simp only [membersDepth, writeMembers, String.length_append] at *
     omega
 

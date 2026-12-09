@@ -178,22 +178,23 @@ private theorem numberValue_sound {token : List Char} {v : Value} (h : numberVal
   · unfold numberOf
     cases fraction <;> cases exponent <;> simp only at h <;> exact (Except.ok.inj h).symm
 
-private theorem table_sound {l : List (String × Value)} {t : Value} (h : table l = .ok t) :
-    ∃ sorted : List (String × Value), t = .table sorted.toArray ∧ sorted.Perm l ∧
-      (sorted.map (·.1)).Pairwise (· < ·) := by
+/-- What the reader's table of members gives is a table of those members. -/
+theorem table_sound {l : List (String × Value)} {t : Value} (h : table l = .ok t) :
+    ∃ ms : Members none, t = .table ms ∧ ms.toList.Perm l := by
   unfold table at h
   dsimp only at h
   split at h
   · rename_i hn
     cases h
-    refine ⟨_, rfl, List.mergeSort_perm _ _, ?_⟩
     have hs := List.pairwise_mergeSort (le := fun a b : String × Value => decide (a.1 ≤ b.1))
       (fun _ _ _ hab hbc => decide_eq_true (Std.le_trans (of_decide_eq_true hab) (of_decide_eq_true hbc)))
       (fun a b => by
         rcases (Std.le_total : a.1 ≤ b.1 ∨ b.1 ≤ a.1) with h | h
         · simp [h]
         · simp [h]) l
-    exact List.pairwise_map.mpr (pairwise_lt_of_neighboursDistinct hs hn)
+    refine ⟨_, rfl, ?_⟩
+    rw [Members.toList_ofSorted_none (List.pairwise_map.mpr (pairwise_lt_of_neighboursDistinct hs hn))]
+    exact List.mergeSort_perm _ _
   · cases h
 
 private theorem reader_sound (fuel : Nat) :
@@ -204,7 +205,7 @@ private theorem reader_sound (fuel : Nat) :
       ∃ cs b vs, input = cs ++ b ++ ']' :: rest ∧ Elements cs vs ∧ Ws b ∧ v = .array ⟨acc.toList ++ vs⟩) ∧
     (∀ (input : List Char) (acc : Array (String × Value)) (v : Value) (rest : List Char),
       members fuel input acc = .ok (v, rest) →
-      ∃ cs b ms, input = cs ++ b ++ '}' :: rest ∧ Members cs ms ∧ Ws b ∧ table (acc.toList ++ ms) = .ok v) := by
+      ∃ cs b ms, input = cs ++ b ++ '}' :: rest ∧ Pairs cs ms ∧ Ws b ∧ table (acc.toList ++ ms) = .ok v) := by
   induction fuel with
   | zero => exact ⟨fun _ _ _ h => (nomatch h), fun _ _ _ _ h => (nomatch h), fun _ _ _ _ h => (nomatch h)⟩
   | succ fuel ih =>
@@ -249,8 +250,8 @@ private theorem reader_sound (fuel : Nat) :
           exact ⟨'{' :: w ++ ['}'], by rw [hw]; simp, .emptyTable hws⟩
         · obtain ⟨cs, b, ms, hin, hmem, hb, ht⟩ := ihM _ _ _ _ h
           simp only [List.nil_append] at ht
-          obtain ⟨sorted, rfl, hperm, hsorted⟩ := table_sound ht
-          refine ⟨'{' :: w ++ cs ++ b ++ ['}'], ?_, Val.table hws hmem hb hperm hsorted⟩
+          obtain ⟨t, rfl, hperm⟩ := table_sound ht
+          refine ⟨'{' :: w ++ cs ++ b ++ ['}'], ?_, Val.table hws hmem hb hperm⟩
           rw [hw, hin]
           simp
       · split at h

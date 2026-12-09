@@ -406,28 +406,22 @@ theorem read_text (maxDepth : Nat) (b : ByteArray) (v : Value) :
   · rintro ⟨⟨cs, hd, hs⟩, hdepth⟩
     exact ⟨cs, hd, hs, hdepth⟩
 
-theorem Holds.valid {b : ByteArray} {v : Value} (h : Holds b v) : v.Valid := by
-  obtain ⟨_, -, ht⟩ := h
-  exact ht.valid
+theorem holds_render (v : Value) : Holds v.render.toUTF8 v :=
+  ⟨v.render, Utf8.fromUTF8?_eq_some_iff.mpr (Utf8.toList_toUTF8 _), (Rfc8259.read?_iff_text _ _).mp (read?_render v)⟩
 
-theorem holds_render {v : Value} (hv : v.Valid) : Holds v.render.toUTF8 v :=
-  ⟨v.render, Utf8.fromUTF8?_eq_some_iff.mpr (Utf8.toList_toUTF8 _),
-    (Rfc8259.read?_iff_text _ _).mp (read?_render_of_valid hv)⟩
-
-/-- The reader reads back what the writer writes: the text of a valid value within the bound reads as it. -/
-theorem read_render {d : Nat} {v : Value} (hv : v.Valid) (hd : v.depth ≤ d) : Value.read d v.render.toUTF8 = .ok v :=
-  (read_text d _ v).mpr ⟨holds_render hv, hd⟩
+/-- The reader reads back what the writer writes: the text of a value within the bound reads as it. -/
+theorem read_render {d : Nat} {v : Value} (hd : v.depth ≤ d) : Value.read d v.render.toUTF8 = .ok v :=
+  (read_text d _ v).mpr ⟨holds_render v, hd⟩
 
 theorem read_canonical (maxDepth : Nat) (b : ByteArray) :
     (∃ v, Value.read maxDepth b = .ok v ∧ (Value.render v).toUTF8 = b) ↔
-      ∃ v, v.Valid ∧ v.depth ≤ maxDepth ∧ b = (write v).toUTF8 := by
+      ∃ v, v.depth ≤ maxDepth ∧ b = (write v).toUTF8 := by
   constructor
   · rintro ⟨v, hr, rfl⟩
-    obtain ⟨hh, hd⟩ := (read_text maxDepth _ v).mp hr
-    exact ⟨v, hh.valid, hd, by rw [Value.render_eq_write]⟩
-  · rintro ⟨v, hv, hd, rfl⟩
+    exact ⟨v, ((read_text maxDepth _ v).mp hr).2, by rw [Value.render_eq_write]⟩
+  · rintro ⟨v, hd, rfl⟩
     rw [← Value.render_eq_write]
-    exact ⟨v, read_render hv hd, rfl⟩
+    exact ⟨v, read_render hd, rfl⟩
 
 theorem readCanonical_ok (maxDepth : Nat) (b : ByteArray) (v : Value) :
     Value.readCanonical maxDepth b = .ok v ↔ Value.read maxDepth b = .ok v ∧ v.render.toUTF8 = b := by
@@ -484,7 +478,7 @@ theorem read_text_rejects_null : kill% read_text (Value.read := fun _ _ => .ok .
 
 theorem read_canonical_rejects_null : kill% read_canonical (Value.read := fun _ _ => .ok .null) := by
   intro h
-  obtain ⟨v, hv, hb⟩ := (h 0 (write (.boolean true)).toUTF8).mpr ⟨.boolean true, rfl, Nat.le_refl _, rfl⟩
+  obtain ⟨v, hv, hb⟩ := (h 0 (write (.boolean true)).toUTF8).mpr ⟨.boolean true, Nat.le_refl _, rfl⟩
   cases hv
   rw [Value.render_eq_write] at hb
   exact absurd (String.toByteArray_inj.mp hb) (by simp [write])

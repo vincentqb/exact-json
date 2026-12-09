@@ -3,6 +3,7 @@ module
 public import ExactJSON.Text
 public import ExactJSON.NumberText
 public import ExactJSON.DecimalText
+public import ExactJSON.ValueLaws
 
 public section
 
@@ -182,9 +183,7 @@ private theorem render_head (v : Value) : ∃ c t, (Value.render v).toList = c :
   | array items =>
     cases items with
     | mk items => exact ⟨'[', _, Value.text_array items, by decide⟩
-  | table members =>
-    cases members with
-    | mk members => exact ⟨'{', _, Value.text_table members, by decide⟩
+  | table members => exact ⟨'{', _, Value.text_table members, by decide⟩
 
 private theorem render_length_pos (v : Value) : 0 < (Value.render v).toList.length := by
   obtain ⟨c, t, h, -⟩ := render_head v
@@ -215,7 +214,7 @@ theorem spec_value_bracket (f : Nat) (r : List Char) :
 theorem spec_value_brace (f : Nat) (r : List Char) :
     Rfc8259.value (f + 1) ('{' :: r) =
       match Rfc8259.skipWs r with
-      | '}' :: after => .ok (.table #[], after)
+      | '}' :: after => .ok (.table .nil, after)
       | first => Rfc8259.members f first #[] := by
   unfold Rfc8259.value
   rfl
@@ -260,40 +259,22 @@ theorem pairwise_lt_of_neighboursDistinct : ∀ {l : List (String × Value)},
     · exact hab
     · exact Std.lt_trans hab (List.rel_of_pairwise_cons ih hc)
 
-private theorem neighboursDistinct_of_nodup : ∀ {l : List (String × Value)}, (l.map (·.1)).Nodup →
-    Rfc8259.neighboursDistinct l = true
-  | [], _ => rfl
-  | [_], _ => rfl
-  | a :: b :: rest, h => by
-    simp only [List.map_cons, List.nodup_cons, List.mem_cons, not_or] at h
-    simp only [Rfc8259.neighboursDistinct, Bool.and_eq_true, bne_iff_ne, ne_eq]
-    exact ⟨h.1.1, neighboursDistinct_of_nodup (by simpa using h.2)⟩
-
-private theorem neighboursDistinct_mergeSort (l : List (String × Value)) :
-    Rfc8259.neighboursDistinct (l.mergeSort fun a b => decide (a.1 ≤ b.1)) = decide ((l.map (·.1)).Nodup) := by
-  have hs := List.pairwise_mergeSort (le := fun a b : String × Value => decide (a.1 ≤ b.1))
+/-- The reader's table of members that a table's members are a permutation of is that table. -/
+theorem table_perm {ms : List (String × Value)} {t : Members none} (hperm : t.toList.Perm ms) :
+    Rfc8259.table ms = .ok (.table t) := by
+  have hlt : t.toList.Pairwise (fun a b => a.1 < b.1) := List.pairwise_map.mp (Members.toList_sorted t)
+  have hle := List.pairwise_mergeSort (le := fun a b : String × Value => decide (a.1 ≤ b.1))
     (fun _ _ _ hab hbc => decide_eq_true (Std.le_trans (of_decide_eq_true hab) (of_decide_eq_true hbc)))
     (fun a b => by
       rcases (Std.le_total : a.1 ≤ b.1 ∨ b.1 ≤ a.1) with h | h
       · simp [h]
-      · simp [h]) l
-  have hperm := ((List.mergeSort_perm l fun a b => decide (a.1 ≤ b.1)).map (·.1)).nodup_iff
-  apply Bool.eq_iff_iff.mpr
-  rw [decide_eq_true_iff, ← hperm]
-  constructor
-  · intro hn
-    exact List.pairwise_map.mpr ((pairwise_lt_of_neighboursDistinct hs hn).imp Std.ne_of_lt)
-  · exact neighboursDistinct_of_nodup
-
-theorem spec_table (l : List (String × Value)) :
-    (Rfc8259.table l).toOption =
-      if (l.map (·.1)).Nodup then some (.table ⟨l.mergeSort fun a b => decide (a.1 ≤ b.1)⟩) else none := by
-  simp only [Rfc8259.table, neighboursDistinct_mergeSort]
-  by_cases h : (l.map (·.1)).Nodup <;> simp [h, Except.toOption]
-
-private theorem membersSorted_keys : ∀ (ms : List (String × Value)), (membersSorted ms).map (·.1) = ms.map (·.1)
-  | [] => rfl
-  | (k, v) :: ms => by simp [membersSorted, membersSorted_keys ms]
+      · simp [h]) ms
+  have hmerge : ms.mergeSort (fun a b => decide (a.1 ≤ b.1)) = t.toList := by
+    refine List.Perm.eq_of_pairwise (le := fun a b : String × Value => a.1 ≤ b.1) (fun a b ha hb hab hba => ?_)
+      (hle.imp of_decide_eq_true) (hlt.imp Std.le_of_lt) ((List.mergeSort_perm ms _).trans hperm.symm)
+    have ha' : a ∈ t.toList := hperm.symm.subset ((List.mergeSort_perm ms _).subset ha)
+    exact eq_of_mem_of_key (Members.toList_nodup t) ha' hb (Std.le_antisymm hab hba)
+  simp only [Rfc8259.table, hmerge, neighboursDistinct_of_pairwise hlt, ite_true, Members.ofSorted_toList]
 
 private theorem membersText_head (k : String) (v : Value) (ms : List (String × Value)) :
     ∃ t, Value.membersText ((k, v) :: ms) = '"' :: t := by
@@ -305,8 +286,7 @@ mutual
 
 private theorem spec_render : (v : Value) → ∀ (fuel : Nat) (rest : List Char), RestOk rest →
     (Value.render v).toList.length ≤ fuel →
-    (Rfc8259.value fuel ((Value.render v).toList ++ rest)).toOption =
-      if v.isDistinct then some (v.sorted, rest) else none
+    (Rfc8259.value fuel ((Value.render v).toList ++ rest)).toOption = some (v, rest)
   | v, 0, _, _, hlen => absurd hlen (by have := render_length_pos v; omega)
   | .null, f + 1, rest, _, _ => by
     rw [Value.text_null]
@@ -317,7 +297,7 @@ private theorem spec_render : (v : Value) → ∀ (fuel : Nat) (rest : List Char
     rw [Value.text_string]
     simp only [List.cons_append, List.append_assoc]
     rw [spec_value_quote, spec_chars_escape]
-    simp [Except.toOption, Value.isDistinct, Value.sorted]
+    simp [Except.toOption]
   | .integer n, f + 1, rest, hrest, _ => by
     rw [render_integer_toList, spec_value_number f (integer_number n) hrest]
     rfl
@@ -328,7 +308,7 @@ private theorem spec_render : (v : Value) → ∀ (fuel : Nat) (rest : List Char
     rw [Value.text_array]
     simp only [Value.itemsText, Value.renderItems, String.toList_empty, List.nil_append, List.cons_append]
     rw [spec_value_bracket]
-    simp [Rfc8259.skipWs, Except.toOption, Value.isDistinct, Value.sorted, itemsDistinct, itemsSorted]
+    simp [Rfc8259.skipWs, Except.toOption]
     rfl
   | .array ⟨v :: vs⟩, f + 1, rest, hrest, hlen => by
     rw [Value.text_array] at hlen ⊢
@@ -338,57 +318,43 @@ private theorem spec_render : (v : Value) → ∀ (fuel : Nat) (rest : List Char
     rw [spec_open_array f _ c (t ++ ']' :: rest) (by rw [hct, List.cons_append]) hws hb,
       spec_elements (v :: vs) f rest #[] (by simp) hrest (by omega)]
     rfl
-  | .table ⟨[]⟩, f + 1, rest, _, _ => by
+  | .table .nil, f + 1, rest, _, _ => by
     rw [Value.text_table]
-    simp only [Value.membersText, Value.renderMembers, String.toList_empty, List.nil_append, List.cons_append]
+    simp only [Members.toList, Value.membersText, List.nil_append, List.cons_append]
     rw [spec_value_brace]
-    simp [Rfc8259.skipWs, Except.toOption, Value.isDistinct, Value.sorted, membersDistinct, membersSorted]
+    simp [Rfc8259.skipWs, Except.toOption]
     rfl
-  | .table ⟨(k, v) :: ms⟩, f + 1, rest, hrest, hlen => by
+  | .table (.cons k h v ms), f + 1, rest, hrest, hlen => by
     rw [Value.text_table] at hlen ⊢
     simp only [List.length_cons, List.length_append] at hlen
     simp only [List.cons_append, List.append_assoc, List.nil_append]
-    obtain ⟨t, ht⟩ := membersText_head k v ms
-    rw [spec_open_table f _ (t ++ '}' :: rest) (by rw [ht, List.cons_append]),
-      spec_members ((k, v) :: ms) f rest #[] (by simp) hrest (by omega)]
-    simp only [List.nil_append, spec_table, membersSorted_keys]
-    have hd : (Value.table ⟨(k, v) :: ms⟩).isDistinct =
-        (decide ((((k, v) :: ms).map (·.1)).Nodup) && membersDistinct ((k, v) :: ms)) := rfl
-    rw [show (Value.table ⟨(k, v) :: ms⟩).sorted =
-        .table ⟨(membersSorted ((k, v) :: ms)).mergeSort fun a b => decide (a.1 ≤ b.1)⟩ from rfl]
-    cases h : (Value.table ⟨(k, v) :: ms⟩).isDistinct <;> rw [hd] at h <;>
-      by_cases hm : membersDistinct ((k, v) :: ms) = true <;>
-      by_cases hnd : (((k, v) :: ms).map (·.1)).Nodup <;> simp_all
+    obtain ⟨t, ht⟩ := membersText_head k v ms.toList
+    rw [spec_open_table f _ (t ++ '}' :: rest) (by rw [Members.toList, ht, List.cons_append]),
+      spec_members (.cons k h v ms) f rest #[] (by simp) hrest (by omega)]
+    simp [table_perm (List.Perm.refl _), Except.toOption]
 
 private theorem spec_elements : (items : List Value) → ∀ (fuel : Nat) (rest : List Char) (acc : Array Value),
     items ≠ [] → RestOk rest → (Value.itemsText items).length + 1 ≤ fuel →
     (Rfc8259.elements fuel (Value.itemsText items ++ ']' :: rest) acc).toOption =
-      if itemsDistinct items then some (.array ⟨acc.toList ++ itemsSorted items⟩, rest) else none
+      some (.array ⟨acc.toList ++ items⟩, rest)
   | [], _, _, _, hne, _, _ => absurd rfl hne
   | _ :: _, 0, _, _, _, _, hlen => absurd hlen (by omega)
   | [v], f + 1, rest, acc, _, hrest, hlen => by
     rw [Value.itemsText_singleton] at hlen ⊢
     have ih := spec_render v f (']' :: rest) (restOk_close _ _ (by simp)) (by omega)
     rw [Rfc8259.elements.eq_2]
-    simp only [itemsDistinct, itemsSorted, Bool.and_true]
-    cases hd : v.isDistinct <;> simp only [hd, Bool.false_eq_true, ite_false, ite_true] at ih ⊢
-    · cases hval : Rfc8259.value f ((Value.render v).toList ++ ']' :: rest) with
-      | error e => rfl
-      | ok p =>
-        rw [hval] at ih
-        simp [Except.toOption] at ih
-    · cases hval : Rfc8259.value f ((Value.render v).toList ++ ']' :: rest) with
-      | error e =>
-        rw [hval] at ih
-        simp [Except.toOption] at ih
-      | ok p =>
-        obtain ⟨w, r⟩ := p
-        rw [hval] at ih
-        simp only [Except.toOption, Option.some.injEq, Prod.mk.injEq] at ih
-        obtain ⟨rfl, rfl⟩ := ih
-        simp only
-        rw [skipWs_cons ']' rest (by decide)]
-        simp [Except.toOption, array_push_eq]
+    cases hval : Rfc8259.value f ((Value.render v).toList ++ ']' :: rest) with
+    | error e =>
+      rw [hval] at ih
+      simp [Except.toOption] at ih
+    | ok p =>
+      obtain ⟨w, r⟩ := p
+      rw [hval] at ih
+      simp only [Except.toOption, Option.some.injEq, Prod.mk.injEq] at ih
+      obtain ⟨rfl, rfl⟩ := ih
+      simp only
+      rw [skipWs_cons ']' rest (by decide)]
+      simp [Except.toOption, array_push_eq]
   | v :: w :: ws, f + 1, rest, acc, _, hrest, hlen => by
     rw [Value.itemsText_cons] at hlen ⊢
     simp only [List.length_append, List.length_cons] at hlen
@@ -396,41 +362,33 @@ private theorem spec_elements : (items : List Value) → ∀ (fuel : Nat) (rest 
     have ih := spec_render v f (',' :: (Value.itemsText (w :: ws) ++ ']' :: rest)) (restOk_close _ _ (by simp))
       (by omega)
     rw [Rfc8259.elements.eq_2]
-    simp only [itemsDistinct.eq_2 v (w :: ws), itemsSorted.eq_2 v (w :: ws)]
-    cases hd : v.isDistinct <;> simp only [hd, Bool.false_eq_true, ite_false, ite_true, Bool.false_and,
-      Bool.true_and] at ih ⊢
-    · cases hval : Rfc8259.value f ((Value.render v).toList ++ ',' :: (Value.itemsText (w :: ws) ++ ']' :: rest)) with
-      | error e => rfl
-      | ok p =>
-        rw [hval] at ih
-        simp [Except.toOption] at ih
-    · cases hval : Rfc8259.value f ((Value.render v).toList ++ ',' :: (Value.itemsText (w :: ws) ++ ']' :: rest)) with
-      | error e =>
-        rw [hval] at ih
-        simp [Except.toOption] at ih
-      | ok p =>
-        obtain ⟨u, r⟩ := p
-        rw [hval] at ih
-        simp only [Except.toOption, Option.some.injEq, Prod.mk.injEq] at ih
-        obtain ⟨rfl, rfl⟩ := ih
-        obtain ⟨c, t, hct, hws, -⟩ := itemsText_head w ws
-        simp only
-        rw [skipWs_cons ',' _ (by decide)]
-        simp only
-        rw [show Rfc8259.skipWs (Value.itemsText (w :: ws) ++ ']' :: rest) =
-            Value.itemsText (w :: ws) ++ ']' :: rest from by rw [hct, List.cons_append, skipWs_cons _ _ hws],
-          spec_elements (w :: ws) f rest (acc.push v.sorted) (by simp) hrest (by omega)]
-        simp
+    cases hval : Rfc8259.value f ((Value.render v).toList ++ ',' :: (Value.itemsText (w :: ws) ++ ']' :: rest)) with
+    | error e =>
+      rw [hval] at ih
+      simp [Except.toOption] at ih
+    | ok p =>
+      obtain ⟨u, r⟩ := p
+      rw [hval] at ih
+      simp only [Except.toOption, Option.some.injEq, Prod.mk.injEq] at ih
+      obtain ⟨rfl, rfl⟩ := ih
+      obtain ⟨c, t, hct, hws, -⟩ := itemsText_head w ws
+      simp only
+      rw [skipWs_cons ',' _ (by decide)]
+      simp only
+      rw [show Rfc8259.skipWs (Value.itemsText (w :: ws) ++ ']' :: rest) =
+          Value.itemsText (w :: ws) ++ ']' :: rest from by rw [hct, List.cons_append, skipWs_cons _ _ hws],
+        spec_elements (w :: ws) f rest (acc.push u) (by simp) hrest (by omega)]
+      simp
 
-private theorem spec_members : (members : List (String × Value)) → ∀ (fuel : Nat) (rest : List Char)
-    (acc : Array (String × Value)), members ≠ [] → RestOk rest → (Value.membersText members).length + 1 ≤ fuel →
-    (Rfc8259.members fuel (Value.membersText members ++ '}' :: rest) acc).toOption =
-      if membersDistinct members then
-        (Rfc8259.table (acc.toList ++ membersSorted members)).toOption.map (·, rest)
-      else none
-  | [], _, _, _, hne, _, _ => absurd rfl hne
-  | _ :: _, 0, _, _, _, _, hlen => absurd hlen (by omega)
-  | [(k, v)], f + 1, rest, acc, _, hrest, hlen => by
+private theorem spec_members {lo : Option String} : (members : Members lo) → ∀ (fuel : Nat) (rest : List Char)
+    (acc : Array (String × Value)), members ≠ .nil → RestOk rest →
+    (Value.membersText members.toList).length + 1 ≤ fuel →
+    (Rfc8259.members fuel (Value.membersText members.toList ++ '}' :: rest) acc).toOption =
+      (Rfc8259.table (acc.toList ++ members.toList)).toOption.map (·, rest)
+  | .nil, _, _, _, hne, _, _ => absurd rfl hne
+  | .cons .., 0, _, _, _, _, hlen => absurd hlen (by omega)
+  | .cons k _ v .nil, f + 1, rest, acc, _, hrest, hlen => by
+    simp only [Members.toList] at hlen ⊢
     rw [Value.membersText_singleton] at hlen ⊢
     simp only [Value.memberText, List.length_cons, List.length_append] at hlen
     simp only [Value.memberText, List.cons_append, List.append_assoc]
@@ -440,64 +398,53 @@ private theorem spec_members : (members : List (String × Value)) → ∀ (fuel 
     rw [skipWs_cons ':' _ (by decide)]
     simp only
     rw [skipWs_render]
-    simp only [membersDistinct, membersSorted, Bool.and_true]
-    cases hd : v.isDistinct <;> simp only [hd, Bool.false_eq_true, ite_false, ite_true] at ih ⊢
-    · cases hval : Rfc8259.value f ((Value.render v).toList ++ '}' :: rest) with
-      | error e => rfl
-      | ok p =>
-        rw [hval] at ih
-        simp [Except.toOption] at ih
-    · cases hval : Rfc8259.value f ((Value.render v).toList ++ '}' :: rest) with
-      | error e =>
-        rw [hval] at ih
-        simp [Except.toOption] at ih
-      | ok p =>
-        obtain ⟨w, r⟩ := p
-        rw [hval] at ih
-        simp only [Except.toOption, Option.some.injEq, Prod.mk.injEq] at ih
-        obtain ⟨rfl, rfl⟩ := ih
-        simp only
-        rw [skipWs_cons '}' rest (by decide)]
-        simp only [String.ofList_toList, Array.toList_push]
-        cases Rfc8259.table (acc.toList ++ [(k, v.sorted)]) <;> rfl
-  | (k, v) :: m :: ms, f + 1, rest, acc, _, hrest, hlen => by
+    cases hval : Rfc8259.value f ((Value.render v).toList ++ '}' :: rest) with
+    | error e =>
+      rw [hval] at ih
+      simp [Except.toOption] at ih
+    | ok p =>
+      obtain ⟨w, r⟩ := p
+      rw [hval] at ih
+      simp only [Except.toOption, Option.some.injEq, Prod.mk.injEq] at ih
+      obtain ⟨rfl, rfl⟩ := ih
+      simp only
+      rw [skipWs_cons '}' rest (by decide)]
+      simp only [String.ofList_toList, Array.toList_push]
+      cases Rfc8259.table (acc.toList ++ [(k, w)]) <;> rfl
+  | .cons k _ v (.cons k' h' v' ms), f + 1, rest, acc, _, hrest, hlen => by
+    simp only [Members.toList] at hlen ⊢
     rw [Value.membersText_cons] at hlen ⊢
     simp only [Value.memberText, List.length_cons, List.length_append] at hlen
     simp only [Value.memberText, List.cons_append, List.append_assoc]
-    have ih := spec_render v f (',' :: (Value.membersText (m :: ms) ++ '}' :: rest)) (restOk_close _ _ (by simp))
-      (by omega)
+    have ih := spec_render v f (',' :: (Value.membersText ((k', v') :: ms.toList) ++ '}' :: rest))
+      (restOk_close _ _ (by simp)) (by omega)
     rw [Rfc8259.members.eq_2, spec_chars_escape]
     simp only [List.reverse_nil, List.nil_append]
     rw [skipWs_cons ':' _ (by decide)]
     simp only
     rw [skipWs_render]
-    simp only [membersDistinct.eq_2 k v (m :: ms), membersSorted.eq_2 k v (m :: ms)]
-    cases hd : v.isDistinct <;> simp only [hd, Bool.false_eq_true, ite_false, ite_true, Bool.false_and,
-      Bool.true_and] at ih ⊢
-    · cases hval : Rfc8259.value f ((Value.render v).toList ++ ',' :: (Value.membersText (m :: ms) ++ '}' :: rest)) with
-      | error e => rfl
-      | ok p =>
-        rw [hval] at ih
-        simp [Except.toOption] at ih
-    · cases hval : Rfc8259.value f ((Value.render v).toList ++ ',' :: (Value.membersText (m :: ms) ++ '}' :: rest)) with
-      | error e =>
-        rw [hval] at ih
-        simp [Except.toOption] at ih
-      | ok p =>
-        obtain ⟨w, r⟩ := p
-        rw [hval] at ih
-        simp only [Except.toOption, Option.some.injEq, Prod.mk.injEq] at ih
-        obtain ⟨rfl, rfl⟩ := ih
-        simp only
-        rw [skipWs_cons ',' _ (by decide)]
-        simp only
-        obtain ⟨t, ht⟩ := membersText_head m.1 m.2 ms
-        rw [show Rfc8259.skipWs (Value.membersText (m :: ms) ++ '}' :: rest) =
-            Value.membersText (m :: ms) ++ '}' :: rest from by
-              rw [show m = (m.1, m.2) from rfl, ht, List.cons_append, skipWs_cons _ _ (by decide)],
-          String.ofList_toList,
-          spec_members (m :: ms) f rest (acc.push (k, v.sorted)) (by simp) hrest (by omega)]
-        simp
+    cases hval : Rfc8259.value f ((Value.render v).toList ++ ',' ::
+        (Value.membersText ((k', v') :: ms.toList) ++ '}' :: rest)) with
+    | error e =>
+      rw [hval] at ih
+      simp [Except.toOption] at ih
+    | ok p =>
+      obtain ⟨w, r⟩ := p
+      rw [hval] at ih
+      simp only [Except.toOption, Option.some.injEq, Prod.mk.injEq] at ih
+      obtain ⟨rfl, rfl⟩ := ih
+      simp only
+      rw [skipWs_cons ',' _ (by decide)]
+      simp only
+      obtain ⟨t, ht⟩ := membersText_head k' v' ms.toList
+      have ih' := spec_members (.cons k' h' v' ms) f rest (acc.push (k, w)) (by simp) hrest
+        (by simp only [Members.toList]; omega)
+      simp only [Members.toList] at ih'
+      rw [show Rfc8259.skipWs (Value.membersText ((k', v') :: ms.toList) ++ '}' :: rest) =
+            Value.membersText ((k', v') :: ms.toList) ++ '}' :: rest from by
+              rw [ht, List.cons_append, skipWs_cons _ _ (by decide)],
+          String.ofList_toList, ih']
+      simp
 
 end
 private theorem length_ofList_le_utf8ByteSize (l : List Char) : l.length ≤ (String.ofList l).utf8ByteSize := by
@@ -513,8 +460,8 @@ theorem length_le_utf8ByteSize (s : String) : s.toList.length ≤ s.utf8ByteSize
   have := length_ofList_le_utf8ByteSize s.toList
   rwa [String.ofList_toList] at this
 
-theorem spec_read_render_sorted (v : Value) :
-    Rfc8259.read? v.render = if v.isDistinct then some v.sorted else none := by
+/-- The rendering of a value holds that value. -/
+theorem read?_render (v : Value) : Rfc8259.read? v.render = some v := by
   have hlen := length_le_utf8ByteSize v.render
   have h := spec_render v (2 * v.render.utf8ByteSize + 2) [] (.inl rfl) (by omega)
   rw [List.append_nil] at h
@@ -522,56 +469,7 @@ theorem spec_read_render_sorted (v : Value) :
   have hs : Rfc8259.skipWs v.render.toList = v.render.toList := by
     have := skipWs_render v []
     rwa [List.append_nil] at this
-  rw [hs]
-  cases hd : v.isDistinct <;> simp only [hd, Bool.false_eq_true, ite_false, ite_true] at h ⊢
-  · cases hval : Rfc8259.value (2 * v.render.utf8ByteSize + 2) v.render.toList with
-    | error e => rfl
-    | ok p =>
-      rw [hval] at h
-      simp [Except.toOption] at h
-  · rw [toOption_eq_some.mp h]
-    rfl
-
-mutual
-
-private theorem sorted_of_valid : (v : Value) → v.Valid → v.sorted = v ∧ v.isDistinct = true
-  | .null, _ | .string _, _ | .integer _, _ | .decimal _, _ | .boolean _, _ => ⟨rfl, rfl⟩
-  | .array ⟨items⟩, h => by
-    obtain ⟨hs, hd⟩ := itemsSorted_of_valid items h
-    exact ⟨by simp [Value.sorted, hs], by simp [Value.isDistinct, hd]⟩
-  | .table ⟨members⟩, h => by
-    have h' : keysIncrease (members.map (·.1)) = true ∧ membersValid members = true := by
-      simpa [Value.Valid, Value.isValid] using h
-    obtain ⟨hs, hd⟩ := membersSorted_of_valid members h'.2
-    have hnd := neighboursDistinct_mergeSort members
-    rw [mergeSort_of_keysIncrease members h'.1, neighboursDistinct_of_keysIncrease members h'.1] at hnd
-    exact ⟨by simp [Value.sorted, hs, mergeSort_of_keysIncrease members h'.1],
-      by simp [Value.isDistinct, hd, ← hnd]⟩
-
-private theorem itemsSorted_of_valid : (items : List Value) → itemsValid items = true →
-    itemsSorted items = items ∧ itemsDistinct items = true
-  | [], _ => ⟨rfl, rfl⟩
-  | v :: rest, h => by
-    simp only [itemsValid, Bool.and_eq_true] at h
-    obtain ⟨h1, h2⟩ := sorted_of_valid v h.1
-    obtain ⟨h3, h4⟩ := itemsSorted_of_valid rest h.2
-    exact ⟨by simp [itemsSorted, h1, h3], by simp [itemsDistinct, h2, h4]⟩
-
-private theorem membersSorted_of_valid : (members : List (String × Value)) → membersValid members = true →
-    membersSorted members = members ∧ membersDistinct members = true
-  | [], _ => ⟨rfl, rfl⟩
-  | (k, v) :: rest, h => by
-    simp only [membersValid, Bool.and_eq_true] at h
-    obtain ⟨h1, h2⟩ := sorted_of_valid v h.1
-    obtain ⟨h3, h4⟩ := membersSorted_of_valid rest h.2
-    exact ⟨by simp [membersSorted, h1, h3], by simp [membersDistinct, h2, h4]⟩
-
-end
-
-
-/-- The rendering of a valid value holds that value. -/
-theorem read?_render_of_valid {v : Value} (hv : v.Valid) : Rfc8259.read? v.render = some v := by
-  obtain ⟨hs, hd⟩ := sorted_of_valid v hv
-  simp [spec_read_render_sorted, hd, hs]
+  rw [hs, toOption_eq_some.mp h]
+  rfl
 
 end ExactJSON

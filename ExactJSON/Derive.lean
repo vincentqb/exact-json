@@ -15,7 +15,8 @@ def present : List (String × Bool) → List (Option Value) → List (String × 
   | _ :: schema, none :: es => present schema es
   | _, _ => []
 
-def record (schema : List (String × Bool)) (es : List (Option Value)) : Value := .table ⟨present schema es⟩
+/-- The table of a record's present fields, which its schema lists in key order. -/
+def record (schema : List (String × Bool)) (es : List (Option Value)) : Value := Value.tableOf (present schema es)
 
 def slots (name : String) : List (String × Bool) → List (String × Value) → Except String (List (Option Value))
   | [], [] => .ok []
@@ -28,14 +29,15 @@ def slots (name : String) : List (String × Bool) → List (String × Value) →
   | (key, optional) :: schema, [] =>
     if optional then (none :: ·) <$> slots name schema [] else .error s!"missing key {pushString "" key}"
 
-def only (keys : List String) : Value → Value
-  | .table ⟨ms⟩ => .table ⟨ms.filter fun m => keys.contains m.1⟩
-  | v => v
+/-- The members of a table whose keys are among `keys`, in key order; none for a value that is not a table. -/
+def only (keys : List String) : Value → Option (List (String × Value))
+  | .table ms => some (ms.toList.filter fun m => keys.contains m.1)
+  | _ => none
 
 def fields (name : String) (schema : List (String × Bool)) (v : Value) : Except String (List (Option Value)) :=
   match only (schema.map (·.1)) v with
-  | .table ⟨ms⟩ => slots name schema ms
-  | v => typeMismatch s!"a table ({name})" v
+  | some ms => slots name schema ms
+  | none => typeMismatch s!"a table ({name})" v
 
 def req {α : Type u} (read : Value → Except String α) (key : String) : Option Value → Except String α
   | some v => withContext key (read v)
@@ -45,10 +47,10 @@ def opt {α : Type u} (read : Value → Except String α) (key : String) : Optio
   | some v => some <$> withContext key (read v)
   | none => .ok none
 
-def ofTag (name : String) (args : Value) : Value := .table #[(name, args)]
+def ofTag (name : String) (args : Value) : Value := Value.tableOf [(name, args)]
 
 def tag? : Value → Option (String × Value)
-  | .table #[(k, p)] => some (k, p)
+  | .table (.cons k _ p .nil) => some (k, p)
   | _ => none
 
 def codesLt : List Nat → List Nat → Bool
@@ -75,6 +77,40 @@ theorem lt_of_codesLt : ∀ {l₁ l₂ : List Char}, codesLt (l₁.map Char.toNa
 theorem string_lt {l₁ l₂ : List Char} (h : codesLt (l₁.map Char.toNat) (l₂.map Char.toNat) = true) :
     String.ofList l₁ < String.ofList l₂ :=
   String.toList_lt_toList_iff.mp (by rw [String.toList_ofList, String.toList_ofList]; exact lt_of_codesLt h)
+
+/-- Whether the keys after `previous` strictly increase from it on. -/
+def keysIncreaseFrom (previous : String) : List String → Bool
+  | [] => true
+  | k :: rest => decide (previous < k) && keysIncreaseFrom k rest
+
+/-- Whether the keys strictly increase, as a schema's do: a derivation proves it of the schema by evaluation. -/
+def keysIncrease : List String → Bool
+  | [] => true
+  | k :: rest => keysIncreaseFrom k rest
+
+private theorem keysIncreaseFrom_iff (k : String) (l : List String) :
+    keysIncreaseFrom k l = true ↔ (k :: l).Pairwise (· < ·) := by
+  induction l generalizing k with
+  | nil => simp [keysIncreaseFrom]
+  | cons x rest ih =>
+    simp only [keysIncreaseFrom, Bool.and_eq_true, decide_eq_true_eq, ih]
+    constructor
+    · rintro ⟨hx, hp⟩
+      refine List.Pairwise.cons ?_ hp
+      intro y hy
+      rcases List.mem_cons.mp hy with rfl | hy
+      · exact hx
+      · exact Std.lt_trans hx (List.rel_of_pairwise_cons hp hy)
+    · intro h
+      exact ⟨List.rel_of_pairwise_cons h (List.mem_cons_self ..), h.of_cons⟩
+
+theorem keysIncrease_iff (l : List String) : keysIncrease l = true ↔ l.Pairwise (· < ·) := by
+  cases l with
+  | nil => simp [keysIncrease]
+  | cons k rest => exact keysIncreaseFrom_iff k rest
+
+theorem nodup_of_increase {l : List String} (h : keysIncrease l = true) : l.Nodup :=
+  ((keysIncrease_iff l).mp h).imp Std.ne_of_lt
 
 theorem keysIncreaseFrom_nil {a : String} : keysIncreaseFrom a [] = true := rfl
 
@@ -157,6 +193,44 @@ theorem slots_present {name : String} {schema : List (String × Bool)} {es : Lis
     | none => exact slots_present_none (present_above habove) (ih hs)
     | some v => simp [present, slots, ih hs, Functor.map, Except.map]
 
+theorem present_keys_sublist : ∀ {schema : List (String × Bool)} {es : List (Option Value)},
+    ((present schema es).map (·.1)).Sublist (schema.map (·.1))
+  | [], _ => by simp [present]
+  | (k, b) :: s, [] => by simp [present]
+  | (k, b) :: s, some v :: es => by simpa [present] using present_keys_sublist (schema := s) (es := es)
+  | (k, b) :: s, none :: es => by
+    simpa [present] using (present_keys_sublist (schema := s) (es := es)).cons k
+
+theorem present_keys_mem {schema : List (String × Bool)} {es : List (Option Value)} {m : String × Value}
+    (h : m ∈ present schema es) : m.1 ∈ schema.map (·.1) :=
+  (present_keys_sublist (schema := schema) (es := es)).subset (List.mem_map_of_mem h)
+
+private theorem present_sorted {schema : List (String × Bool)} (hsorted : keysIncrease (schema.map (·.1)) = true)
+    (es : List (Option Value)) : ((present schema es).map (·.1)).Pairwise (· < ·) :=
+  ((keysIncrease_iff _).mp hsorted).sublist present_keys_sublist
+
+/-- A record's table holds its present fields as they are: its schema has them in key order. -/
+theorem record_eq {schema : List (String × Bool)} (hsorted : keysIncrease (schema.map (·.1)) = true)
+    (es : List (Option Value)) : record schema es = .table (Members.ofSorted none (present schema es)) :=
+  Value.tableOf_sorted (present_sorted hsorted es)
+
+theorem toList_record {schema : List (String × Bool)} (hsorted : keysIncrease (schema.map (·.1)) = true)
+    (es : List (Option Value)) : (Members.ofSorted none (present schema es)).toList = present schema es :=
+  Members.toList_ofSorted_none (present_sorted hsorted es)
+
+theorem ofTag_eq (n : String) (p : Value) : ofTag n p = .table (.cons n rfl p .nil) := by
+  rw [ofTag, Value.tableOf, List.mergeSort_singleton]
+  rfl
+
+/-- The members that `only` keeps are some of a table's, so their keys increase. -/
+theorem only_sorted {keys : List String} {v : Value} {ms : List (String × Value)} (h : only keys v = some ms) :
+    (ms.map (·.1)).Pairwise (· < ·) := by
+  cases v with
+  | table t =>
+    cases h
+    exact (Members.toList_sorted t).sublist ((List.filter_sublist ..).map _)
+  | _ => cases h
+
 theorem map_ok {α β : Type u} {f : α → β} {x : Except String α} {b : β} (h : f <$> x = .ok b) :
     ∃ a, x = .ok a ∧ f a = b := by
   cases x with
@@ -197,7 +271,7 @@ private theorem slots_ok {name : String} : ∀ {schema : List (String × Bool)} 
 
 private theorem fields_ok {name : String} {schema : List (String × Bool)} {v : Value} {es : List (Option Value)}
     (h : fields name schema v = .ok es) :
-    ∃ ms, only (schema.map (·.1)) v = .table ⟨ms⟩ ∧ ms = present schema es ∧ es.length = schema.length := by
+    ∃ ms, only (schema.map (·.1)) v = some ms ∧ ms = present schema es ∧ es.length = schema.length := by
   unfold fields at h
   split at h
   · rename_i ms hms
@@ -263,17 +337,9 @@ theorem opt_see {α : Type u} {read : Value → Except String α} {f : Value →
     | some a =>
       simp [opt, (hl a v).mpr (Option.some.inj h), withContext, Except.mapError, Functor.map, Except.map]
 
-theorem tag?_ofTag (n : String) (p : Value) : tag? (ofTag n p) = some (n, p) := rfl
-
-private theorem tag?_some {v : Value} {n : String} {p : Value} (h : tag? v = some (n, p)) : v = ofTag n p := by
-  cases v with
-  | table ms =>
-    obtain ⟨l⟩ := ms
-    match l, h with
-    | [], h => cases h
-    | [(_, _)], h => cases h; rfl
-    | _ :: _ :: _, h => cases h
-  | _ => cases h
+theorem tag?_ofTag (n : String) (p : Value) : tag? (ofTag n p) = some (n, p) := by
+  rw [ofTag_eq]
+  rfl
 
 def fuel {α : Type u} (step : (Value → Except String α) → Value → Except String α) :
     Nat → Value → Except String α
@@ -330,10 +396,6 @@ theorem fix_iff {α : Type u} (step : (Value → Except String α) → Value →
     | succ n ih => exact ⟨hstep _ _ ih.1 ih.2, hkeep _⟩
   exact fun a w => (key (Value.depth w + 1)).1 a w
 
-theorem depth_le_members {v : Value} : ∀ {ms : List (String × Value)} {k : String}, (k, v) ∈ ms → Value.depth v ≤ membersDepth ms
-  | _ :: _, _, .head _ => by simp only [membersDepth]; omega
-  | (_, _) :: _, _, .tail _ h => by have := depth_le_members h; simp only [membersDepth]; omega
-
 theorem mem_present {v : Value} : ∀ {schema : List (String × Bool)} {es : List (Option Value)},
     Fits schema es → some v ∈ es → ∃ k, (k, v) ∈ present schema es
   | _, _, .nil, h => by cases h
@@ -349,65 +411,28 @@ theorem mem_present {v : Value} : ∀ {schema : List (String × Bool)} {es : Lis
       | none => exact ⟨k', hk⟩
       | some w => exact ⟨k', List.mem_cons_of_mem _ hk⟩
 
-theorem depth_ofTag_record {n : String} {schema : List (String × Bool)} {es : List (Option Value)} {v : Value}
-    (hfit : Fits schema es) (hmem : some v ∈ es) : Value.depth v < Value.depth (ofTag n (record schema es)) := by
+theorem depth_record {schema : List (String × Bool)} {es : List (Option Value)} {v : Value}
+    (hsorted : keysIncrease (schema.map (·.1)) = true) (hfit : Fits schema es) (hmem : some v ∈ es) :
+    Value.depth v < Value.depth (record schema es) := by
   obtain ⟨k, hk⟩ := mem_present hfit hmem
-  have := depth_le_members hk
-  simp only [ofTag, record, Value.depth, membersDepth, List.toArray]
+  have : v.depth ≤ membersDepth (Members.ofSorted none (present schema es)) :=
+    Members.le_depth _ (k, v) (by rw [toList_record hsorted]; exact hk)
+  rw [record_eq hsorted]
+  simp only [Value.depth]
   omega
 
-theorem depth_record {schema : List (String × Bool)} {es : List (Option Value)} {v : Value}
-    (hfit : Fits schema es) (hmem : some v ∈ es) : Value.depth v < Value.depth (record schema es) := by
-  obtain ⟨k, hk⟩ := mem_present hfit hmem
-  have := depth_le_members hk
-  simp only [record, Value.depth]
+theorem depth_ofTag_record {n : String} {schema : List (String × Bool)} {es : List (Option Value)} {v : Value}
+    (hsorted : keysIncrease (schema.map (·.1)) = true) (hfit : Fits schema es) (hmem : some v ∈ es) :
+    Value.depth v < Value.depth (ofTag n (record schema es)) := by
+  have := depth_record hsorted hfit hmem
+  rw [ofTag_eq]
+  simp only [Value.depth, membersDepth]
   omega
 
 theorem mem_of_map_some {α : Type u} {es : List (Option Value)} {o : Option α} {f : α → Value} {b : α}
     (hb : o = some b) (h : o.map f ∈ es) : some (f b) ∈ es := by
   subst hb
   exact h
-
-inductive AllValid : List (Option Value) → Prop
-  | nil : AllValid []
-  | some {v : Value} {es} : v.Valid → AllValid es → AllValid (some v :: es)
-  | none {es} : AllValid es → AllValid (none :: es)
-
-theorem AllValid.map {α : Type u} [ToValue α] {es} (h : ∀ a : α, (toValue a).Valid) (o : Option α)
-    (t : AllValid es) : AllValid (o.map toValue :: es) := by
-  cases o with
-  | none => exact .none t
-  | some a => exact .some (h a) t
-
-theorem AllValid.map_of {α : Type u} {enc : α → Value} {es} {o : Option α}
-    (h : ∀ a, o = Option.some a → (enc a).Valid) (t : AllValid es) : AllValid (o.map enc :: es) := by
-  cases o with
-  | none => exact AllValid.none t
-  | some a => exact AllValid.some (h a rfl) t
-
-theorem present_keys_sublist : ∀ {schema : List (String × Bool)} {es : List (Option Value)},
-    ((present schema es).map (·.1)).Sublist (schema.map (·.1))
-  | [], _ => by simp [present]
-  | (k, b) :: s, [] => by simp [present]
-  | (k, b) :: s, some v :: es => by simpa [present] using present_keys_sublist (schema := s) (es := es)
-  | (k, b) :: s, none :: es => by
-    simpa [present] using (present_keys_sublist (schema := s) (es := es)).cons k
-
-theorem membersValid_present : ∀ {schema : List (String × Bool)} {es : List (Option Value)},
-    AllValid es → membersValid (present schema es) = true
-  | [], _, _ => by simp [present, membersValid]
-  | (k, b) :: s, [], _ => by simp [present, membersValid]
-  | (k, b) :: s, some v :: es, .some hv t => by simp [present, membersValid, hv, membersValid_present (schema := s) t]
-  | (k, b) :: s, none :: es, .none t => by simpa [present] using membersValid_present (schema := s) t
-
-theorem valid_record {schema : List (String × Bool)} {es : List (Option Value)}
-    (hsorted : keysIncrease (schema.map (·.1)) = true) (hv : AllValid es) : (record schema es).Valid := by
-  have hp := ((keysIncrease_iff _).mp hsorted).sublist (present_keys_sublist (schema := schema) (es := es))
-  simp only [Value.Valid, record, Value.isValid, Bool.and_eq_true]
-  exact ⟨(keysIncrease_iff _).mpr hp, membersValid_present hv⟩
-
-theorem valid_ofTag {n : String} {v : Value} (h : v.Valid) : (ofTag n v).Valid := by
-  simp only [Value.Valid, ofTag, Value.isValid, keysIncrease, keysIncreaseFrom, membersValid, h, Bool.and_true, List.map]
 
 theorem record_ne_null {schema : List (String × Bool)} {es : List (Option Value)} : record schema es ≠ .null := nofun
 
@@ -418,29 +443,18 @@ theorem ofTag_ne_boolean (n : String) (p : Value) : ofTag n p ≠ .boolean true 
 theorem record_ne_boolean {schema : List (String × Bool)} {es : List (Option Value)} :
     record schema es ≠ .boolean true := nofun
 
-theorem valid_of_depth {α : Type u} (enc : α → Value)
-    (h : ∀ a, (∀ b, Value.depth (enc b) < Value.depth (enc a) → (enc b).Valid) → (enc a).Valid) : ∀ a, (enc a).Valid := by
-  suffices ∀ n a, Value.depth (enc a) < n → (enc a).Valid from fun a => this _ a (Nat.lt_succ_self _)
-  intro n
-  induction n with
-  | zero => intro a h; exact absurd h (Nat.not_lt_zero _)
-  | succ m ih => exact fun a ha => h a fun b hb => ih b (by omega)
-
-theorem present_keys_mem {schema : List (String × Bool)} {es : List (Option Value)} {m : String × Value}
-    (h : m ∈ present schema es) : m.1 ∈ schema.map (·.1) :=
-  (present_keys_sublist (schema := schema) (es := es)).subset (List.mem_map_of_mem h)
-
-theorem only_record {schema : List (String × Bool)} {es : List (Option Value)} :
-    only (schema.map (·.1)) (record schema es) = record schema es := by
-  show Value.table ⟨(present schema es).filter _⟩ = _
-  rw [List.filter_eq_self.mpr fun m hm => by simpa using present_keys_mem hm]
-  rfl
+theorem only_record {schema : List (String × Bool)} {es : List (Option Value)}
+    (hsorted : keysIncrease (schema.map (·.1)) = true) :
+    only (schema.map (·.1)) (record schema es) = some (present schema es) := by
+  rw [record_eq hsorted]
+  show some ((Members.ofSorted none (present schema es)).toList.filter _) = _
+  rw [toList_record hsorted, List.filter_eq_self.mpr fun m hm => by simpa using present_keys_mem hm]
 
 theorem fields_record {name : String} {schema : List (String × Bool)} {es : List (Option Value)}
     (hsorted : keysIncrease (schema.map (·.1)) = true) (hfit : Fits schema es) :
     fields name schema (record schema es) = .ok es := by
   unfold fields
-  rw [only_record]
+  rw [only_record hsorted]
   exact slots_present hsorted hfit
 
 def see (views : List (String × (Value → Value))) (m : String × Value) : String × Value :=
@@ -501,31 +515,35 @@ private theorem contains_of_lookup {k : String} : ∀ {views : List (String × (
     · rw [lookup_cons_ne h, ← contains_of_lookup]
       simp [h]
 
+private theorem filterMap_lookup (views : List (String × (Value → Value))) : ∀ ms : List (String × Value),
+    (ms.filterMap fun (k, v) => (List.lookup k views).map fun f => (k, f v)) =
+      (ms.filter fun m => (views.map (·.1)).contains m.1).map (see views)
+  | [] => rfl
+  | (k, v) :: ms => by
+    have hc : (views.map (·.1)).contains k = (List.lookup k views).isSome := contains_of_lookup
+    rw [List.filterMap_cons, List.filter_cons]
+    cases hl : List.lookup k views with
+    | none =>
+      rw [hl] at hc
+      simp only [hl, Option.map_none, hc, Option.isSome_none, Bool.false_eq_true, ite_false]
+      exact filterMap_lookup views ms
+    | some f =>
+      rw [hl] at hc
+      simp only [hl, Option.map_some, hc, Option.isSome_some, ite_true, List.map_cons, see]
+      exact congrArg _ (filterMap_lookup views ms)
+
 theorem keepWith_eq (views : List (String × (Value → Value))) (w : Value) :
     Value.keepWith views w = match only (views.map (·.1)) w with
-      | .table ⟨ms⟩ => .table ⟨ms.map (see views)⟩
-      | v => v := by
+      | some ms => .table (Members.ofSorted none (ms.map (see views)))
+      | none => w := by
   cases w with
-  | table ms =>
-    obtain ⟨ms⟩ := ms
-    show Value.table ⟨_⟩ = Value.table ⟨_⟩
-    congr 2
-    induction ms with
-    | nil => rfl
-    | cons m ms ih =>
-      obtain ⟨k, v⟩ := m
-      have hc : (views.map (·.1)).contains k = (List.lookup k views).isSome := contains_of_lookup
-      rw [List.filterMap_cons, List.filter_cons]
-      cases hl : List.lookup k views with
-      | none =>
-        rw [hl] at hc
-        simp only [hl, Option.map_none, hc, Option.isSome_none, Bool.false_eq_true, ite_false]
-        exact ih
-      | some f =>
-        rw [hl] at hc
-        simp only [hl, Option.map_some, hc, Option.isSome_some, ite_true, List.map_cons, see]
-        exact congrArg _ ih
+  | table ms => exact congrArg (fun l => Value.table (Members.ofSorted none l)) (filterMap_lookup views ms.toList)
   | _ => rfl
+
+theorem see_keys (views : List (String × (Value → Value))) (ms : List (String × Value)) :
+    (ms.map (see views)).map (·.1) = ms.map (·.1) := by
+  rw [List.map_map]
+  rfl
 
 private theorem map_see_cons {k : String} {f : Value → Value} {vs : List (String × (Value → Value))} :
     ∀ {l : List (String × Value)}, (∀ m ∈ l, m.1 ≠ k) → l.map (see ((k, f) :: vs)) = l.map (see vs)
@@ -563,8 +581,8 @@ theorem keepWith_of_fields {name : String} {schema : List (String × Bool)} {vie
     (hsorted : keysIncrease (schema.map (·.1)) = true) (h : fields name schema w = .ok es) :
     Value.keepWith views w = record schema (seeAll views es) := by
   obtain ⟨ms, hms, rfl, -⟩ := fields_ok h
-  rw [keepWith_eq, hkeys, hms]
-  show Value.table ⟨(present schema es).map (see views)⟩ = Value.table ⟨present schema (seeAll views es)⟩
+  rw [keepWith_eq, hkeys, hms, record_eq hsorted]
+  show Value.table (Members.ofSorted none ((present schema es).map (see views))) = _
   rw [map_see_present hkeys (nodup_of_increase hsorted)]
 
 private theorem unsee : ∀ {schema : List (String × Bool)} {es0 : List (Option Value)}
@@ -639,18 +657,21 @@ theorem fields_of_keepWith {name : String} {schema : List (String × Bool)} {vie
     {w : Value} {es0 : List (Option Value)} (hkeys : views.map (·.1) = schema.map (·.1))
     (hsorted : keysIncrease (schema.map (·.1)) = true) (hfit : Fits schema es0)
     (h : Value.keepWith views w = record schema es0) : ∃ es, fields name schema w = .ok es ∧ seeAll views es = es0 := by
-  rw [keepWith_eq, hkeys] at h
+  rw [keepWith_eq, hkeys, record_eq hsorted] at h
   unfold fields
   cases hu : only (schema.map (·.1)) w with
-  | table ms =>
-    obtain ⟨ms⟩ := ms
+  | some ms =>
     simp only [hu] at h
     have h' : ms.map (see views) = present schema es0 := by
-      have := congrArg (fun v => match v with | .table a => a.toList | _ => []) h
-      simpa [record] using this
+      have := congrArg (fun v => match v with | .table t => t.toList | _ => []) h
+      simp only at this
+      rwa [Members.toList_ofSorted_none (by rw [see_keys]; exact only_sorted hu), toList_record hsorted] at this
     obtain ⟨es, rfl, hfit', hs⟩ := unsee hfit hkeys (nodup_of_increase hsorted) h'
     exact ⟨es, slots_present hsorted hfit', hs⟩
-  | _ => simp only [hu] at h; cases h
+  | none =>
+    simp only [hu] at h
+    subst h
+    cases hu
 
 structure Rv (β : Type u) : Type where
   views : List (String × (Value → Value))
@@ -732,13 +753,10 @@ theorem keepWith_agree {views views' : List (String × (Value → Value))} {v : 
     Value.keepWith views v = Value.keepWith views' v := by
   cases v with
   | table ms =>
-    obtain ⟨ms⟩ := ms
-    show Value.table ⟨_⟩ = Value.table ⟨_⟩
-    congr 2
-    apply filterMap_congr
+    refine congrArg (fun l => Value.table (Members.ofSorted none l)) (filterMap_congr ?_)
     rintro ⟨k, u⟩ hm
-    have hu : u.depth < (Value.table ⟨ms⟩).depth := by
-      have := depth_le_members hm
+    have hu : u.depth < (Value.table ms).depth := by
+      have : u.depth ≤ membersDepth ms := Members.le_depth ms (k, u) hm
       simp only [Value.depth]
       omega
     have hl := Agree.lookup (k := k) hu h
@@ -788,11 +806,12 @@ theorem keepWith_partBelow {views : List (String × (Value → Value))} {v : Val
     (Value.keepWith views v).Part v := by
   cases v with
   | table ms =>
-    obtain ⟨ms⟩ := ms
-    exact .table (filterMap_partBelow h ms fun ⟨k, u⟩ hm => by
-      have := depth_le_members hm
+    refine .table ?_
+    rw [Value.keepWith_members]
+    exact filterMap_partBelow h ms.toList fun ⟨k, u⟩ hm => by
+      have : u.depth ≤ membersDepth ms := Members.le_depth ms (k, u) hm
       simp only [Value.depth]
-      omega)
+      omega
   | _ => exact Value.Part.refl _
 
 theorem fixView_part {step : (Value → Value) → Value → Value}
@@ -894,9 +913,9 @@ def dispatch {α : Type u} (tag : String) (p : Value) :
 
 /-- Reads the constructor whose name is the one key of what the constructors see of `v`, from the table it holds. -/
 def decodeTagged {α : Type u} (alts : List (String × (Value → Except String α))) (v : Value) : Except String α :=
-  match tag? (only (alts.map (·.1)) v) with
-  | some (tag, p) => dispatch tag p alts
-  | none => match tag? v with
+  match only (alts.map (·.1)) v with
+  | some [(tag, p)] => dispatch tag p alts
+  | _ => match tag? v with
     | some (k, _) => .error s!"unknown constructor {pushString "" k}"
     | none => typeMismatch "a table of one key, a constructor's name" v
 
@@ -912,15 +931,14 @@ theorem dispatch_of_mem {α : Type u} {tag : String} {p : Value} :
       exact dispatch_of_mem hnd.2 h
 
 theorem only_ofTag {keys : List String} {n : String} {p : Value} (h : n ∈ keys) :
-    only keys (ofTag n p) = ofTag n p := by
-  show Value.table ⟨[(n, p)].filter _⟩ = _
-  simp [h]
-  rfl
+    only keys (ofTag n p) = some [(n, p)] := by
+  rw [ofTag_eq]
+  simp [only, Members.toList, h]
 
 theorem decodeTagged_ofTag {α : Type u} {alts : List (String × (Value → Except String α))} {n : String}
     {p : Value} {alt : Value → Except String α} {a : α} (hnd : (alts.map (·.1)).Nodup) (hmem : (n, alt) ∈ alts)
     (h : alt p = .ok a) : decodeTagged alts (ofTag n p) = .ok a := by
-  simp only [decodeTagged, only_ofTag (List.mem_map_of_mem (f := (·.1)) hmem), tag?_ofTag]
+  simp only [decodeTagged, only_ofTag (List.mem_map_of_mem (f := (·.1)) hmem)]
   rw [dispatch_of_mem hnd hmem, h]
   rfl
 
@@ -965,9 +983,9 @@ theorem decodeTagged_sound {α : Type u} {enc : α → Value} {alts : List (Stri
   unfold decodeTagged at hw
   split at hw
   · rename_i tag p ht
-    rw [← dispatch_view h hw, keepWith_eq, h.keys, tag?_some ht]
-    show Value.table ⟨[(tag, p)].map (see views)⟩ = ofTag tag (seeTag views tag p)
-    simp only [List.map_cons, List.map_nil, see, seeTag]
+    rw [← dispatch_view h hw, keepWith_eq, h.keys, ht, ofTag_eq]
+    show Value.table (Members.ofSorted none [see views (tag, p)]) = _
+    simp only [see, seeTag]
     cases List.lookup tag views <;> rfl
   · split at hw <;> cases hw
 
@@ -979,15 +997,15 @@ theorem decodeTagged_of_view {α : Type u} {alts : List (String × (Value → Ex
     (hw : Value.keepWith views w = ofTag k q) (hp : ∀ p, f p = q → alt p = .ok a) :
     decodeTagged alts w = .ok a := by
   have hl : List.lookup k views = some f := lookup_of_mem (hkeys ▸ hnd) hf
-  rw [keepWith_eq, hkeys] at hw
+  rw [keepWith_eq, hkeys, ofTag_eq] at hw
   unfold decodeTagged
   cases hu : only (alts.map (·.1)) w with
-  | table ms =>
-    obtain ⟨ms⟩ := ms
+  | some ms =>
     simp only [hu] at hw
     have hms : ms.map (see views) = [(k, q)] := by
-      have := congrArg (fun v => match v with | .table a => a.toList | _ => []) hw
-      simpa [ofTag] using this
+      have := congrArg (fun v => match v with | .table t => t.toList | _ => []) hw
+      simp only [Members.toList] at this
+      rwa [Members.toList_ofSorted_none (by rw [see_keys]; exact only_sorted hu)] at this
     match ms, hms with
     | [(mk, mv)], hms =>
       simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true, see, Prod.mk.injEq] at hms
@@ -997,7 +1015,10 @@ theorem decodeTagged_of_view {α : Type u} {alts : List (String × (Value → Ex
       show dispatch mk mv alts = _
       rw [dispatch_of_mem hnd halt, hp mv hmv]
       rfl
-  | _ => simp only [hu] at hw; cases hw
+  | none =>
+    simp only [hu] at hw
+    subst hw
+    cases hu
 
 def Covers (x : Value) (f : Value → Value) : Prop := ∀ u : Value, x.Part u → x.Part (f u)
 
@@ -1022,12 +1043,15 @@ private theorem filterMap_covers {views : List (String × (Value → Value))} : 
       simp only [List.filterMap_cons, hl, Option.map_some]
       exact .drop (filterMap_covers t hc)
 
-theorem keepWith_covers {views : List (String × (Value → Value))} {ms : List (String × Value)}
-    (hc : ∀ m ∈ ms, ∃ f, List.lookup m.1 views = some f ∧ Covers m.2 f) :
-    Covers (.table ⟨ms⟩) (Value.keepWith views) := by
+theorem keepWith_covers {views : List (String × (Value → Value))} {t : Members none}
+    (hc : ∀ m ∈ t.toList, ∃ f, List.lookup m.1 views = some f ∧ Covers m.2 f) :
+    Covers (.table t) (Value.keepWith views) := by
   intro u h
   cases h with
-  | table hp => exact .table (filterMap_covers hp hc)
+  | table hp =>
+    refine .table ?_
+    rw [Value.keepWith_members]
+    exact filterMap_covers hp hc
 
 inductive CoverSlots : List (String × Bool) → List (String × (Value → Value)) → List (Option Value) → Prop
   | nil : CoverSlots [] [] []
@@ -1068,9 +1092,10 @@ private theorem coverSlots_present {schema : List (String × Bool)} {views : Lis
       · exact rest m hm'
 
 theorem record_covers {schema : List (String × Bool)} {views : List (String × (Value → Value))}
-    {es : List (Option Value)} (hnd : (schema.map (·.1)).Nodup) (h : CoverSlots schema views es) :
-    Covers (record schema es) (Value.keepWith views) :=
-  keepWith_covers (coverSlots_present hnd h)
+    {es : List (Option Value)} (hsorted : keysIncrease (schema.map (·.1)) = true) (h : CoverSlots schema views es) :
+    Covers (record schema es) (Value.keepWith views) := by
+  rw [record_eq hsorted]
+  exact keepWith_covers (by rw [toList_record hsorted]; exact coverSlots_present (nodup_of_increase hsorted) h)
 
 theorem coverEntry_some {x : Value} {f : Value → Value} (h : Covers x f) : ∀ y, some x = some y → Covers y f :=
   fun _ hy => by cases hy; exact h
@@ -1085,9 +1110,10 @@ theorem coverEntry_map {β : Type u} {enc : β → Value} {f : Value → Value} 
 
 theorem ofTag_covers {views : List (String × (Value → Value))} {k : String} {f : Value → Value} {p : Value}
     (hnd : (views.map (·.1)).Nodup) (hm : (k, f) ∈ views) (hp : Covers p f) :
-    Covers (ofTag k p) (Value.keepWith views) :=
-  keepWith_covers fun m hm' => by
-    simp only [List.mem_singleton] at hm'
+    Covers (ofTag k p) (Value.keepWith views) := by
+  rw [ofTag_eq]
+  exact keepWith_covers fun m hm' => by
+    simp only [Members.toList, List.mem_singleton] at hm'
     subst hm'
     exact ⟨f, lookup_of_mem hnd hm, hp⟩
 
@@ -1312,7 +1338,7 @@ def keysSortedProof (keys : Array String) : TermElabM Term := do
 
 def keysSorted (keys : Array String) : TermElabM Term := do
   let lits := keys.map strLit
-  `((show ExactJSON.keysIncrease [$lits,*] = true from $(← keysSortedProof keys)))
+  `((show ExactJSON.Derive.keysIncrease [$lits,*] = true from $(← keysSortedProof keys)))
 
 def sortedKeys (fields : Array Fld) : Array String := (sortByKey fields (·.key)).map (·.key)
 
@@ -1693,12 +1719,6 @@ def readsTerm (lam : Term) (order : Array Nat) (fact : Nat → TermElabM Term) (
     done := done.push (value i)
   return t
 
-def allValidTerm (order : Array Nat) (entry : Nat → Term → TermElabM Term) : TermElabM Term := do
-  let mut t ← `(ExactJSON.Derive.AllValid.nil)
-  for i in order.reverse do
-    t ← entry i t
-  return t
-
 def keepsN (ihk : Term) : Nest → TermElabM Term
   | .self => pure ihk
   | .closed => `(fun w => (ExactJSON.LawfulValue.view_part w).null_iff)
@@ -1750,29 +1770,6 @@ def rtN (ih : Term) : Nest → Term → Term → TermElabM Term
     `(ExactJSON.Derive.prodRead_prodEnc
       $(← rtN ih a (← `(Prod.fst $x)) (← `(Nat.lt_of_le_of_lt ExactJSON.Derive.depth_prodEnc₁ $d)))
       $(← rtN ih b (← `(Prod.snd $x)) (← `(Nat.lt_of_le_of_lt ExactJSON.Derive.depth_prodEnc₂ $d))))
-
-def validN (ih : Term) : Nest → Term → Term → TermElabM Term
-  | .self, x, d => `($ih $x $d)
-  | .closed, x, _ => `(ExactJSON.LawfulValue.toValue_valid $x)
-  | .array n, _, d => do
-    let y ← fresh `y
-    let hy ← fresh `hy
-    `(ExactJSON.Derive.valid_arrEnc fun $y $hy =>
-      $(← validN ih n y (← `(Nat.lt_of_le_of_lt (ExactJSON.Derive.depth_arrEnc $hy) $d))))
-  | .list n, _, d => do
-    let y ← fresh `y
-    let hy ← fresh `hy
-    `(ExactJSON.Derive.valid_listEnc fun $y $hy =>
-      $(← validN ih n y (← `(Nat.lt_of_le_of_lt (ExactJSON.Derive.depth_listEnc $hy) $d))))
-  | .option n, _, d => do
-    let y ← fresh `y
-    let hy ← fresh `hy
-    `(ExactJSON.Derive.valid_optEnc fun $y $hy =>
-      $(← validN ih n y (← `(Nat.lt_of_le_of_lt (ExactJSON.Derive.depth_optEnc $hy) $d))))
-  | .prod a b, x, d => do
-    `(ExactJSON.Derive.valid_prodEnc
-      $(← validN ih a (← `(Prod.fst $x)) (← `(Nat.lt_of_le_of_lt ExactJSON.Derive.depth_prodEnc₁ $d)))
-      $(← validN ih b (← `(Prod.snd $x)) (← `(Nat.lt_of_le_of_lt ExactJSON.Derive.depth_prodEnc₂ $d))))
 
 def coverN (ih ihk : Term) : Nest → Term → Term → TermElabM Term
   | .self, x, d => `($ih $x $d)
@@ -1929,16 +1926,6 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
       let b ← fresh `b
       let hb ← fresh `hb
       `(ExactJSON.Derive.opt_map_of fun $b $hb => $(← rtN ih n b (← depthSome hb)))
-  let entryValid (f : Fld) (acc : Term) (depth : TermElabM Term) (depthSome : Term → TermElabM Term) (t : Term) :
-      TermElabM Term :=
-    match f.nestAt, f.optional with
-    | none, true => `(ExactJSON.Derive.AllValid.map ExactJSON.LawfulValue.toValue_valid $acc $t)
-    | none, false => `(ExactJSON.Derive.AllValid.some (ExactJSON.LawfulValue.toValue_valid $acc) $t)
-    | some n, false => do `(ExactJSON.Derive.AllValid.some $(← validN ih n acc (← depth)) $t)
-    | some n, true => do
-      let b ← fresh `b
-      let hb ← fresh `hb
-      `(ExactJSON.Derive.AllValid.map_of (fun $b $hb => $(← validN ih n b (← depthSome hb))) $t)
   let keepsSelf ← `(fun $w => ($auxPart $w).null_iff)
   let entryCover (f : Fld) (acc : Term) (depth : TermElabM Term) (depthSome : Term → TermElabM Term) :
       TermElabM Term :=
@@ -1956,7 +1943,7 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
     for i in order.reverse do
       t ← `(ExactJSON.Derive.CoverSlots.cons $(← entryCover fields[i]! (accOf i) (depth i) (depthSome i)) $t)
     return t
-  let mkCmds (iff rt viewPart viewMax valid : Term) : TermElabM (Array Command) := do
+  let mkCmds (iff rt viewPart viewMax : Term) : TermElabM (Array Command) := do
     return #[
       ← `(theorem $auxIff:ident $binders:bracketedBinder* ($x : $(ps.indType)) ($w : ExactJSON.Value) :
         ExactJSON.fromValue? $w = .ok $x ↔ ExactJSON.FromValue.view (α := $(ps.indType)) $w = ExactJSON.toValue $x :=
@@ -1969,8 +1956,7 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
         fromValue_iff := $auxIff
         view_toValue := fun $x => ($auxIff $x _).mp ($auxRT $x)
         view_part := $auxPart
-        view_max := $viewMax
-        toValue_valid := $valid)]
+        view_max := $viewMax)]
   let idView ← `(id)
   let viewSelfT ← `(ExactJSON.FromValue.view (α := $(ps.indType)))
   if isStructure env declName then
@@ -1986,7 +1972,6 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
       let b ← applyTo lam (order.map (access[·]!))
       let none' : TermElabM Term := `(rfl)
       let reads ← readsTerm lam order (fun i => entryFact fields[i]! access[i]! none' fun _ => none') (access[·]!)
-      let valid ← allValidTerm order fun i t => entryValid fields[i]! access[i]! none' (fun _ => none') t
       let r ← readerTerm fields lam (fun _ => `(ExactJSON.fromValue?)) order
       let es ← order.mapM fun i => entryTerm auxTo false fields[i]! access[i]!
       let views ← viewChain fields lam ps.indType order idView
@@ -1998,12 +1983,10 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
       let iff ← `(⟨fun $h => by $(← seqOf fwd), fun $hw => by $(← seqOf bwd)⟩)
       let rt ← `(ExactJSON.Derive.decodeFields_record (name := $name) (schema := $schema) (es := [$es,*]) (r := $r)
         (b := $b) $sorted $fits $reads)
-      let validT ← `(fun $x => ExactJSON.Derive.valid_record (schema := $schema) $sorted $valid)
       let viewPart ← `(fun $w => ExactJSON.Derive.keepWith_partBelow $(← chainPart none fields order))
       let viewMax ← `(fun $x => ExactJSON.Derive.record_covers (schema := $schema) (es := [$es,*]) (views := $views)
-        (ExactJSON.nodup_of_increase $sorted)
-        $(← chainCover fields order (access[·]!) (fun _ => `(rfl)) (fun _ _ => `(rfl))))
-      return ← mkCmds iff rt viewPart viewMax validT
+        $sorted $(← chainCover fields order (access[·]!) (fun _ => `(rfl)) (fun _ _ => `(rfl))))
+      return ← mkCmds iff rt viewPart viewMax
     let ctor := (← ctorsOf indVal)[0]!
     let vars ← fields.mapM fun _ => fresh `a
     let pat ← ctorPattern indVal ctor vars
@@ -2017,11 +2000,11 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
     let vstep ← `(fun $self $sv => ExactJSON.Value.keepWith $(← viewChain fields lam ps.indType order self) $sv)
     let views ← viewChain fields lam ps.indType order view
     let depth (i : Nat) : TermElabM Term := do
-      `(ExactJSON.Derive.depth_record $fits $(← memTerm (order.idxOf i)))
+      `(ExactJSON.Derive.depth_record $sorted $fits $(← memTerm (order.idxOf i)))
     let depthSome (i : Nat) (hb : Term) : TermElabM Term := do
-      `(ExactJSON.Derive.depth_record $fits (ExactJSON.Derive.mem_of_map_some $hb $(← memTerm (order.idxOf i))))
+      `(ExactJSON.Derive.depth_record $sorted $fits
+        (ExactJSON.Derive.mem_of_map_some $hb $(← memTerm (order.idxOf i))))
     let reads ← readsTerm lam order (fun i => entryFact fields[i]! acc[i]! (depth i) (depthSome i)) (acc[·]!)
-    let valid ← allValidTerm order fun i t => entryValid fields[i]! acc[i]! (depth i) (depthSome i) t
     let unfoldTac ← `(tactic| rw [$unfold:ident])
     let fwd ← recordForward fields order lawfulOf name schema views sorted
       (← `(ExactJSON.Derive.decodeFields_ok (name := $name) (schema := $schema) (r := $r) (v := $w) $h)) pure #[unfoldTac]
@@ -2039,10 +2022,6 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
         rw [$unfold:ident] at $ih:ident ⊢
         exact ExactJSON.Derive.decodeFields_record (name := $name) (schema := $schema) (es := [$es,*]) (r := $r)
           (b := $b) $sorted $fits $reads) $x)
-    let validT ← `(ExactJSON.Derive.valid_of_depth $auxTo (fun $a $ih => match $a:ident with
-      | $pat:term => by
-        rw [$unfold:ident] at $ih:ident ⊢
-        exact ExactJSON.Derive.valid_record (schema := $schema) $sorted $valid))
     let pself ← fresh `self
     let pv ← fresh `v
     let ph ← fresh `h
@@ -2058,9 +2037,9 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
           exact fun $cu $chu => by
             rw [$auxViewEq:ident $cu]
             exact ExactJSON.Derive.record_covers (schema := $schema) (es := [$es,*]) (views := $viewsM)
-              (ExactJSON.nodup_of_increase $sorted) $(← chainCover fields order (acc[·]!) depth depthSome) $cu $chu)
+              $sorted $(← chainCover fields order (acc[·]!) depth depthSome) $cu $chu)
       $x)
-    return ← mkCmds iff rt viewPart viewMax validT
+    return ← mkCmds iff rt viewPart viewMax
   let ctors ← ctorsOf indVal
   let wf := isWF env indVal (ctors.flatMap (·.fields))
   let sorted := sortByKey ctors (·.tag)
@@ -2069,10 +2048,11 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
   let accOf (vars : Array Ident) (i : Nat) : Term := ⟨vars[i]!.raw⟩
   let mem (ctor : Ctor) (i : Nat) : TermElabM Term := memTerm ((keyOrder ctor.fields).idxOf i)
   let depthOf (ctor : Ctor) (i : Nat) : TermElabM Term := do
-    `(ExactJSON.Derive.depth_ofTag_record $(← fitsTerm ctor.fields (keyOrder ctor.fields)) $(← mem ctor i))
+    `(ExactJSON.Derive.depth_ofTag_record $(← keysSorted (sortedKeys ctor.fields))
+      $(← fitsTerm ctor.fields (keyOrder ctor.fields)) $(← mem ctor i))
   let depthSomeOf (ctor : Ctor) (i : Nat) (hb : Term) : TermElabM Term := do
-    `(ExactJSON.Derive.depth_ofTag_record $(← fitsTerm ctor.fields (keyOrder ctor.fields))
-      (ExactJSON.Derive.mem_of_map_some $hb $(← mem ctor i)))
+    `(ExactJSON.Derive.depth_ofTag_record $(← keysSorted (sortedKeys ctor.fields))
+      $(← fitsTerm ctor.fields (keyOrder ctor.fields)) (ExactJSON.Derive.mem_of_map_some $hb $(← mem ctor i)))
   let readField : Fld → TermElabM Term := readerOf ⟨decode⟩
   let unfoldPre (c : Ctor) (hyps : Array Ident) (goal : Bool := true) : TermElabM (Array (TSyntax `tactic)) := do
     if !wf then return #[]
@@ -2099,14 +2079,8 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
         (accOf vars)))
     let decoded ← `(tactic| exact ExactJSON.Derive.decodeTagged_ofTag (alts := [$alts,*]) (n := $(strLit ctor.tag))
       (p := $(← ctorPayload auxTo false ctor vars)) (alt := $(← decodeAltBody ctor readField))
-      (by exact ExactJSON.nodup_of_increase $hn) (by exact $(← memTerm j)) $payload)
+      (by exact ExactJSON.Derive.nodup_of_increase $hn) (by exact $(← memTerm j)) $payload)
     `(by $(← seqOf ((← unfoldPre ctor #[ih]) ++ #[decoded])))
-  let validity (ctor : Ctor) (vars : Array Ident) : TermElabM Term := do
-    let t ← `(ExactJSON.Derive.valid_ofTag (ExactJSON.Derive.valid_record (schema := $(← schemaTerm ctor.fields))
-      $(← keysSorted (sortedKeys ctor.fields))
-      $(← allValidTerm (keyOrder ctor.fields) fun i t =>
-        entryValid ctor.fields[i]! (accOf vars i) (depthOf ctor i) (depthSomeOf ctor i) t)))
-    if wf then `(by $(← seqOf ((← unfoldPre ctor #[ih]) ++ #[← `(tactic| exact $t)]))) else pure t
   let altForward (c : Ctor) : TermElabM Term := do
     let p ← fresh `p
     let a ← fresh `a
@@ -2140,7 +2114,8 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
     let perAlt ← `(fun $p $hp => by $(← seqOf tacs))
     let core ← `(ExactJSON.Derive.decodeTagged_of_view (alts := $altsList) (views := $viewsList) (k := $(strLit c.tag))
       (alt := $(← decodeAltBody c readField)) (f := $(← payloadView c ps.indType selfView))
-      (q := $(← ctorPayload auxTo false c vars)) (ExactJSON.nodup_of_increase $hn) rfl $(← memTerm j) $(← memTerm j) $hw
+      (q := $(← ctorPayload auxTo false c vars)) (ExactJSON.Derive.nodup_of_increase $hn) rfl $(← memTerm j)
+      $(← memTerm j) $hw
       $perAlt)
     if wf then `(by $(← seqOf ((← unfoldPre c #[hw] false) ++ #[← `(tactic| exact $core)]))) else pure core
   let viewSelfM : Term := if indVal.isRec then viewSelfT else idView
@@ -2148,13 +2123,11 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
   let ctorCover (c : Ctor) (vars : Array Ident) : TermElabM Term := do
     let j := (sorted.findIdx? (·.name == c.name)).getD 0
     `(ExactJSON.Derive.ofTag_covers (views := $viewsListM) (k := $(strLit c.tag))
-      (f := $(← payloadView c ps.indType viewSelfM)) (ExactJSON.nodup_of_increase $hn) $(← memTerm j)
-      (ExactJSON.Derive.record_covers (schema := $(← schemaTerm c.fields))
-        (ExactJSON.nodup_of_increase $(← keysSorted (sortedKeys c.fields)))
+      (f := $(← payloadView c ps.indType viewSelfM)) (ExactJSON.Derive.nodup_of_increase $hn) $(← memTerm j)
+      (ExactJSON.Derive.record_covers (schema := $(← schemaTerm c.fields)) $(← keysSorted (sortedKeys c.fields))
         $(← chainCover c.fields (keyOrder c.fields) (accOf vars) (depthOf c) (depthSomeOf c))))
   let mut maxAlts := #[]
   let mut rtAlts := #[]
-  let mut vAlts := #[]
   let mut bwdAlts := #[]
   let mut boolAlts := #[]
   for ctor in ctors do
@@ -2170,7 +2143,6 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
       maxAlts := maxAlts.push (← `(matchAltExpr| | $pat:term => by $(← seqOf ((← unfoldPre ctor #[ih]) ++ #[fin]))))
     else
       maxAlts := maxAlts.push (← `(matchAltExpr| | $pat:term => $(← ctorCover ctor vars)))
-    vAlts := vAlts.push (← `(matchAltExpr| | $pat:term => $(← validity ctor vars)))
     bwdAlts := bwdAlts.push (← `(matchAltExpr| | $pat:term, $hw:ident => $(← ctorBackward ctor vars)))
     let boolProof ← `(by $(← seqOf ((← unfoldPre ctor #[]) ++
       #[← `(tactic| exact ExactJSON.Derive.ofTag_ne_boolean _ _)])))
@@ -2190,30 +2162,29 @@ def mkLawfulValueCmds (declName : Name) : TermElabM (Array Command) := do
   let body ← `(⟨fun $h => ExactJSON.Derive.decodeTagged_sound (alts := $altsList) (views := $viewsList) $altsView $x $w $h,
     fun $hw => match $x:ident, $hw:ident with $bwdAlts:matchAlt*⟩)
   if !indVal.isRec then
-    let iff ← `(have $hn : ExactJSON.keysIncrease $names = true := $hnProof
+    let iff ← `(have $hn : ExactJSON.Derive.keysIncrease $names = true := $hnProof
       $body)
-    let rt ← `(have $hn : ExactJSON.keysIncrease $names = true := $hnProof
+    let rt ← `(have $hn : ExactJSON.Derive.keysIncrease $names = true := $hnProof
       match $x:ident with $rtAlts:matchAlt*)
     let pw ← fresh `w
     let partT ← `(fun $pw => $(← sumPart none pw))
-    let maxT ← `(fun $x => have $hn : ExactJSON.keysIncrease $names = true := $hnProof
+    let maxT ← `(fun $x => have $hn : ExactJSON.Derive.keysIncrease $names = true := $hnProof
       (match $x:ident with $maxAlts:matchAlt* : ExactJSON.Derive.Covers (ExactJSON.toValue $x) $viewSelfT))
-    return ← mkCmds iff rt partT maxT (← `(fun $x => match $x:ident with $vAlts:matchAlt*))
-  let iff ← `(have $hn : ExactJSON.keysIncrease $names = true := $hnProof
+    return ← mkCmds iff rt partT maxT
+  let iff ← `(have $hn : ExactJSON.Derive.keysIncrease $names = true := $hnProof
     ExactJSON.Derive.fix_iff $auxStep $(← viewStepTerm sorted ps.indType) $auxTo
       (fun $a => ExactJSON.NotNull.toValue_ne_null $a) (fun $a => match $a:ident with $boolAlts:matchAlt*)
       (fun $decode $view $ihv $ihk $x $w => $body) (fun _ => ExactJSON.Derive.keeps_keepWith _) $x $w)
-  let rt ← `(have $hn : ExactJSON.keysIncrease $names = true := $hnProof
+  let rt ← `(have $hn : ExactJSON.Derive.keysIncrease $names = true := $hnProof
     ExactJSON.Derive.fix_ok $auxStep $auxTo (fun $decode $a $ih => match $a:ident with $rtAlts:matchAlt*) $x)
   let pself ← fresh `self
   let pv ← fresh `v
   let ph ← fresh `h
   let viewPart ← `(ExactJSON.Derive.fixView_part (step := $(← viewStepTerm sorted ps.indType))
     (fun $pself $pv $ph => $(← sumPart (some ph) pv)))
-  let maxT ← `(fun $x => have $hn : ExactJSON.keysIncrease $names = true := $hnProof
+  let maxT ← `(fun $x => have $hn : ExactJSON.Derive.keysIncrease $names = true := $hnProof
     ExactJSON.Derive.covers_of_depth $auxTo $viewSelfT (fun $a $ih => match $a:ident with $maxAlts:matchAlt*) $x)
   return ← mkCmds iff rt viewPart maxT
-    (← `(ExactJSON.Derive.valid_of_depth $auxTo (fun $a $ih => match $a:ident with $vAlts:matchAlt*)))
 
 def jsonClasses : Array Name := #[``ToValue, ``FromValue, ``LawfulValue]
 

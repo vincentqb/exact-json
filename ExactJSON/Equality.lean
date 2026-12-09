@@ -17,7 +17,7 @@ def beq : Value → Value → Bool
   | .decimal a, .decimal b => a == b
   | .boolean a, .boolean b => a == b
   | .array ⟨as⟩, .array ⟨bs⟩ => beqItems as bs
-  | .table ⟨as⟩, .table ⟨bs⟩ => beqMembers as bs
+  | .table as, .table bs => beqMembers as bs
   | _, _ => false
 
 def beqItems : List Value → List Value → Bool
@@ -25,9 +25,9 @@ def beqItems : List Value → List Value → Bool
   | a :: as, b :: bs => beq a b && beqItems as bs
   | _, _ => false
 
-def beqMembers : List (String × Value) → List (String × Value) → Bool
-  | [], [] => true
-  | (k, a) :: as, (l, b) :: bs => k == l && beq a b && beqMembers as bs
+def beqMembers {lo lo' : Option String} : Members lo → Members lo' → Bool
+  | .nil, .nil => true
+  | .cons k _ a as, .cons l _ b bs => k == l && beq a b && beqMembers as bs
   | _, _ => false
 
 end
@@ -43,8 +43,8 @@ private theorem eq_of_beq : (a b : Value) → Value.beq a b = true → a = b
   | .array ⟨xs⟩, b, h => by
     rcases b with _ | _ | _ | _ | _ | ⟨⟨ys⟩⟩ | _ <;> simp [Value.beq] at h
     rw [eq_of_beqItems xs ys h]
-  | .table ⟨xs⟩, b, h => by
-    rcases b with _ | _ | _ | _ | _ | _ | ⟨⟨ys⟩⟩ <;> simp [Value.beq] at h
+  | .table xs, b, h => by
+    rcases b with _ | _ | _ | _ | _ | _ | ys <;> simp [Value.beq] at h
     rw [eq_of_beqMembers xs ys h]
 
 private theorem eq_of_beqItems : (xs ys : List Value) → Value.beqItems xs ys = true → xs = ys
@@ -54,12 +54,13 @@ private theorem eq_of_beqItems : (xs ys : List Value) → Value.beqItems xs ys =
     simp only [Value.beqItems, Bool.and_eq_true] at h
     rw [eq_of_beq x y h.1, eq_of_beqItems xs ys h.2]
 
-private theorem eq_of_beqMembers : (xs ys : List (String × Value)) → Value.beqMembers xs ys = true → xs = ys
-  | [], ys, h => by cases ys <;> simp_all [Value.beqMembers]
-  | _ :: _, [], h => by simp [Value.beqMembers] at h
-  | (k, x) :: xs, (l, y) :: ys, h => by
+private theorem eq_of_beqMembers {lo : Option String} : (xs ys : Members lo) → Value.beqMembers xs ys = true → xs = ys
+  | .nil, ys, h => by cases ys <;> simp_all [Value.beqMembers]
+  | .cons .., .nil, h => by simp [Value.beqMembers] at h
+  | .cons k _ x xs, .cons l _ y ys, h => by
     simp only [Value.beqMembers, Bool.and_eq_true, beq_iff_eq] at h
-    rw [h.1.1, eq_of_beq x y h.1.2, eq_of_beqMembers xs ys h.2]
+    obtain ⟨⟨rfl, hxy⟩, hr⟩ := h
+    rw [eq_of_beq x y hxy, eq_of_beqMembers xs ys hr]
 
 end
 
@@ -74,7 +75,7 @@ private theorem beq_self : (a : Value) → Value.beq a a = true
   | .array ⟨xs⟩ => by
     simp only [Value.beq]
     exact beqItems_self xs
-  | .table ⟨xs⟩ => by
+  | .table xs => by
     simp only [Value.beq]
     exact beqMembers_self xs
 
@@ -84,9 +85,9 @@ private theorem beqItems_self : (xs : List Value) → Value.beqItems xs xs = tru
     simp only [Value.beqItems, Bool.and_eq_true]
     exact ⟨beq_self x, beqItems_self xs⟩
 
-private theorem beqMembers_self : (xs : List (String × Value)) → Value.beqMembers xs xs = true
-  | [] => rfl
-  | (_, x) :: xs => by
+private theorem beqMembers_self {lo : Option String} : (xs : Members lo) → Value.beqMembers xs xs = true
+  | .nil => rfl
+  | .cons _ _ x xs => by
     simp only [Value.beqMembers, Bool.and_eq_true, beq_self_eq_true, true_and]
     exact ⟨beq_self x, beqMembers_self xs⟩
 

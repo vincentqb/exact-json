@@ -2,13 +2,15 @@ module
 
 public import ExactJSON.Canonical
 public import ExactJSON.Utf8
+public import ExactJSON.ValueLaws
 
 /-!
 What the readers of other formats, those of `yaml/` and `toml/`, share. Each reads the characters of a UTF-8 text by
 a function for each relation, within a bound on the depth of the value, and refuses a text at the byte offset of what
 it concerns (`ReadError.atRest`). What a function leaves of its input is a `Rest`; `readUtf8` reads the bytes as a
-text, and reads exactly what the format's relations hold when the reader of the text does (`readUtf8_iff`). The last
-lemmas bound the depth of an array or a table by its items' or its members', and tell members apart by their keys.
+text, and reads exactly what the format's relations hold when the reader of the text does (`readUtf8_iff`). The readers
+bound a value's depth by its items' or its members', and tell members apart by their keys, by the lemmas of
+`ExactJSON.ValueLaws`, which this module imports.
 -/
 
 @[expose] public section
@@ -61,56 +63,5 @@ theorem readUtf8_iff {text : List Char → Except ReadError Value} {Text : List 
     readUtf8 b text = .ok v ↔ (∃ s, String.fromUTF8? b = some s ∧ Text s.toList v) ∧ v.depth ≤ d := by
   unfold readUtf8
   cases String.fromUTF8? b <;> simp [h]
-
-/-! ### Depth and keys -/
-
-theorem itemsDepth_le {d : Nat} {xs : List Value} (h : ∀ x ∈ xs, x.depth ≤ d) : itemsDepth xs ≤ d := by
-  induction xs with
-  | nil => exact Nat.zero_le _
-  | cons y xs ih =>
-    simp only [itemsDepth]
-    exact Nat.max_le.mpr ⟨h y List.mem_cons_self, ih fun x hx => h x (List.mem_cons_of_mem _ hx)⟩
-
-theorem membersDepth_le {d : Nat} {ms : List (String × Value)} (h : ∀ m ∈ ms, m.2.depth ≤ d) :
-    membersDepth ms ≤ d := by
-  induction ms with
-  | nil => exact Nat.zero_le _
-  | cons m ms ih =>
-    obtain ⟨k, v⟩ := m
-    simp only [membersDepth]
-    exact Nat.max_le.mpr ⟨h (k, v) List.mem_cons_self, ih fun m hm => h m (List.mem_cons_of_mem _ hm)⟩
-
-theorem le_itemsDepth {xs : List Value} {x : Value} (h : x ∈ xs) : x.depth ≤ itemsDepth xs := by
-  induction xs with
-  | nil => cases h
-  | cons y xs ih =>
-    simp only [itemsDepth]
-    rcases List.mem_cons.mp h with rfl | h
-    · exact Nat.le_max_left _ _
-    · exact Nat.le_trans (ih h) (Nat.le_max_right _ _)
-
-theorem le_membersDepth {ms : List (String × Value)} {m : String × Value} (h : m ∈ ms) :
-    m.2.depth ≤ membersDepth ms := by
-  induction ms with
-  | nil => cases h
-  | cons p ms ih =>
-    obtain ⟨k, v⟩ := p
-    simp only [membersDepth]
-    rcases List.mem_cons.mp h with rfl | h
-    · exact Nat.le_max_left _ _
-    · exact Nat.le_trans (ih h) (Nat.le_max_right _ _)
-
-theorem eq_of_mem_of_key {β : Type} {l : List (String × β)} (h : (l.map (·.1)).Nodup) :
-    ∀ {a b : String × β}, a ∈ l → b ∈ l → a.1 = b.1 → a = b := by
-  induction l with
-  | nil => intro a b ha; cases ha
-  | cons x l ih =>
-    intro a b ha hb hab
-    simp only [List.map_cons, List.nodup_cons, List.mem_map, not_exists, not_and] at h
-    rcases List.mem_cons.mp ha with rfl | ha' <;> rcases List.mem_cons.mp hb with rfl | hb'
-    · rfl
-    · exact absurd hab.symm (h.1 b hb')
-    · exact absurd hab (h.1 a ha')
-    · exact ih h.2 ha' hb' hab
 
 end ExactJSON
