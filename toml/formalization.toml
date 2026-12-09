@@ -9,8 +9,9 @@ headers of arrays of tables, with white space, comments and blank lines; keys ba
 that are strings, basic or literal, on one line or many; integers in base 2, 8, 10 or 16; floats; booleans; \
 offset and local date-times, local dates and local times; arrays; and inline tables, across lines, with a comma \
 after their last pair allowed. It holds a table: a string is a string; an integer an integer, of any size; a \
-float the exact decimal it writes, as ExactJSON reads a JSON number; a boolean a boolean; a date-time the \
-string that ExactJSON's DateTime.text writes for it, as ExactJSON's codec of DateTime writes it; an array an \
+float the exact decimal it writes, as ExactJSON reads a JSON number; a boolean a boolean; a date-time, as \
+ExactJSON's one grammar of dates and times reads it (DateTime.read?), the string that ExactJSON's DateTime.text \
+writes for it, as ExactJSON's codec of DateTime writes it; an array an \
 array; and a table a table, with its members in key order. The functions and relations follow TOML 1.1.0's \
 ABNF, and build follows the specification's rules on keys and tables: no key is defined twice, no table is \
 defined twice, dotted keys make tables whose key/value pairs are all under one header, inline tables and arrays \

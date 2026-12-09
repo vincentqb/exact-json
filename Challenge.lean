@@ -322,7 +322,8 @@ theorem lines_reset {ε : Type v} {β : Type w} (r : ByteReader.{u} ε β) (p : 
     (FramedReader.outputs r.lines.step r.lines.start (p ++ [10])).1 = r.lines.start := by
   sorry
 
-theorem dateTime_parse (s : String) (d : DateTime) : DateTime.parse? s = some d ↔ d.text = s := by
+theorem dateTime_parse (s : String) (d : DateTime) :
+    DateTime.parse? s = some d ↔ DateTime.read? s.toList = some (d, []) ∧ d.text = s := by
   sorry
 
 theorem codec_localDate : ExactCodec (fun d : LocalDate => Value.string d.text) := by

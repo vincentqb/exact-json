@@ -47,7 +47,9 @@ and pairs, write the shapes their examples state, see the keys their examples st
 lawful; a derived sum writes a constructor as a table of one key, its name, holding the table of its \
 arguments, each under its name, so a constructor without arguments is a table of its name holding an empty \
 table, and a derived sum is read as a record of records; and dates and times are written in one RFC 3339 form \
-each and read in that form only."""
+each and read in that form only, the canonical texts of the one grammar of dates and times that every format \
+reads them by (DateTime.read?): RFC 3339's, with a space or a lowercase t or z, and with the local forms and \
+the optional seconds of TOML 1.1.0."""
 authors = ["Vincent Quenneville-Bélair"]
 license = "none yet: the repository has no LICENSE file"
 responsible_maintainers = ["Vincent Quenneville-Bélair"]
@@ -996,7 +998,9 @@ source = "headline"
 lean = "ExactJSON.dateTime_parse"
 module = "Challenge"
 status = "proved"
-note = "A date or time parses from exactly its one RFC 3339 form."
+note = """
+A date or time parses from exactly its one RFC 3339 form, which the one grammar of dates and times \
+(DateTime.read?) reads as the same date or time: parsing is that grammar kept to the canonical texts."""
 
 [[alignment.statements]]
 source = "headline"

@@ -12,7 +12,8 @@ the expressions define, by the rules of the specification's text on keys and tab
 
 A TOML text holds a table. A string is read as a string; an integer as an integer, of any size; a float as the
 decimal number it writes, exactly; a boolean as a boolean; an offset date-time, a local date-time, a local date or a
-local time as the string that `DateTime.text` writes for it, a fraction of a second cut after nine digits; an array
+local time, as ExactJSON's one grammar of dates and times reads it (`DateTime.read?`), as the string that
+`DateTime.text` writes for it; an array
 as an array; and a table, inline or not, as a table, its members sorted by key. A newline in a multi-line string is
 read as a line feed. Refused: the floats `inf` and `nan`, which no value holds; a byte order mark, which the ABNF
 does not allow; and a dotted key that extends a table that a header made for a table under it (`[a.b.c]`, then
@@ -302,79 +303,6 @@ def decimal? (s : List Char) : Option (Value × List Char) := do
     | [] => some (none, [])
   return (Rfc8259.numberOf (sign s).1 whole fraction exponent, r)
 
-/-! ### Dates and times -/
-
-/-- The value of the decimal digits `ds`; none when one is not a digit. -/
-def decimalDigits? (ds : List Char) : Option Nat :=
-  if ds.all Char.isDigit then some (Rfc8259.digitsValue ds) else none
-
-/-- full-date at the head of `s`, a valid date: the date and the rest. -/
-def fullDate? : List Char → Option (LocalDate × List Char)
-  | y₁ :: y₂ :: y₃ :: y₄ :: '-' :: m₁ :: m₂ :: '-' :: d₁ :: d₂ :: r =>
-    match decimalDigits? [y₁, y₂, y₃, y₄], decimalDigits? [m₁, m₂], decimalDigits? [d₁, d₂] with
-    | some year, some month, some day =>
-      if v : LocalDate.Valid year month day then some (⟨year, month, day, v⟩, r) else none
-    | _, _, _ => none
-  | _ => none
-
-/-- The nanoseconds of the digits of a fraction of a second (time-secfrac): its first nine digits. -/
-def nanoseconds (ds : List Char) : Nat := Rfc8259.digitsValue ((ds ++ List.replicate 9 '0').take 9)
-
-/-- `":" time-second [ time-secfrac ]` at the head of `s`, when it is there: the seconds, the nanoseconds and the
-rest; else 0, 0 and `s`. -/
-def seconds (s : List Char) : Nat × Nat × List Char :=
-  match s with
-  | ':' :: a :: b :: r =>
-    match decimalDigits? [a, b], r with
-    | some second, '.' :: c :: t =>
-      if c.isDigit then (second, nanoseconds (c :: t.takeWhile Char.isDigit), t.dropWhile Char.isDigit)
-      else (second, 0, r)
-    | some second, _ => (second, 0, r)
-    | none, _ => (0, 0, s)
-  | _ => (0, 0, s)
-
-/-- partial-time at the head of `s`, a valid time: the time, its seconds 0 when they are left out, and the rest. -/
-def partialTime? : List Char → Option (LocalTime × List Char)
-  | h₁ :: h₂ :: ':' :: m₁ :: m₂ :: r =>
-    match decimalDigits? [h₁, h₂], decimalDigits? [m₁, m₂] with
-    | some hour, some minute =>
-      if v : LocalTime.Valid hour minute (seconds r).1 (seconds r).2.1 then
-        some (⟨hour, minute, (seconds r).1, (seconds r).2.1, v⟩, (seconds r).2.2)
-      else none
-    | _, _ => none
-  | _ => none
-
-/-- time-offset at the head of `s`: `Z` or `z`, or a sign, hours and minutes (time-numoffset); the offset in minutes,
-and the rest. -/
-def timeOffset? : List Char → Option (Int × List Char)
-  | 'Z' :: r => some (0, r)
-  | 'z' :: r => some (0, r)
-  | c :: h₁ :: h₂ :: ':' :: m₁ :: m₂ :: r =>
-    if c == '+' || c == '-' then
-      match decimalDigits? [h₁, h₂], decimalDigits? [m₁, m₂] with
-      | some hours, some minutes =>
-        if hours ≤ 23 ∧ minutes ≤ 59 then
-          some ((if c == '-' then -1 else 1) * ((hours * 60 + minutes : Nat) : Int), r)
-        else none
-      | _, _ => none
-    else none
-  | _ => none
-
-/-- date-time at the head of `s`: a full date, then `T`, `t` or a space and a partial time, then a time offset, the
-last two each optional (offset-date-time, local-date-time, local-date); or a partial time (local-time). The
-date-time and the rest. -/
-def dateTime? (s : List Char) : Option (DateTime × List Char) :=
-  match fullDate? s with
-  | some (d, c :: r) =>
-    match (if c == 'T' || c == 't' || c == ' ' then partialTime? r else none) with
-    | some (t, u) =>
-      match timeOffset? u with
-      | some (o, w) => if h : o.natAbs < 24 * 60 then some (.offsetDateTime ⟨d, t, o, h⟩, w) else none
-      | none => some (.localDateTime ⟨d, t⟩, u)
-    | none => some (.localDate d, c :: r)
-  | some (d, []) => some (.localDate d, [])
-  | none => (partialTime? s).map fun p => (.localTime p.1, p.2)
-
 /-! ### Scalars -/
 
 /-- A string, boolean, date-time, float or integer at the head of `s` ([val] but for arrays and inline tables): its
@@ -386,7 +314,7 @@ def scalar? (s : List Char) : Option (Value × List Char) :=
   | none, 't' :: 'r' :: 'u' :: 'e' :: r => some (.boolean true, r)
   | none, 'f' :: 'a' :: 'l' :: 's' :: 'e' :: r => some (.boolean false, r)
   | none, _ =>
-    match dateTime? s with
+    match DateTime.read? s with
     | some (d, r) => some (.string d.text, r)
     | none => (prefixed? s).or (decimal? s)
 
