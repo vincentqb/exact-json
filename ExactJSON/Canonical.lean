@@ -121,10 +121,12 @@ def Begins (maxDepth : Nat) (p : ByteArray) : Prop := ∃ rest v, Holds (p ++ re
 structure ReadError where
   offset : Nat
   message : String
+  deriving DecidableEq, Repr
 
 inductive DecodeError where
   | read (error : ReadError)
   | value (message : String)
+  deriving DecidableEq, Repr
 
 /-- Why a part of a framed text, a line of JSON Lines or an element of a JSON text sequence, reads as nothing. -/
 inductive FrameError (ε : Type) where
