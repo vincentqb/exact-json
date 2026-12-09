@@ -1,8 +1,10 @@
 module
 
 import ExactYAML.Solution
+import ExactJSON.ShapesDerived
 import SoftwareChallenge.Tests
 meta import ExactYAML.Solution
+meta import ExactJSON.ShapesDerived
 meta import SoftwareChallenge
 
 open ExactJSON ExactJSON.YAML
@@ -195,6 +197,17 @@ def copies (n : Nat) (s : String) : String := String.join (List.replicate n s)
 #guard readsWithin 3 "a: {b: []}\n" == some "{\"a\":{\"b\":[]}}"
 #guard readsWithin 0 "a\n" == some "\"a\""
 #guard readsWithin 0 "[]\n" == none
+
+/-- What a YAML text decodes to as a point, as the JSON text of the point, or the error. -/
+def point (s : String) : String :=
+  match (decodeRead (read 100 s.toUTF8) : Except DecodeError Example.Point) with
+  | .ok p => encode p
+  | .error e => e.text
+
+-- A derived type decodes from YAML as `decode` decodes it from JSON.
+#guard point "# a point\nx: 1\ny: -2\nlabel: origin\n" == "{\"label\":\"origin\",\"x\":1,\"y\":-2}"
+#guard point "{x: 1, y: -2}\n" == "{\"x\":1,\"y\":-2}"
+#guard point "x: 1\ny: [2]\n" == "y: expected an integer, found array [2]"
 
 /-- What a refusal says of a document outside the subset, or nested deeper than `d`. -/
 def outside (d : Nat) : String :=

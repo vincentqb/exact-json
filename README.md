@@ -41,6 +41,7 @@ text exactly when, by the relations of [`yaml/ExactYAML/Grammar.lean`](yaml/Exac
 value within the bound on depth, and reads every JSON text as ExactJSON does. The relations are a subset of
 YAML 1.2.2: one document of block mappings and sequences, flow collections, literal block scalars and scalars on one
 line, which the core schema resolves; anchors, aliases, tags, `?` keys, keys that are not strings or that repeat,
-and scalars over more than one line are refused. Run the commands above in `yaml/`;
+and scalars over more than one line are refused. A type with a `FromValue` instance, derived ones included, decodes
+from YAML as `decode` decodes it from JSON: `decodeRead (YAML.read maxDepth b)`. Run the commands above in `yaml/`;
 `lake exe exactyaml < input.yaml` writes the JSON text of the value, and `python3 python/crosscheck.py SUITE`
 compares it with the YAML test suite.
