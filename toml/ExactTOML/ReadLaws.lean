@@ -976,22 +976,13 @@ theorem text_complete {d : Nat} {cs : List Char} {v : Value} (h : Text cs v) (hd
 bound. -/
 theorem read_text (maxDepth : Nat) (b : ByteArray) (v : Value) :
     read maxDepth b = .ok v ↔ Holds b v ∧ v.depth ≤ maxDepth := by
-  unfold read
-  constructor
-  · intro h
-    split at h
-    · rename_i s hs
-      split at h
-      · rename_i v' hv
-        cases h
-        obtain ⟨ht, hd⟩ := text_sound hv
-        exact ⟨⟨s, hs, ht⟩, hd⟩
-      · cases h
-    · cases h
-  · rintro ⟨⟨s, hs, ht⟩, hd⟩
-    rw [hs]
-    dsimp only
-    rw [text_complete ht hd]
+  refine readUtf8_iff fun {cs w} => ⟨fun h => ?_, fun ⟨ht, hd⟩ => by rw [text_complete ht hd]; rfl⟩
+  unfold Except.mapError at h
+  split at h
+  · cases h
+  · rename_i hv
+    cases h
+    exact text_sound hv
 
 /-! ### Kills of read_text -/
 

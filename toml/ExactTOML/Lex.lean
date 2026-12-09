@@ -1,6 +1,7 @@
 module
 
 public import ExactTOML.Grammar
+public import ExactJSON.TextReader
 
 /-!
 The lexical functions that the reader runs: each in time linear in what it reads, or about so for the digits of a
@@ -571,9 +572,6 @@ theorem fullDate?_length {s r : List Char} {d : LocalDate} (h : fullDate? s = so
   unfold fullDate? at h
   repeat' split at h
   all_goals (cases h; try (simp only [List.length_cons] <;> omega))
-
-theorem dropWhile_length_le (p : Char → Bool) (l : List Char) : (l.dropWhile p).length ≤ l.length :=
-  (List.dropWhile_suffix (l := l) p).length_le
 
 theorem seconds_length (s : List Char) : (seconds s).2.2.length ≤ s.length := by
   unfold seconds

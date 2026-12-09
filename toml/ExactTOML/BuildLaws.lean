@@ -3,6 +3,7 @@ module
 public import ExactTOML.TableLaws
 public import ExactJSON.ValueLaws
 public import ExactJSON.NumberText
+public import ExactJSON.TextReader
 
 /-!
 What the operations of `build` keep, and how deep they make the table, by `ExactTOML.Grammar` alone.
@@ -92,42 +93,6 @@ theorem depth_table (kind : Kind) (ms : List (String × Node)) :
   rw [Node.toValue]
   rfl
 
-theorem le_itemsDepth {xs : List Value} {x : Value} (h : x ∈ xs) : x.depth ≤ itemsDepth xs := by
-  induction xs with
-  | nil => cases h
-  | cons y xs ih =>
-    simp only [itemsDepth]
-    rcases List.mem_cons.mp h with rfl | h
-    · exact Nat.le_max_left _ _
-    · exact Nat.le_trans (ih h) (Nat.le_max_right _ _)
-
-theorem itemsDepth_le {xs : List Value} {X : Nat} (h : ∀ x ∈ xs, x.depth ≤ X) : itemsDepth xs ≤ X := by
-  induction xs with
-  | nil => exact Nat.zero_le _
-  | cons y xs ih =>
-    simp only [itemsDepth]
-    exact Nat.max_le.mpr ⟨h y List.mem_cons_self, ih fun x hx => h x (List.mem_cons_of_mem _ hx)⟩
-
-theorem le_membersDepth {ms : List (String × Value)} {p : String × Value} (h : p ∈ ms) :
-    p.2.depth ≤ membersDepth ms := by
-  induction ms with
-  | nil => cases h
-  | cons q ms ih =>
-    obtain ⟨k, v⟩ := q
-    simp only [membersDepth]
-    rcases List.mem_cons.mp h with rfl | h
-    · exact Nat.le_max_left _ _
-    · exact Nat.le_trans (ih h) (Nat.le_max_right _ _)
-
-theorem membersDepth_le {ms : List (String × Value)} {X : Nat} (h : ∀ p ∈ ms, p.2.depth ≤ X) :
-    membersDepth ms ≤ X := by
-  induction ms with
-  | nil => exact Nat.zero_le _
-  | cons q ms ih =>
-    obtain ⟨k, v⟩ := q
-    simp only [membersDepth]
-    exact Nat.max_le.mpr ⟨h (k, v) List.mem_cons_self, ih fun p hp => h p (List.mem_cons_of_mem _ hp)⟩
-
 theorem depth_tables_ge {es : List (List (String × Node))} {e : List (String × Node)} (h : e ∈ es) :
     tableDepth e + 2 ≤ (Node.tables es).toValue.depth := by
   rw [Node.toValue]
@@ -209,19 +174,6 @@ theorem keys_replace (ms : List (String × Node)) (k : String) (n : Node) :
   intro p _
   simp only [Function.comp]
   split <;> simp_all
-
-theorem eq_of_mem_of_key {β : Type} {l : List (String × β)} (h : (l.map (·.1)).Nodup) :
-    ∀ {a b : String × β}, a ∈ l → b ∈ l → a.1 = b.1 → a = b := by
-  induction l with
-  | nil => intro a b ha; cases ha
-  | cons x l ih =>
-    intro a b ha hb hab
-    simp only [List.map_cons, List.nodup_cons, List.mem_map, not_exists, not_and] at h
-    rcases List.mem_cons.mp ha with rfl | ha' <;> rcases List.mem_cons.mp hb with rfl | hb'
-    · rfl
-    · exact absurd hab.symm (h.1 b hb')
-    · exact absurd hab (h.1 a ha')
-    · exact ih h.2 ha' hb' hab
 
 theorem tableDepth_replace_ge {ms : List (String × Node)} {k : String} {n : Node} (h : ms.lookup k = some n)
     (n' : Node) : n'.toValue.depth ≤ tableDepth (replace ms k n') :=

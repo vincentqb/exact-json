@@ -3,7 +3,7 @@ module
 public import ExactTOML.Lex
 public import ExactTOML.Table
 public import ExactJSON.Canonical
-public import ExactJSON.Utf8
+public import ExactJSON.TextReader
 
 /-!
 The reader of the TOML texts of `ExactTOML.Grammar`. A function for each relation reads what it relates, within a
@@ -20,16 +20,6 @@ bound, whatever the text.
 @[expose] public section
 
 namespace ExactJSON.TOML
-
-/-- What a function leaves of its input `s₀`: a list no longer than `s₀`. -/
-abbrev Rest (s₀ : List Char) : Type := {r : List Char // r.length ≤ s₀.length}
-
-theorem lex_left {a b i j : Nat} (h : a < b) : Prod.Lex (· < ·) (· < ·) (a, i) (b, j) := Prod.Lex.left _ _ h
-
-theorem lex_right {a b i j : Nat} (h : a ≤ b) (hij : i < j) : Prod.Lex (· < ·) (· < ·) (a, i) (b, j) := by
-  rcases Nat.lt_or_eq_of_le h with h | rfl
-  · exact Prod.Lex.left _ _ h
-  · exact Prod.Lex.right _ hij
 
 /-! ### Why a text is refused -/
 
@@ -348,31 +338,14 @@ def text (d : Nat) (cs : List Char) : Except Fail Value :=
 
 /-! ### Bytes -/
 
-/-- The number of bytes of the UTF-8 encoding of `cs`. -/
-def utf8Length (cs : List Char) : Nat := cs.foldl (fun n c => n + c.utf8Size) 0
-
-/-- The offset of the first byte from `i` on at which `b` stops being UTF-8, after the bytes that `st` holds. -/
-def utf8Stop (b : ByteArray) (i : Nat) (st : Utf8.State) : Nat :=
-  if h : i < b.size then
-    match Utf8.step st b[i] with
-    | none => i
-    | some (st', _) => utf8Stop b (i + 1) st'
-  else i
-termination_by b.size - i
-
 /-- Why `text d cs` refuses `cs`: an error at the byte offset of the rest where it stopped. -/
 def refusal (d : Nat) (cs : List Char) (f : Fail) : ReadError :=
   if cs.head? = some '\uFEFF' then ⟨0, "the text starts with a byte order mark"⟩
-  else ⟨utf8Length cs - utf8Length f.rest, f.problem.message d⟩
+  else .atRest cs f.rest (f.problem.message d)
 
 /-- The value that the bytes `b` hold as a TOML text, read within depth `maxDepth`. -/
 def read (maxDepth : Nat) (b : ByteArray) : Except ReadError Value :=
-  match String.fromUTF8? b with
-  | some s =>
-    match text maxDepth s.toList with
-    | .ok v => .ok v
-    | .error f => .error (refusal maxDepth s.toList f)
-  | none => .error ⟨utf8Stop b 0 .idle, "not UTF-8"⟩
+  readUtf8 b fun cs => (text maxDepth cs).mapError (refusal maxDepth cs)
 
 end ExactJSON.TOML
 
