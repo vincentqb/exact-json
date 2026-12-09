@@ -9,3 +9,4 @@ public import ExactJSON.Framing
 public import ExactJSON.DateTime
 public import ExactJSON.Derive
 public import ExactJSON.Lawful
+public import ExactJSON.TextReader

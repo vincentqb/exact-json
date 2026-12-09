@@ -4,6 +4,7 @@ public import ExactJSON.Codec
 public import ExactJSON.Framing
 public import ExactJSON.DateTime
 public import ExactJSON.ShapesDerived
+public import ExactJSON.Cli
 import ExactJSON.Solution
 
 open ExactJSON
@@ -78,15 +79,6 @@ def lineSlices (b : ByteArray) : Array ByteArray := Id.run do
       out := out.push (b.extract start i)
       start := i + 1
   return out
-
-def readBytes : IO ByteArray := do
-  let stdin ← IO.getStdin
-  let mut bytes := ByteArray.empty
-  repeat
-    let chunk ← stdin.read 65536
-    if chunk.isEmpty then break
-    bytes := bytes ++ chunk
-  return bytes
 
 public section
 
@@ -184,11 +176,11 @@ def main (args : List String) : IO UInt32 := do
       | rest => (false, rest)
     match flags with
     | [] =>
-      if value then finish (((Value.readCanonical maxDepth (← readBytes)).map fun _ => 1).mapError ReadError.text)
+      if value then finish (((Value.readCanonical maxDepth (← readStdin)).map fun _ => 1).mapError ReadError.text)
       else finish (← checkLinesStream maxDepth)
     | ["--as", type] =>
       match typedCheck type with
-      | some check => finish (check value maxDepth (← readBytes))
+      | some check => finish (check value maxDepth (← readStdin))
       | none => do IO.eprint usage; return 2
     | _ => do IO.eprint usage; return 2
   | _ =>
