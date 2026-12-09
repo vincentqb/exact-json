@@ -8,7 +8,8 @@ public section
 
 namespace ExactJSON
 
-theorem dateTime_parse (s : String) (d : DateTime) :
+/-- Parsing is the grammar of dates and times kept to the canonical texts. -/
+private theorem parse?_eq_some (s : String) (d : DateTime) :
     DateTime.parse? s = some d ↔ DateTime.read? s.toList = some (d, []) ∧ d.text = s := by
   constructor
   · intro h
@@ -23,14 +24,18 @@ theorem dateTime_parse (s : String) (d : DateTime) :
   · rintro ⟨hr, rfl⟩
     simp [DateTime.parse?, hr]
 
-private theorem parse?_iff (s : String) (d : DateTime) : DateTime.parse? s = some d ↔ s = d.text :=
-  (dateTime_parse s d).trans ⟨fun h => h.2.symm, fun h => ⟨h ▸ DateTime.read?_text d, h.symm⟩⟩
+theorem dateTime_parse (s : String) (d : DateTime) : DateTime.parse? s = some d ↔ d.text = s :=
+  (parse?_eq_some s d).trans ⟨And.right, fun h => ⟨h ▸ DateTime.read?_text d, h⟩⟩
+
+theorem dateTime_read (s : String) (d : DateTime) :
+    DateTime.parse? s = some d → DateTime.read? s.toList = some (d, []) :=
+  fun h => ((parse?_eq_some s d).mp h).1
 
 private theorem fromValue_dateTime (w : Value) (d : DateTime) :
     (fromValue? w : Except String DateTime) = .ok d ↔ w = .string d.text := by
   cases w with
   | string s =>
-    rw [Value.string.injEq, ← parse?_iff]
+    rw [Value.string.injEq, @eq_comm _ s, ← dateTime_parse]
     show (match DateTime.parse? s with
       | some dt => pure dt
       | none => typeMismatch "a date-time, date or time in canonical RFC 3339 form" (.string s)) = _ ↔ _
@@ -102,7 +107,13 @@ theorem codec_offsetDateTime : ExactCodec (fun dt : OffsetDateTime => Value.stri
 
 theorem dateTime_parse_rejects_none : kill% dateTime_parse (DateTime.parse? := fun _ => none) := by
   intro h
-  cases (h (DateTime.localDate default).text (.localDate default)).mpr ⟨DateTime.read?_text _, rfl⟩
+  cases (h (DateTime.localDate default).text (.localDate default)).mpr rfl
+
+theorem dateTime_read_rejects_constant : kill% dateTime_read (DateTime.parse? := fun _ => some default) := by
+  intro h
+  have h := h "" default rfl
+  rw [String.toList_empty] at h
+  cases h
 
 theorem codec_localDate_rejects_null : kill% codec_localDate (instToValueLocalDate := ⟨fun _ => .null⟩) := by
   intro h
@@ -148,5 +159,8 @@ theorem codec_dateTime_rejects_null : kill% codec_dateTime (instToValueDateTime 
 theorem codec_dateTime_rejects_failure : kill% codec_dateTime (instFromValueDateTime := ⟨fun _ => .error "", id⟩) := by
   intro h
   cases ((h default).2.1 _).mpr rfl
+
+theorem dateTime_read_applies : witness% dateTime_read :=
+  ⟨_, .localDate default, (dateTime_parse _ _).mpr rfl⟩
 
 end ExactJSON
