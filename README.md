@@ -45,3 +45,18 @@ and scalars over more than one line are refused. A type with a `FromValue` insta
 from YAML as `decode` decodes it from JSON: `decodeRead (YAML.read maxDepth b)`. Run the commands above in `yaml/`;
 `lake exe exactyaml < input.yaml` writes the JSON text of the value, and `python3 python/crosscheck.py SUITE`
 compares it with the YAML test suite.
+
+## TOML
+
+[`toml/`](toml) is a fourth package, `exactjson_toml`, with its own challenge,
+[`toml/TOML/Challenge.lean`](toml/TOML/Challenge.lean): a reader of TOML 1.1.0 into ExactJSON values (`read`) that
+reads a text exactly when, by the relations of [`toml/ExactTOML/Grammar.lean`](toml/ExactTOML/Grammar.lean), it holds
+a value within the bound on depth. A TOML text holds a table, its members in key order: an integer is an integer of
+any size; a float is the exact decimal it writes; a date-time, a date or a time is the string that `DateTime.text`
+writes for it; and a newline in a multi-line string is a line feed. Refused: the floats `inf` and `nan`, which no value
+holds; a byte order mark; and a dotted key that extends a table that a header made for a table under it (`b.d = 1`
+under `[a]` after `[a.b.c]`). The values that TOML texts hold within the bound are exactly the valid tables with no
+null in them (`read_values`), so TOML holds fewer values than JSON. A type with a `FromValue` instance decodes from
+TOML as `decode` decodes it from JSON: `decodeRead (TOML.read maxDepth b)`. Run the commands above in `toml/`;
+`lake exe exacttoml < input.toml` writes the JSON text of the table, and `python3 python/crosscheck.py SUITE`
+compares it with toml-test.
