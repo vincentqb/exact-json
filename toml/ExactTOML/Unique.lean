@@ -18,8 +18,8 @@ theorem Key.unique {s r r' : List Char} {ks ks' : List String} (h : Key s ks r) 
     ks = ks' ∧ r = r' := by
   have hn₁ := Nat.le_max_left ks.length ks'.length
   have hn₂ := Nat.le_max_right ks.length ks'.length
-  obtain ⟨ns, hr, e, hns⟩ := keyLoop_complete h hn₁ s (Nat.le_refl _) []
-  obtain ⟨ns', hr', e', hns'⟩ := keyLoop_complete h' hn₂ s (Nat.le_refl _) []
+  obtain ⟨ns, hr, e, hns⟩ := Model.keyLoop_complete h hn₁ s (Nat.le_refl _) []
+  obtain ⟨ns', hr', e', hns'⟩ := Model.keyLoop_complete h' hn₂ s (Nat.le_refl _) []
   rw [e] at e'
   simp only [List.reverse_nil, List.nil_append, Except.ok.injEq, Prod.mk.injEq, Subtype.mk.injEq] at e'
   obtain ⟨rfl, rfl⟩ := e'
@@ -27,8 +27,8 @@ theorem Key.unique {s r r' : List Char} {ks ks' : List String} (h : Key s ks r) 
 
 /-- A value holds at most one value and leaves one rest. -/
 theorem Val.unique {s r r' : List Char} {v v' : Value} (h : Val s v r) (h' : Val s v' r') : v = v' ∧ r = r' := by
-  obtain ⟨hr, e⟩ := val_complete h (Nat.le_max_left v.depth v'.depth) s (Nat.le_refl _)
-  obtain ⟨hr', e'⟩ := val_complete h' (Nat.le_max_right v.depth v'.depth) s (Nat.le_refl _)
+  obtain ⟨hr, e⟩ := Model.val_complete h (Nat.le_max_left v.depth v'.depth) s (Nat.le_refl _)
+  obtain ⟨hr', e'⟩ := Model.val_complete h' (Nat.le_max_right v.depth v'.depth) s (Nat.le_refl _)
   rw [e] at e'
   simp only [Except.ok.injEq, Prod.mk.injEq, Subtype.mk.injEq] at e'
   exact e'
@@ -40,8 +40,8 @@ theorem Values.unique {s r r' : List Char} {xs xs' : List Value} (h : Values s x
     fun _ hx => Nat.le_trans (le_itemsDepth hx) (Nat.le_max_left ..)
   have hd₂ : ∀ x ∈ xs', x.depth ≤ max (itemsDepth xs) (itemsDepth xs') :=
     fun _ hx => Nat.le_trans (le_itemsDepth hx) (Nat.le_max_right ..)
-  obtain ⟨hr, e⟩ := values_complete h hd₁ s (Nat.le_refl _) []
-  obtain ⟨hr', e'⟩ := values_complete h' hd₂ s (Nat.le_refl _) []
+  obtain ⟨hr, e⟩ := Model.values_complete h hd₁ s (Nat.le_refl _) []
+  obtain ⟨hr', e'⟩ := Model.values_complete h' hd₂ s (Nat.le_refl _) []
   rw [e] at e'
   simp only [List.reverse_nil, List.nil_append, Except.ok.injEq, Prod.mk.injEq, Subtype.mk.injEq] at e'
   exact e'
@@ -53,8 +53,8 @@ theorem KeyVal.unique {s r r' : List Char} {kv kv' : List String × Value} (h : 
   obtain ⟨k', v'⟩ := kv'
   have hd₁ := Nat.le_max_left (k.length + v.depth) (k'.length + v'.depth)
   have hd₂ := Nat.le_max_right (k.length + v.depth) (k'.length + v'.depth)
-  obtain ⟨ps, hr, e, hps⟩ := keyVal_complete h hd₁
-  obtain ⟨ps', hr', e', hps'⟩ := keyVal_complete h' hd₂
+  obtain ⟨ps, hr, e, hps⟩ := Model.keyVal_complete h hd₁
+  obtain ⟨ps', hr', e', hps'⟩ := Model.keyVal_complete h' hd₂
   rw [e] at e'
   simp only [Except.ok.injEq, Prod.mk.injEq, Subtype.mk.injEq] at e'
   obtain ⟨⟨rfl, rfl⟩, rfl⟩ := e'
@@ -189,8 +189,8 @@ theorem Expressions.unique {s : List Char} {es es' : List Expression} (h : Expre
 
 /-- A TOML text holds at most one table. -/
 theorem Text.unique {cs : List Char} {v v' : Value} (h : Text cs v) (h' : Text cs v') : v = v' := by
-  have e := text_complete h (Nat.le_max_left v.depth v'.depth)
-  have e' := text_complete h' (Nat.le_max_right v.depth v'.depth)
+  have e := Model.text_complete h (Nat.le_max_left v.depth v'.depth)
+  have e' := Model.text_complete h' (Nat.le_max_right v.depth v'.depth)
   rw [e] at e'
   cases e'
   rfl

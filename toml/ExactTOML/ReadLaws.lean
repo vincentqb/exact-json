@@ -1,15 +1,16 @@
 module
 
-public import ExactTOML.Read
+public import ExactTOML.Simulation
 public import ExactTOML.BuildLaws
 public import ExactJSON.StreamLaws
 meta import ExactJSON.Kill
 
 /-!
 The reader of `ExactTOML.Read` reads a text exactly when the text holds a value by the relations of
-`ExactTOML.Grammar`, no deeper than the bound (`read_text`). What each of its functions reads holds by its relation
-(`val_sound`, `exprs_sound`, `text_sound`), and each reads whatever holds, within the bound, as what holds
-(`val_complete`, `exprs_complete`, `text_complete`). The bound is spent as `ExactTOML.BuildLaws` shows the table
+`ExactTOML.Grammar`, no deeper than the bound (`read_text`), as it computes what the model of `ExactTOML.Model`
+computes (`ExactTOML.Simulation`). What each of the model's functions reads holds by its relation (`val_sound`,
+`exprs_sound`, `text_sound`), and each reads whatever holds, within the bound, as what holds (`val_complete`,
+`exprs_complete`, `text_complete`). The bound is spent as `ExactTOML.BuildLaws` shows the table
 deep: a key/value pair as deep as the tables that hold it, its names and its value, and a header's names as deep as
 the tables they go through; so a text no deeper than the bound is never refused for depth.
 -/
@@ -129,6 +130,8 @@ theorem KeyVal.ne_nil {s r : List Char} {k : List String} {v : Value} (h : KeyVa
   cases h with
   | mk hK _ _ => exact hK.ne_nil
 
+namespace Model
+
 /-! ### Keys -/
 
 theorem keyLoop_sound {n : Nat} {s₀ s : List Char} {hs : s.length ≤ s₀.length} {acc ps : List (String × List Char)}
@@ -137,9 +140,8 @@ theorem keyLoop_sound {n : Nat} {s₀ s : List Char} {hs : s.length ≤ s₀.len
   rw [keyLoop.eq_1] at h
   split at h
   · cases h
-  · rename_i k r' hkF
-    have hl := simpleKeyF?_length hkF
-    have hk : simpleKey? s = some (k, r') := by rw [← simpleKeyF?_eq]; exact hkF
+  · rename_i k r' hk
+    have hl := simpleKey?_length hk
     split at h
     · cases h
     · rename_i hn
@@ -176,25 +178,25 @@ theorem keyLoop_complete {s r : List Char} {ks : List String} (h : Key s ks r) :
     rw [keyLoop.eq_1]
     split
     · rename_i hk'
-      rw [simpleKeyF?_eq, hk] at hk'
+      rw [hk] at hk'
       cases hk'
     · rename_i k' r' hk'
-      rw [simpleKeyF?_eq, hk] at hk'
+      rw [hk] at hk'
       cases hk'
       rw [ite_eq_right (by simp only [List.length_cons, List.length_nil] at hn; omega)]
       split
       · rename_i t hw
         exact absurd (by rw [hw]; rfl) hd
-      · exact ⟨[(k, s)], by have := simpleKeyF?_length hk'; omega, by simp, rfl⟩
+      · exact ⟨[(k, s)], by have := simpleKey?_length hk'; omega, by simp, rfl⟩
   | @dotted s r t u k ks hk hw hK ih =>
     intro n hn s₀ hs acc
     rw [keyLoop.eq_1]
     split
     · rename_i hk'
-      rw [simpleKeyF?_eq, hk] at hk'
+      rw [hk] at hk'
       cases hk'
     · rename_i k' r' hk'
-      rw [simpleKeyF?_eq, hk] at hk'
+      rw [hk] at hk'
       cases hk'
       rw [ite_eq_right (by simp only [List.length_cons] at hn; omega)]
       split
@@ -250,7 +252,7 @@ theorem val_sound {d : Nat} {s₀ s : List Char} {hs : s.length ≤ s₀.length}
   · split at h
     · rename_i v' r' hv
       cases h
-      exact .scalar (by rw [← scalarF?_eq]; exact hv)
+      exact .scalar hv
     · cases h
 termination_by (s.length, 0)
 decreasing_by
@@ -394,12 +396,12 @@ theorem val_complete {s r : List Char} {v : Value} (h : Val s v r) {d : Nat} (hd
       cases hv
     · split
       · rename_i v' r' hv'
-        have hl := scalarF?_length hv'
-        rw [scalarF?_eq, hv] at hv'
+        have hl := scalar?_length hv'
+        rw [hv] at hv'
         cases hv'
         exact ⟨by omega, rfl⟩
       · rename_i hv'
-        rw [scalarF?_eq, hv] at hv'
+        rw [hv] at hv'
         cases hv'
   | @array t _ xs hV =>
     have hd' : itemsDepth xs + 1 ≤ d := hd
@@ -951,17 +953,29 @@ theorem text_complete {d : Nat} {cs : List Char} {v : Value} (h : Text cs v) (hd
   dsimp only
   rw [hv, ite_eq_left (by rw [depthF_eq]; exact hd)]
 
+end Model
+
 /-- Bytes read as a value exactly when they are the UTF-8 encoding of a TOML text that holds it, no deeper than the
 bound. -/
 theorem read_text (maxDepth : Nat) (b : ByteArray) (v : Value) :
     read maxDepth b = .ok v ↔ Holds b v ∧ v.depth ≤ maxDepth := by
-  refine readUtf8_iff fun {cs w} => ⟨fun h => ?_, fun ⟨ht, hd⟩ => by rw [text_complete ht hd]; rfl⟩
-  unfold Except.mapError at h
-  split at h
-  · cases h
-  · rename_i hv
-    cases h
-    exact text_sound hv
+  refine readUtf8_iff fun {t w} => ?_
+  have e := text_rest maxDepth t.toSlice
+  rw [rest_toSlice] at e
+  constructor
+  · intro h
+    cases hx : text maxDepth t.toSlice with
+    | error f => rw [hx] at h; cases h
+    | ok w' =>
+      rw [hx] at h
+      cases h
+      exact Model.text_sound (by rw [← e, hx]; rfl)
+  · intro ⟨ht, hd⟩
+    have hm := Model.text_complete ht hd
+    rw [← e] at hm
+    cases hx : text maxDepth t.toSlice with
+    | error f => rw [hx] at hm; cases hm
+    | ok w' => rw [hx] at hm; cases hm; rfl
 
 /-! ### Kills of read_text -/
 
