@@ -928,6 +928,7 @@ theorem simpleKeyAt?_rest (p : s.Pos) : (simpleKeyAt? p).map (fun x => (x.1, x.2
   · rename_i h
     rw [next?_none.mp h]
     rfl
+
 /-! ### Numbers -/
 
 /-- `moreDigits ok` at `p`, after the digits `acc`, reversed. -/
@@ -1250,6 +1251,7 @@ theorem decimalAt?_rest (p : s.Pos) : (decimalAt? p).map (fun x => (x.1, x.2.res
   · rename_i ht
     rw [← fractionAt?_other ht]
     exact map_bind hk
+
 /-! ### Dates and times -/
 
 /-- `LocalDate.read?` at `p`. -/
