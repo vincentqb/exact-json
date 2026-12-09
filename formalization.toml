@@ -7,7 +7,8 @@ Canonical, strictly typed JSON for Lean. A JSON text (Rfc8259.Text) is a text of
 (Rfc8259.Plain, its strings as UTF-16 code units and its objects as lists of members) whose tree has a faithful \
 value (Rfc8259.Faithful: no string holds an unpaired surrogate, and no object repeats a key), the value it \
 holds: each table with its members in key order, and a number with a point or an exponent as the exact decimal \
-it spells, a Decimal, in normal form by construction (Decimal.Normal). A canonical text is a JSON text that \
+it spells, a Decimal (an integer mantissa and a power of ten), in normal form by construction (Decimal.Normal), \
+so that a zero has no sign. A canonical text is a JSON text that \
 writing what it holds gives back. A value's text is write of its parts: in strings, escapes for the quotation \
 mark, the backslash and the characters mustEscape names, those JSON requires escaped (below U+0020) and the rest \
 of Unicode's categories Cc, Zl and Zp (U+007F to U+009F, U+2028, U+2029), and no others, so that a text is one \
@@ -36,7 +37,8 @@ writer adds them, and texts without its optional keys. Each of the library's ins
 codec law states, and reads and sees exactly what that law states: a scalar reads the value it writes and sees a \
 value whole (ExactCodec), and a container (an array, a list, a pair, an option, a dictionary Std.ExtTreeMap \
 String with its keys increasing) reads the values whose parts its parts read and sees its parts' views; a float \
-is finite (FiniteFloat) and written as the shortest decimal that reads back as it, the nearest of those, ties to \
+is finite and not -0.0 (FiniteFloat) and written as the shortest decimal that reads back as it, the nearest of \
+those, ties to \
 an even last digit, while NaN and the infinities are not JSON numbers, so no codec writes them; derived \
 instances, also of types that hold themselves directly, in a structure's field, or inside arrays, lists, options \
 and pairs, write the shapes their examples state, see the keys their examples state and no others, and are \
@@ -111,7 +113,7 @@ hardware = "local machine"
 divergences = """
 RFC 8259 lets an object repeat a name and a string hold an unpaired surrogate; this library reads neither, since \
 no value it holds says what they mean. A number with a point or an exponent is the exact decimal it spells, not \
-a binary float. Reading takes a bound on depth. The canonical text is this library's own, not RFC 8785's: \
+a binary float, so -0.0 is 0.0, as -0 is 0, and a float -0.0 has no codec. Reading takes a bound on depth. The canonical text is this library's own, not RFC 8785's: \
 members sorted by key in code points, the shortest decimal of a float, and escapes for exactly the characters \
 mustEscape names. JSON Lines lets the last line go without a line feed; this library refuses it \
 (LinesError.unended), so that bytes cut short after a whole line do not read as complete. JSON Lines reads a \
@@ -878,8 +880,8 @@ lean = "ExactJSON.codec_finiteFloat"
 module = "Challenge"
 status = "proved"
 note = """
-A finite float is written as the shortest decimal that reads back as it, the nearest of those, ties to an even \
-last digit, and is read from exactly that value, and its reader sees a value whole."""
+A finite float other than -0.0 is written as the shortest decimal that reads back as it, the nearest of those, \
+ties to an even last digit, and is read from exactly that value, and its reader sees a value whole."""
 
 [[alignment.statements]]
 source = "headline"

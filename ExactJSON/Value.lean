@@ -9,20 +9,31 @@ namespace ExactJSON
 
 universe u
 
+/-- The number `mantissa * 10 ^ exponent`, in normal form (`Decimal.Normal`): a mantissa other than zero ends in a
+digit other than zero, and zero has exponent 0. So each number has one decimal, and zero has no sign. -/
 structure Decimal where
-  negative : Bool
-  digits : Nat
+  mantissa : Int
   exponent : Int
-  normal : Decimal.Normal digits exponent := by decide
+  normal : Decimal.Normal mantissa.natAbs exponent := by decide
   deriving DecidableEq, Repr
 
-instance : Inhabited Decimal := ⟨⟨false, 0, 0, by decide⟩⟩
+instance : Inhabited Decimal := ⟨⟨0, 0, by decide⟩⟩
 
 namespace Decimal
 
-@[expose] def normalize (negative : Bool) (m : Nat) (q : Int) : Decimal :=
-  if h : m = 0 then ⟨negative, 0, 0, by decide⟩
-  else ⟨negative, (strip m q).1, (strip m q).2, strip_normal m q (Nat.pos_of_ne_zero h)⟩
+/-- Whether the decimal is below zero. -/
+@[expose] def negative (d : Decimal) : Bool := decide (d.mantissa < 0)
+
+/-- The digits of the decimal's mantissa, without its sign. -/
+@[expose] def digits (d : Decimal) : Nat := d.mantissa.natAbs
+
+/-- The decimal of the number `m * 10 ^ q`. -/
+@[expose] def normalize (m : Int) (q : Int) : Decimal :=
+  if h : m = 0 then ⟨0, 0, by decide⟩
+  else
+    ⟨if m < 0 then -((strip m.natAbs q).1 : Int) else (strip m.natAbs q).1, (strip m.natAbs q).2, by
+      have hs := strip_normal m.natAbs q (Int.natAbs_pos.mpr h)
+      split <;> simpa using hs⟩
 
 end Decimal
 

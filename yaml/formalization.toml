@@ -74,8 +74,8 @@ without a line break is refused, where YAML 1.2.2 reads its text without a final
 yaml-test-suite with one. Where processors differ from YAML 1.2.2, it is followed: a carriage return alone is a \
 line break, a line of tabs alone is blank, a tab may come before a node at the top, and a byte order mark may \
 start the text. The core schema resolves plain scalars, so `yes`, `no`, `on` and `off`, booleans in YAML 1.1, are \
-strings. A number in base 10 is the exact decimal it spells, not a binary float. Reading takes a bound on \
-depth."""
+strings. A number in base 10 is the exact decimal it spells, not a binary float, so -0.0 is 0.0. Reading takes \
+a bound on depth."""
 
 [review]
 status = "self-assessed"

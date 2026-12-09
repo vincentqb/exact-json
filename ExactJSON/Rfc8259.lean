@@ -28,9 +28,10 @@ inductive Exponent : List Char → Option Int → Prop
 
 def numberOf (negative : Bool) (whole : List Char) (fraction : Option (List Char)) (exponent : Option Int) : Value :=
   let m := digitsValue (whole ++ fraction.getD [])
+  let n : Int := if negative then -(m : Int) else m
   match fraction, exponent with
-  | none, none => .integer (if negative then -(m : Int) else m)
-  | _, _ => .decimal (Decimal.normalize negative m (exponent.getD 0 - ((fraction.getD []).length : Int)))
+  | none, none => .integer n
+  | _, _ => .decimal (Decimal.normalize n (exponent.getD 0 - ((fraction.getD []).length : Int)))
 
 def Number (cs : List Char) (v : Value) : Prop :=
   ∃ (negative : Bool) (whole f e : List Char) (fraction : Option (List Char)) (exponent : Option Int),

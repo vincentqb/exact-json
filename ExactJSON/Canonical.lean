@@ -11,9 +11,9 @@ namespace Decimal
 def zeros (n : Nat) : List Char := List.replicate n '0'
 
 def text (d : Decimal) : String :=
-  let sign : List Char := if d.negative then ['-'] else []
-  if d.digits = 0 then String.ofList (sign ++ "0.0".toList)
+  if d.digits = 0 then "0.0"
   else
+    let sign : List Char := if d.negative then ['-'] else []
     let ds := Nat.toDigits 10 d.digits
     let n := ds.length
     let sci : Int := d.exponent + n - 1
@@ -52,7 +52,7 @@ def floatValue (x : Float) : Rat :=
 
 namespace Decimal
 
-def value (d : Decimal) : Rat := (if d.negative then -1 else 1) * (d.digits : Rat) * (10 : Rat) ^ d.exponent
+def value (d : Decimal) : Rat := (d.mantissa : Rat) * (10 : Rat) ^ d.exponent
 
 def digitCount (d : Decimal) : Nat := (Nat.toDigits 10 d.digits).length
 
@@ -68,12 +68,15 @@ def IsShortest (d : Decimal) (x : Float) : Prop :=
 
 end Decimal
 
+/-- A float that a JSON number holds: finite, and not -0.0, as a decimal zero has no sign. -/
 structure FiniteFloat where
   val : Float
   finite : val.isFinite = true
+  notNegZero : val.toBits ≠ 0x8000000000000000
 
+/-- The float, unless it is NaN, infinite or -0.0. A caller that wants +0.0 for -0.0 asks for `ofFloat? (x + 0.0)`. -/
 def FiniteFloat.ofFloat? (x : Float) : Option FiniteFloat :=
-  if h : x.isFinite = true then some ⟨x, h⟩ else none
+  if h : x.isFinite = true ∧ x.toBits ≠ 0x8000000000000000 then some ⟨x, h.1, h.2⟩ else none
 
 def hexChar (n : Nat) : Char := if n < 10 then Char.ofNat (48 + n) else Char.ofNat (87 + n)
 

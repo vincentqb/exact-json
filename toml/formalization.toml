@@ -67,7 +67,8 @@ hardware = "local machine"
 [fidelity]
 divergences = """
 The floats inf and nan are refused, as no ExactJSON value holds them. A float is the exact decimal it writes, \
-not the binary64 float that the specification recommends, which a reader of the value may round it to. A \
+not the binary64 float that the specification recommends, which a reader of the value may round it to; so \
+-0.0 and +0.0 are both 0.0, where the specification maps them as IEEE 754 does. A \
 date-time is a string, as ExactJSON has no date-time value, in the canonical form of ExactJSON's DateTime: T \
 between date and time, Z for an offset of zero, seconds always, and a fraction of a second only when it is not \
 zero, without trailing zeros, cut after nine digits, as the specification allows; so a date-time and the string \
