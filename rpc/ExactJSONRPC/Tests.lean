@@ -10,11 +10,11 @@ open ExactJSON ExactJSON.RPC ExactJSON.RPC.Demo
 
 public section
 
-/-- The answer to one message. -/
-def answer (request : String) : Option String := Id.run (serve handle 100 request.toUTF8)
-
 /-- The answers to JSON Lines that arrive in the given chunks. -/
 def answerLines (chunks : List ByteArray) : Array String := Id.run ((serveLines handle 100).run chunks)
+
+/-- The answer to one message of one line, served as that line. -/
+def answer (request : String) : Option String := (answerLines [(request ++ "\n").toUTF8])[0]?
 
 def invalidRequestText : String := "{\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"},\"id\":null,\"jsonrpc\":\"2.0\"}"
 

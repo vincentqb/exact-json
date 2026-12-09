@@ -8,11 +8,6 @@ public section
 
 namespace ExactJSON.RPC
 
-theorem serve_eq {m : Type → Type} [Monad m] {α : Type} [FromValue α] (handle : α → m (Except Error Value))
-    (maxDepth : Nat) (b : ByteArray) :
-    serve handle maxDepth b = (fun r => r.map Value.render) <$> respond handle (Value.read maxDepth b) :=
-  rfl
-
 private theorem filterMapM_append {m : Type → Type} [Monad m] [LawfulMonad m] {α β : Type} (f : α → m (Option β)) :
     ∀ l₁ l₂ : List α, (l₁ ++ l₂).filterMapM f = do
       let a ← l₁.filterMapM f
@@ -53,7 +48,7 @@ theorem serveLines_run {m : Type → Type} [Monad m] [LawfulMonad m] {α : Type}
     (handle : α → m (Except Error Value)) (maxDepth : Nat) (chunks : List ByteArray) :
     (serveLines handle maxDepth).run chunks =
       (fun rs => rs.toArray) <$> ((chunks.flatMap (·.data.toList)).splitOn 10).dropLast.filterMapM
-        fun l => serve handle maxDepth ⟨l.toArray⟩ := by
+        fun l => (fun r => r.map Value.render) <$> respond handle ((Value.reader maxDepth).run ⟨l.toArray⟩) := by
   show (·.2) <$> chunks.foldlM (fun (acc : (Value.reader maxDepth).lines.State × Array String) c =>
       (fun x => (x.1, acc.2 ++ x.2)) <$> ((fun rs => (((Value.reader maxDepth).lines.feed acc.1 c).1, rs.toArray)) <$>
         ((Value.reader maxDepth).lines.feed acc.1 c).2.toList.filterMapM
@@ -69,31 +64,10 @@ theorem serveLines_run {m : Type → Type} [Monad m] [LawfulMonad m] {α : Type}
   show (match lineRead? (((Value.reader maxDepth).run ⟨l.toArray⟩).mapError FrameError.refused) with
       | some x => (fun (x : Option Value) => x.map Value.render) <$> respond handle x
       | none => pure none) =
-    (fun (x : Option Value) => x.map Value.render) <$> respond handle (Value.read maxDepth ⟨l.toArray⟩)
-  rw [lineRead?_refused, read_streams]
-
-private theorem head_response (e : Except Error Value) (id : RequestId) :
-    (Value.render (response id e)).toList.head? = some '{' := by
-  cases e <;> simp [response, Value.tableOf, Value.render_eq_write, write, String.toList_append]
+    (fun (x : Option Value) => x.map Value.render) <$> respond handle ((Value.reader maxDepth).run ⟨l.toArray⟩)
+  rw [lineRead?_refused]
 
 private def nothing (_ : Nat) : Id (Except Error Value) := pure (.ok .null)
-
-theorem serve_eq_rejects_silent : kill% serve_eq (serve := fun _ _ _ => pure none) := by
-  intro h
-  have := @h Id _ Nat _ nothing 0 ⟨#[49]⟩
-  rw [read_one] at this
-  cases this
-
-theorem serve_eq_rejects_echo : kill% serve_eq (serve := fun _ _ b => pure (String.fromUTF8? b)) := by
-  intro h
-  have h1 : String.fromUTF8? ⟨#[49]⟩ = some (Value.render (response .null (.error invalidRequest))) := by
-    have := @h Id _ Nat _ nothing 0 ⟨#[49]⟩
-    rw [read_one] at this
-    exact this
-  rw [show String.fromUTF8? ⟨#[49]⟩ = some "1" by decide] at h1
-  have h2 := congrArg (fun o => o.bind (·.toList.head?)) h1.symm
-  simp only [Option.bind_some, head_response] at h2
-  exact absurd h2 (by decide)
 
 theorem serveLines_run_rejects_silent :
     kill% serveLines_run (serveLines := fun _ _ => { State := Unit, start := (), feed := fun s _ => pure (s, #[]) }) := by
@@ -102,4 +76,4 @@ theorem serveLines_run_rejects_silent :
   revert this
   rw [show ((([⟨#[49, 10]⟩] : List ByteArray).flatMap (·.data.toList)).splitOn 10).dropLast = [[49]] by
     simp [List.splitOn_cons_eq_ite_modifyHead]]
-  simp [LineServer.run, serve, read_one, respond, respondTo, request?, Value.get?]
+  simp [LineServer.run, read_one, respond, respondTo, request?, Value.get?]

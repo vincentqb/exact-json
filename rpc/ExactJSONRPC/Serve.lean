@@ -7,11 +7,6 @@ public import ExactJSON.Framing
 
 namespace ExactJSON.RPC
 
-/-- Serves the bytes of one message or batch: the canonical text of the response to what they read as, if any. -/
-def serve {m : Type → Type} [Monad m] {α : Type} [FromValue α] (handle : α → m (Except Error Value))
-    (maxDepth : Nat) (b : ByteArray) : m (Option String) :=
-  (fun r => r.map Value.render) <$> respond handle (Value.read maxDepth b)
-
 /-- What a line reads as, as `respond` takes it: its value, or why `Value.reader` refuses it. The line reader yields
 nothing else at a line feed. -/
 def lineRead? : Except (FrameError ReadError) Value → Option (Except ReadError Value)
