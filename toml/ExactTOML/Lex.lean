@@ -6,12 +6,13 @@ public import ExactJSON.CalendarLaws
 
 /-!
 The lexical functions that the reader runs, over the positions of a text (`ExactJSON.TextReader`). Each reads, from a
-position, what a function of `ExactTOML.Grammar` reads from the rest of the text there, and gives the position after
-it: mapped to rests, it is that function (`stringAt?_rest`, `scalarAt?_rest`, and the like). Each runs in time linear in
+position, what a function of `ExactTOML.Grammar` reads from the rest of the text there, and gives the position after it:
+mapped to rests, it is that function (`stringAt?_rest`, `scalarAt?_rest`, and the like). Each runs in time linear in
 what it reads, or about so for the digits of a number, without deep recursion, and builds only what it gives: a string
-or a key as a `String`, and the digits of a number as a list as long as they are. Then what the grammar's functions
-leave is shorter than what they read, which the reader of lists of `ExactTOML.Model` needs, and so each function here
-gives a position no earlier than where it starts.
+or a key as a `String`, and a number's value from its digits, pushed one at a time in a `DigitAcc` (`decimalAt?_rest`,
+`baseValue_acc`); of a fraction of a second, only the nine digits that count (`nanoseconds_take`). Then what the
+grammar's functions leave is shorter than what they read, which the reader of lists of `ExactTOML.Model` needs, and so
+each function here gives a position no earlier than where it starts.
 -/
 
 @[expose] public section
@@ -256,6 +257,7 @@ decreasing_by
   all_goals first
     | exact lt_of_next? (by assumption)
     | exact Slice.Pos.lt_trans (lt_of_next? (by assumption)) (lt_of_next? (by assumption))
+
 theorem le_wsNewlinesAt (p : s.Pos) : p ≤ wsNewlinesAt p := by
   rw [le_iff_length, wsNewlinesAt_rest]
   exact wsNewlines_length _
@@ -483,6 +485,7 @@ theorem mlBasicBody?_escape_none {q : s.Pos} (h : escapeAt? q = none) :
   · rw [mlBasicBody?.eq_10 _ _ (by simp) (by simp) (by simp) (by simp) (by simp) (by simp) (by simp) (by simp)
       (by simp)]
     rfl
+
 theorem consText_push (c : Char) (o : Option (List Char × List Char)) (acc : String) :
     (consText c o).map (fun x => (acc.toList ++ x.1, x.2)) = o.map (fun x => ((acc.push c).toList ++ x.1, x.2)) := by
   cases o <;> simp [consText, String.toList_push]
@@ -751,6 +754,7 @@ decreasing_by
     | exact Std.lt_trans (lt_of_next? (by assumption)) (lt_of_next? (by assumption))
     | exact Std.lt_of_lt_of_le (Std.lt_trans (Std.lt_of_lt_of_le (lt_of_next? (by assumption)) (le_wsAt _))
         (lt_of_newlineAt? (by assumption))) (le_wsNewlinesAt _)
+
 /-- `mlLiteralBody?` at `p`, after the text `acc`. -/
 def mlLiteralAt (p : s.Pos) (acc : String) : Option (String × s.Pos) :=
   match _h : next? p with
@@ -931,24 +935,32 @@ theorem simpleKeyAt?_rest (p : s.Pos) : (simpleKeyAt? p).map (fun x => (x.1, x.2
 
 /-! ### Numbers -/
 
-/-- `moreDigits ok` at `p`, after the digits `acc`, reversed. -/
-def digitsLoopAt (ok : Char → Bool) (p : s.Pos) (acc : List Char) : List Char × s.Pos :=
+/-- The digits `ds` after those of `a`, as digits in base `b` of the values that `val` gives them. -/
+abbrev pushAll (val : Char → Nat) (b : Nat) (ds : List Char) (a : DigitAcc) : DigitAcc :=
+  ds.foldl (fun a c => a.push b (val c)) a
+
+theorem pushAll_digits (ds : List Char) : pushAll DigitAcc.digitValue 10 ds .empty = DigitAcc.ofDigits ds := rfl
+
+/-- `moreDigits ok` at `p`: its digits after those of `a`, as digits in base `b` of the values that `val` gives them,
+and the position after them. -/
+def digitsLoopAt (ok : Char → Bool) (val : Char → Nat) (b : Nat) (p : s.Pos) (a : DigitAcc) : DigitAcc × s.Pos :=
   match _h : next? p with
   | some (c, q) =>
     if c = '_' then
       match _h' : next? q with
-      | some (d, r) => if ok d then digitsLoopAt ok r (d :: acc) else (acc.reverse, p)
-      | none => (acc.reverse, p)
-    else if ok c then digitsLoopAt ok q (c :: acc) else (acc.reverse, p)
-  | none => (acc.reverse, p)
+      | some (d, r) => if ok d then digitsLoopAt ok val b r (a.push b (val d)) else (a, p)
+      | none => (a, p)
+    else if ok c then digitsLoopAt ok val b q (a.push b (val c)) else (a, p)
+  | none => (a, p)
 termination_by p
 decreasing_by
   · exact Std.lt_trans (lt_of_next? _h) (lt_of_next? _h')
   · exact lt_of_next? _h
 
-theorem digitsLoopAt_rest {ok : Char → Bool} (hu : ok '_' = false) (p : s.Pos) (acc : List Char) :
-    (fun x => (x.1, x.2.rest)) (digitsLoopAt ok p acc) =
-      (acc.reverse ++ (moreDigits ok p.rest).1, (moreDigits ok p.rest).2) := by
+theorem digitsLoopAt_rest {ok : Char → Bool} (hu : ok '_' = false) (val : Char → Nat) (b : Nat) (p : s.Pos)
+    (a : DigitAcc) :
+    (fun x => (x.1, x.2.rest)) (digitsLoopAt ok val b p a) =
+      (pushAll val b (moreDigits ok p.rest).1 a, (moreDigits ok p.rest).2) := by
   rw [digitsLoopAt]
   split
   · rename_i c q h
@@ -959,8 +971,8 @@ theorem digitsLoopAt_rest {ok : Char → Bool} (hu : ok '_' = false) (p : s.Pos)
       · rename_i d r h'
         rw [next?_some.mp h', moreDigits.eq_1]
         split
-        · rw [digitsLoopAt_rest hu r]
-          simp
+        · rw [digitsLoopAt_rest hu val b r]
+          rfl
         · simp [next?_some.mp h, next?_some.mp h']
       · rename_i h'
         rw [next?_none.mp h', moreDigits.eq_2 _ _ _ (by simp), hu]
@@ -968,8 +980,8 @@ theorem digitsLoopAt_rest {ok : Char → Bool} (hu : ok '_' = false) (p : s.Pos)
     · rename_i h1
       rw [moreDigits.eq_2 _ _ _ (fun _ _ e _ => h1 e)]
       split
-      · rw [digitsLoopAt_rest hu q]
-        simp
+      · rw [digitsLoopAt_rest hu val b q]
+        rfl
       · simp [next?_some.mp h]
   · rename_i h
     simp [moreDigits, next?_none.mp h]
@@ -979,21 +991,25 @@ decreasing_by
     | exact lt_of_next? (by assumption)
     | exact Std.lt_trans (lt_of_next? (by assumption)) (lt_of_next? (by assumption))
 
-/-- `digits? ok` at `p`. -/
-@[inline] def digitsAt? (ok : Char → Bool) (p : s.Pos) : Option (List Char × s.Pos) :=
+/-- `digits? ok` at `p`: its digits after those of `a`, as digits in base `b` of the values that `val` gives them,
+and the position after them. -/
+@[inline] def digitsAt? (ok : Char → Bool) (val : Char → Nat) (b : Nat) (a : DigitAcc) (p : s.Pos) :
+    Option (DigitAcc × s.Pos) :=
   match next? p with
-  | some (c, q) => if ok c then some (digitsLoopAt ok q [c]) else none
+  | some (c, q) => if ok c then some (digitsLoopAt ok val b q (a.push b (val c))) else none
   | none => none
 
-theorem digitsAt?_rest {ok : Char → Bool} (hu : ok '_' = false) (p : s.Pos) :
-    (digitsAt? ok p).map (fun x => (x.1, x.2.rest)) = digits? ok p.rest := by
+theorem digitsAt?_rest {ok : Char → Bool} (hu : ok '_' = false) (val : Char → Nat) (b : Nat) (a : DigitAcc)
+    (p : s.Pos) :
+    (digitsAt? ok val b a p).map (fun x => (x.1, x.2.rest)) =
+      (digits? ok p.rest).map fun x => (pushAll val b x.1 a, x.2) := by
   unfold digitsAt?
   split
   · rename_i c q h
     rw [next?_some.mp h, digits?.eq_1]
     split
-    · rw [Option.map_some]
-      have := digitsLoopAt_rest hu q [c]
+    · rw [Option.map_some, Option.map_some]
+      have := digitsLoopAt_rest hu val b q (a.push b (val c))
       simp only at this
       rw [this]
       rfl
@@ -1002,58 +1018,27 @@ theorem digitsAt?_rest {ok : Char → Bool} (hu : ok '_' = false) (p : s.Pos) :
     rw [next?_none.mp h]
     rfl
 
-/-- `baseValue base ds`, by halves: in time quasi-linear in the number of digits. -/
-def baseValueF (base : Nat) (ds : List Char) : Nat :=
-  if ds.length ≤ 64 then baseValue base ds
-  else
-    let k := ds.length / 2
-    baseValueF base (ds.take (ds.length - k)) * base ^ k + baseValueF base (ds.drop (ds.length - k))
-termination_by ds.length
-decreasing_by all_goals (simp only [List.length_take, List.length_drop]; omega)
+/-- What the digits that `x` and `y` map to the same rests, by `f` and `g`, give mapped by `k`. -/
+theorem map_congr {α β γ δ : Type} {x : Option α} {y : Option β} {f : α → γ} {g : β → γ} (e : x.map f = y.map g)
+    (k : γ → δ) : x.map (k ∘ f) = y.map (k ∘ g) := by
+  rw [← Option.map_map, e, Option.map_map]
 
-theorem baseValue_append (base : Nat) (l₁ l₂ : List Char) :
-    baseValue base (l₁ ++ l₂) = baseValue base l₁ * base ^ l₂.length + baseValue base l₂ := by
-  have key : ∀ (l : List Char) (x : Nat),
-      l.foldl (fun n c => n * base + (Rfc8259.hexValue? c).getD 0) x = x * base ^ l.length + baseValue base l := by
-    intro l
-    induction l with
-    | nil => intro x; simp [baseValue]
-    | cons c cs ih =>
-      intro x
-      simp only [baseValue, List.foldl_cons] at ih ⊢
-      rw [ih, ih (0 * base + _)]
-      simp only [List.length_cons, Nat.pow_succ, Nat.zero_mul, Nat.zero_add, Nat.add_mul]
-      rw [Nat.mul_assoc, Nat.mul_comm base, Nat.add_assoc]
-  rw [baseValue, List.foldl_append]
-  exact key l₂ _
-
-private theorem baseValueF_eq' (base : Nat) :
-    ∀ (n : Nat) (ds : List Char), ds.length = n → baseValueF base ds = baseValue base ds := by
-  intro n
-  induction n using Nat.strongRecOn with
-  | _ n ih =>
-    intro ds hn
-    rw [baseValueF]
-    split
-    · rfl
-    · rename_i h
-      dsimp only
-      rw [ih _ (by simp only [List.length_take]; omega) _ rfl, ih _ (by simp only [List.length_drop]; omega) _ rfl]
-      conv => rhs; rw [← List.take_append_drop (ds.length - ds.length / 2) ds]
-      rw [baseValue_append, List.length_drop, show ds.length - (ds.length - ds.length / 2) = ds.length / 2 by omega]
-
-theorem baseValueF_eq (base : Nat) (ds : List Char) : baseValueF base ds = baseValue base ds :=
-  baseValueF_eq' base _ ds rfl
+theorem baseValue_acc (base : Nat) (ds : List Char) :
+    (pushAll DigitAcc.hexValue base ds .empty).value base = baseValue base ds := by
+  rw [pushAll, DigitAcc.value_foldl, DigitAcc.value_empty]
+  rfl
 
 /-- The integer that the digits of a base `base` at `p`, by `ok`, write, and the position after them. -/
 def baseDigitsAt? (ok : Char → Bool) (base : Nat) (p : s.Pos) : Option (Value × s.Pos) :=
-  (digitsAt? ok p).map fun x => (.integer (baseValueF base x.1), x.2)
+  (digitsAt? ok DigitAcc.hexValue base .empty p).map fun x => (.integer (x.1.value base), x.2)
 
 theorem baseDigitsAt?_rest {ok : Char → Bool} (hu : ok '_' = false) (base : Nat) (p : s.Pos) :
     (baseDigitsAt? ok base p).map (fun x => (x.1, x.2.rest)) =
       (digits? ok p.rest).map fun x => (.integer (baseValue base x.1), x.2) := by
-  rw [← digitsAt?_rest hu, baseDigitsAt?]
-  cases digitsAt? ok p <;> simp [baseValueF_eq]
+  have e := map_congr (digitsAt?_rest hu DigitAcc.hexValue base .empty p) fun y => (Value.integer (y.1.value base), y.2)
+  simp only [Function.comp_def, baseValue_acc] at e
+  rw [baseDigitsAt?, Option.map_map]
+  exact e
 
 /-- `prefixed?` at `p`. -/
 @[inline] def prefixedAt? (p : s.Pos) : Option (Value × s.Pos) :=
@@ -1118,16 +1103,19 @@ theorem signAt_fst (p : s.Pos) : (signAt p).1 = (sign p.rest).1 := by
 theorem signAt_snd (p : s.Pos) : (signAt p).2.rest = (sign p.rest).2 := by
   rw [← signAt_rest]
 
-/-- `unsignedDec?` at `p`. -/
-@[inline] def unsignedDecAt? (p : s.Pos) : Option (List Char × s.Pos) :=
+/-- `unsignedDec?` at `p`: its digits, pushed. -/
+@[inline] def unsignedDecAt? (p : s.Pos) : Option (DigitAcc × s.Pos) :=
   match next? p with
   | some (c, q) =>
-    if c = '0' then some (['0'], q)
-    else if '1' ≤ c && c ≤ '9' then some (digitsLoopAt Char.isDigit q [c]) else none
+    if c = '0' then some (DigitAcc.empty.push 10 (DigitAcc.digitValue '0'), q)
+    else if '1' ≤ c && c ≤ '9' then
+      some (digitsLoopAt Char.isDigit DigitAcc.digitValue 10 q (DigitAcc.empty.push 10 (DigitAcc.digitValue c)))
+    else none
   | none => none
 
 theorem unsignedDecAt?_rest (p : s.Pos) :
-    (unsignedDecAt? p).map (fun x => (x.1, x.2.rest)) = unsignedDec? p.rest := by
+    (unsignedDecAt? p).map (fun x => (x.1, x.2.rest)) =
+      (unsignedDec? p.rest).map fun x => (DigitAcc.ofDigits x.1, x.2) := by
   unfold unsignedDecAt?
   split
   · rename_i c q h
@@ -1138,8 +1126,9 @@ theorem unsignedDecAt?_rest (p : s.Pos) :
     · rename_i h1
       rw [unsignedDec?.eq_2 _ _ h1]
       split
-      · rw [Option.map_some]
-        have := digitsLoopAt_rest (ok := Char.isDigit) (by decide) q [c]
+      · rw [Option.map_some, Option.map_some]
+        have := digitsLoopAt_rest (ok := Char.isDigit) (by decide) DigitAcc.digitValue 10 q
+          (DigitAcc.empty.push 10 (DigitAcc.digitValue c))
         simp only at this
         rw [this]
         rfl
@@ -1148,21 +1137,28 @@ theorem unsignedDecAt?_rest (p : s.Pos) :
     rw [next?_none.mp h]
     rfl
 
-/-- The fraction of a decimal at `p` ([frac]), if there is one: its digits, and the position after it. -/
-@[inline] def fractionAt? (p : s.Pos) : Option (Option (List Char) × s.Pos) :=
+/-- The fraction of a decimal at `p` ([frac]), if there is one: its digits pushed after those of `a`, how many they
+are, and the position after it. -/
+@[inline] def fractionAt? (a : DigitAcc) (p : s.Pos) : Option (DigitAcc × Option Nat × s.Pos) :=
   match next? p with
-  | some (c, t) => if c = '.' then (digitsAt? Char.isDigit t).map fun x => (some x.1, x.2) else some (none, p)
-  | none => some (none, p)
+  | some (c, t) =>
+    if c = '.' then
+      (digitsAt? Char.isDigit DigitAcc.digitValue 10 a t).map fun x => (x.1, some (x.1.count - a.count), x.2)
+    else some (a, none, p)
+  | none => some (a, none, p)
 
-theorem fractionAt?_dot {p : s.Pos} {t : List Char} (h : p.rest = '.' :: t) :
-    (fractionAt? p).map (fun x => (x.1, x.2.rest)) = (digits? Char.isDigit t).map fun x => (some x.1, x.2) := by
+theorem fractionAt?_dot {a : DigitAcc} {p : s.Pos} {t : List Char} (h : p.rest = '.' :: t) :
+    (fractionAt? a p).map (fun x => (x.1, x.2.1, x.2.2.rest)) =
+      (digits? Char.isDigit t).map fun x => (pushAll DigitAcc.digitValue 10 x.1 a, some x.1.length, x.2) := by
   obtain ⟨q, hq, rfl⟩ := next?_of_rest h
-  simp only [fractionAt?, hq, ↓reduceIte]
-  rw [← digitsAt?_rest (ok := Char.isDigit) (by decide)]
-  cases digitsAt? Char.isDigit q <;> rfl
+  simp only [fractionAt?, hq, ↓reduceIte, Option.map_map]
+  have e := map_congr (digitsAt?_rest (ok := Char.isDigit) (by decide) DigitAcc.digitValue 10 a q)
+    fun y => (y.1, some (y.1.count - a.count), y.2)
+  simp only [Function.comp_def, pushAll, DigitAcc.count_foldl, Nat.add_sub_cancel_left] at e
+  exact e
 
-theorem fractionAt?_other {p : s.Pos} (h : ∀ t, p.rest = '.' :: t → False) :
-    (fractionAt? p).map (fun x => (x.1, x.2.rest)) = some (none, p.rest) := by
+theorem fractionAt?_other {a : DigitAcc} {p : s.Pos} (h : ∀ t, p.rest = '.' :: t → False) :
+    (fractionAt? a p).map (fun x => (x.1, x.2.1, x.2.2.rest)) = some (a, none, p.rest) := by
   unfold fractionAt?
   split
   · rename_i c q hq
@@ -1175,8 +1171,8 @@ theorem fractionAt?_other {p : s.Pos} (h : ∀ t, p.rest = '.' :: t → False) :
   match next? p with
   | some (e, t) =>
     if e == 'e' || e == 'E' then
-      (digitsAt? Char.isDigit (signAt t).2).map fun x =>
-        (some (if (signAt t).1 then -(Rfc8259.digitsValue x.1 : Int) else Rfc8259.digitsValue x.1), x.2)
+      (digitsAt? Char.isDigit DigitAcc.digitValue 10 .empty (signAt t).2).map fun x =>
+        (some (if (signAt t).1 then -(x.1.value 10 : Int) else x.1.value 10), x.2)
     else some (none, p)
   | none => some (none, p)
 
@@ -1187,9 +1183,11 @@ theorem exponentAt?_e {p : s.Pos} {e : Char} {t : List Char} (h : p.rest = e :: 
         (some (if (sign t).1 then -(Rfc8259.digitsValue x.1 : Int) else Rfc8259.digitsValue x.1), x.2) := by
   obtain ⟨q, hq, rfl⟩ := next?_of_rest h
   rw [exponentAt?, hq]
-  simp only [he, ite_true]
-  rw [← signAt_snd, ← digitsAt?_rest (ok := Char.isDigit) (by decide), signAt_fst]
-  cases digitsAt? Char.isDigit (signAt q).2 <;> rfl
+  simp only [he, ite_true, Option.map_map, Function.comp_def]
+  have e := map_congr (digitsAt?_rest (ok := Char.isDigit) (by decide) DigitAcc.digitValue 10 .empty (signAt q).2)
+    fun y => (some (if (signAt q).1 then -(y.1.value 10 : Int) else y.1.value 10), y.2)
+  simp only [Function.comp_def, pushAll_digits, DigitAcc.value_digits, signAt_snd, signAt_fst] at e ⊢
+  exact e
 
 theorem exponentAt?_other {p : s.Pos} {e : Char} {t : List Char} (h : p.rest = e :: t)
     (he : ¬(e == 'e' || e == 'E') = true) :
@@ -1206,10 +1204,18 @@ theorem exponentAt?_nil {p : s.Pos} (h : p.rest = []) :
 
 /-- `decimal?` at `p`. -/
 def decimalAt? (p : s.Pos) : Option (Value × s.Pos) := do
-  let (whole, r) ← unsignedDecAt? (signAt p).2
-  let (fraction, r) ← fractionAt? r
+  let (a, r) ← unsignedDecAt? (signAt p).2
+  let (a, fraction, r) ← fractionAt? a r
   let (exponent, r) ← exponentAt? r
-  return (Rfc8259.numberOf (signAt p).1 whole fraction exponent, r)
+  return (numberOfAcc (signAt p).1 a fraction exponent, r)
+
+/-- Binding options that map to the same thing, by `h` and `h'`, to functions that agree on what does. -/
+theorem bind_sim {α α' β γ δ : Type} {o : Option α} {o' : Option α'} {h : α → γ} {h' : α' → γ}
+    (e : o.map h = o'.map h') {f : α → Option β} {g : β → δ} {f' : α' → Option δ}
+    (hf : ∀ a a', h a = h' a' → (f a).map g = f' a') : (o.bind f).map g = o'.bind f' := by
+  cases o <;> cases o' <;> simp only [Option.map_none, Option.map_some, reduceCtorEq, Option.some.injEq] at e
+  · rfl
+  · exact hf _ _ e
 
 theorem map_bind {α β γ δ : Type} {o : Option α} {f : α → Option β} {g : β → δ} {h : α → γ}
     {f' : γ → Option δ} (hf : ∀ a, (f a).map g = f' (h a)) : (o.bind f).map g = (o.map h).bind f' := by
@@ -1217,40 +1223,65 @@ theorem map_bind {α β γ δ : Type} {o : Option α} {f : α → Option β} {g 
 
 theorem decimalAt?_rest (p : s.Pos) : (decimalAt? p).map (fun x => (x.1, x.2.rest)) = decimal? p.rest := by
   unfold decimalAt? decimal?
-  rw [← signAt_snd, ← unsignedDecAt?_rest, signAt_fst]
-  refine map_bind fun x => ?_
-  have hk : ∀ (y : Option (List Char) × s.Pos),
-      Option.map (fun x => (x.1, x.2.rest)) ((exponentAt? y.2).bind fun z =>
-        pure (Rfc8259.numberOf (sign p.rest).1 x.1 y.1 z.1, z.2)) =
-      match y.2.rest with
+  refine bind_sim (h := fun x => (x.1, x.2.rest)) (h' := fun x => (DigitAcc.ofDigits x.1, x.2))
+    (by rw [unsignedDecAt?_rest, signAt_snd]) ?_
+  rintro ⟨a, r⟩ ⟨whole, r'⟩ e
+  simp only [Prod.mk.injEq] at e
+  obtain ⟨rfl, rfl⟩ := e
+  have hk : ∀ (fraction : Option (List Char)) (r₂ : s.Pos),
+      Option.map (fun x => (x.1, x.2.rest)) ((exponentAt? r₂).bind fun z =>
+        pure (numberOfAcc (signAt p).1 (DigitAcc.ofDigits (whole ++ fraction.getD [])) (fraction.map List.length)
+          z.1, z.2)) =
+      match r₂.rest with
       | e :: t =>
         if (e == 'e' || e == 'E') = true then
           (Option.map (fun p => (some (if (sign t).1 = true then -(Rfc8259.digitsValue p.1 : Int)
             else Rfc8259.digitsValue p.1), p.2)) (digits? Char.isDigit (sign t).2)).bind fun z =>
-              pure (Rfc8259.numberOf (sign p.rest).1 x.1 y.1 z.1, z.2)
-        else (some (none, y.2.rest)).bind fun z => pure (Rfc8259.numberOf (sign p.rest).1 x.1 y.1 z.1, z.2)
-      | [] => (some (none, [])).bind fun z => pure (Rfc8259.numberOf (sign p.rest).1 x.1 y.1 z.1, z.2) := by
-    intro y
+              pure (Rfc8259.numberOf (sign p.rest).1 whole fraction z.1, z.2)
+        else (some (none, r₂.rest)).bind fun z => pure (Rfc8259.numberOf (sign p.rest).1 whole fraction z.1, z.2)
+      | [] => (some (none, [])).bind fun z => pure (Rfc8259.numberOf (sign p.rest).1 whole fraction z.1, z.2) := by
+    intro fraction r₂
+    have hz : ∀ z : Option Int × s.Pos, Option.map (fun x => (x.1, x.2.rest))
+        (pure (numberOfAcc (signAt p).1 (DigitAcc.ofDigits (whole ++ fraction.getD [])) (fraction.map List.length)
+          z.1, z.2)) = pure (Rfc8259.numberOf (sign p.rest).1 whole fraction z.1, z.2.rest) := by
+      intro z
+      simp only [pure, Option.map_some, signAt_fst, numberOf_acc]
     split
     · rename_i e t ht
       split
       · rename_i hc
         rw [← exponentAt?_e ht hc]
-        exact map_bind fun _ => rfl
+        exact map_bind hz
       · rename_i hc
         rw [← exponentAt?_other ht hc]
-        exact map_bind fun _ => rfl
+        exact map_bind hz
     · rename_i ht
       rw [← exponentAt?_nil ht]
-      exact map_bind fun _ => rfl
+      exact map_bind hz
   dsimp only
   split
   · rename_i t ht
-    rw [← fractionAt?_dot ht]
-    exact map_bind hk
+    refine bind_sim (h := fun x : DigitAcc × Option Nat × s.Pos => (x.1, x.2.1, x.2.2.rest))
+      (h' := fun x : Option (List Char) × List Char =>
+        (DigitAcc.ofDigits (whole ++ x.1.getD []), x.1.map List.length, x.2)) ?_ ?_
+    · rw [fractionAt?_dot ht, Option.map_map]
+      congr
+      funext x
+      simp [DigitAcc.ofDigits_append, pushAll]
+    · rintro ⟨a', fr, r₂⟩ ⟨fraction, r₂'⟩ e₂
+      simp only [Prod.mk.injEq] at e₂
+      obtain ⟨rfl, rfl, rfl⟩ := e₂
+      exact hk fraction r₂
   · rename_i ht
-    rw [← fractionAt?_other ht]
-    exact map_bind hk
+    refine bind_sim (h := fun x : DigitAcc × Option Nat × s.Pos => (x.1, x.2.1, x.2.2.rest))
+      (h' := fun x : Option (List Char) × List Char =>
+        (DigitAcc.ofDigits (whole ++ x.1.getD []), x.1.map List.length, x.2)) ?_ ?_
+    · rw [fractionAt?_other ht]
+      simp
+    · rintro ⟨a', fr, r₂⟩ ⟨fraction, r₂'⟩ e₂
+      simp only [Prod.mk.injEq] at e₂
+      obtain ⟨rfl, rfl, rfl⟩ := e₂
+      exact hk fraction r₂
 
 /-! ### Dates and times -/
 
@@ -1289,7 +1320,13 @@ theorem localDateAt?_rest (p : s.Pos) :
     rw [LocalDate.read?.eq_2 _ (fun _ _ _ _ _ _ _ _ _ e => by rw [e] at this; simp at this; omega)]
     rfl
 
-/-- `Calendar.seconds` at `p`. -/
+/-- Only the first nine digits of a fraction of a second count. -/
+theorem nanoseconds_take (l : List Char) : Calendar.nanoseconds (l.take 9) = Calendar.nanoseconds l := by
+  unfold Calendar.nanoseconds
+  rw [List.take_append, List.take_append, List.take_take, List.length_take, Nat.min_self,
+    show 9 - min 9 l.length = 9 - l.length by omega]
+
+/-- `Calendar.seconds` at `p`: the fraction's first nine digits, and the position after all of them. -/
 def secondsAt (p : s.Pos) : Nat × Nat × s.Pos :=
   match takeAt p 3 with
   | some (cs, r) =>
@@ -1303,8 +1340,7 @@ def secondsAt (p : s.Pos) : Nat × Nat × s.Pos :=
             match next? u with
             | some (c, _) =>
               if c.isDigit then
-                (second, Calendar.nanoseconds (s.slice u (dropWhileAt Char.isDigit u) (le_dropWhileAt _ u)).copy.toList,
-                  dropWhileAt Char.isDigit u)
+                (second, Calendar.nanoseconds (takeWhileAt Char.isDigit u 9), dropWhileAt Char.isDigit u)
               else (second, 0, r)
             | none => (second, 0, r)
           else (second, 0, r)
@@ -1337,8 +1373,9 @@ theorem secondsAt_rest (p : s.Pos) :
                 have hw' := next?_some.mp hw
                 split
                 · rename_i hc
-                  rw [hr, hu', hw', Calendar.seconds.eq_1 _ _ _ _ _ hs, ite_eq_left hc, takeWhile_slice, dropWhileAt_rest,
-                    hw', List.takeWhile_cons_of_pos hc, List.dropWhile_cons_of_pos hc]
+                  rw [hr, hu', hw', Calendar.seconds.eq_1 _ _ _ _ _ hs, ite_eq_left hc, takeWhileAt_eq,
+                    nanoseconds_take, dropWhileAt_rest, hw', List.takeWhile_cons_of_pos hc,
+                    List.dropWhile_cons_of_pos hc]
                 · rename_i hc
                   rw [hr, hu', hw', Calendar.seconds.eq_1 _ _ _ _ _ hs, ite_eq_right hc]
               · rename_i hw
@@ -1357,6 +1394,7 @@ theorem secondsAt_rest (p : s.Pos) :
   · rename_i h
     have := takeAt_none.mp h
     rw [Calendar.seconds.eq_4 _ (fun _ _ _ e => by rw [e] at this; simp only [List.length_cons] at this; omega)]
+
 theorem secondsAt_fst (p : s.Pos) : (secondsAt p).1 = (Calendar.seconds p.rest).1 := by
   rw [← secondsAt_rest]
 
@@ -1727,6 +1765,7 @@ theorem unsignedDec?_length {s ds r : List Char} (h : unsignedDec? s = some (ds,
       omega
     · cases h
   · cases h
+
 theorem decimal?_length {s r : List Char} {v : Value} (h : decimal? s = some (v, r)) : r.length ≤ s.length := by
   unfold decimal? at h
   have l0 := sign_length s
