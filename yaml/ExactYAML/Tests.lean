@@ -202,11 +202,14 @@ def copies (n : Nat) (s : String) : String := String.join (List.replicate n s)
 
 /-- What a YAML text decodes to as a point, as the JSON text of the point, or the error. -/
 def point (s : String) : String :=
-  match (decodeRead (read 100 s.toUTF8) : Except DecodeError Example.Point) with
-  | .ok p => encode p
+  match read 100 s.toUTF8 with
   | .error e => e.text
+  | .ok v =>
+    match (fromValue? v : Except String Example.Point) with
+    | .ok p => (toValue p).render
+    | .error message => message
 
--- A derived type decodes from YAML as `decode` decodes it from JSON.
+-- A derived type decodes from YAML as `fromValue?` decodes it from the value JSON holds.
 #guard point "# a point\nx: 1\ny: -2\nlabel: origin\n" == "{\"label\":\"origin\",\"x\":1,\"y\":-2}"
 #guard point "{x: 1, y: -2}\n" == "{\"x\":1,\"y\":-2}"
 #guard point "x: 1\ny: [2]\n" == "y: expected an integer, found array [2]"
@@ -307,7 +310,7 @@ def upTo (n : Nat) : String := "[" ++ ",".intercalate ((List.range n).map toStri
 @[tests] def largeJson : IO Unit := do
   let b := (jsonObjects 16000).toUTF8
   expect (b.size > 1000000) "the text has more than a megabyte"
-  match Value.read 1000 b, read 1000 b with
+  match (Value.reader 1000).run b, read 1000 b with
   | .ok v, .ok w => expect (v.render == w.render) "the JSON text is read as ExactJSON reads it"
   | _, _ => throw (IO.userError "the JSON text is refused")
 

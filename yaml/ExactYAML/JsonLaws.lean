@@ -975,7 +975,7 @@ theorem holds_of_json {b : ByteArray} {v : Value} (h : ExactJSON.Holds b v) : Ho
   exact ⟨s, hs, text_of_strict (Rfc8259.text_iff_strict.mp ht)⟩
 
 /-- The reader reads every text that ExactJSON reads, as the same value. -/
-theorem read_json (maxDepth : Nat) (b : ByteArray) (v : Value) (h : Value.read maxDepth b = .ok v) :
+theorem read_json (maxDepth : Nat) (b : ByteArray) (v : Value) (h : (Value.reader maxDepth).run b = .ok v) :
     read maxDepth b = .ok v :=
   have hj := (ExactJSON.read_text maxDepth b v).mp h
   (read_text maxDepth b v).mpr ⟨holds_of_json hj.1, hj.2⟩

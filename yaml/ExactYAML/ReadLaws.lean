@@ -1413,7 +1413,7 @@ theorem read_text_rejects_null : kill% read_text (read := fun _ _ => .ok .null) 
   exact not_holds_empty .null ((h 0 ByteArray.empty .null).mp rfl).1
 
 /-- read_text rejects ExactJSON's reader of JSON, which refuses YAML that is not JSON. -/
-theorem read_text_rejects_json : kill% read_text (read := Value.read) := by
+theorem read_text_rejects_json : kill% read_text (read := fun d b => (Value.reader d).run b) := by
   intro h
   have hj := (h 0 ⟨#[97]⟩ (.string "a")).mpr ⟨holds_a, Nat.le_refl _⟩
   exact not_json_a _ ((ExactJSON.read_text 0 _ _).mp hj).1
