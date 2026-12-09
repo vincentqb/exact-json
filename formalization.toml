@@ -132,7 +132,9 @@ mustEscape names. JSON Lines lets the last line go without a line feed; this lib
 (FrameError.unended), so that bytes cut short after a whole line do not read as complete. RFC 7464 asks for white \
 space only after a number, true, false or null, as those are what a cut can leave readable; this library asks \
 for a line feed at the end of every element, as RFC 7464 writes each one, for the same reason as with JSON \
-Lines. JSON Lines reads a \
+Lines. RFC 7464 lets record separators come in a row, marking no element between them; this library reads each \
+separator as the start of an element, so one that no line feed ends, as one before another or at the end, gives \
+FrameError.unended, and an element cut short before its first byte does not go unseen. JSON Lines reads a \
 line ended by a carriage return and a line feed by ignoring white space around a text, as reading does, while \
 such a line is not canonical, since a canonical text holds no white space. The grammar of dates and times reads \
 -00:00, which RFC 3339 gives an unknown local offset, as the offset zero, and cuts a fraction of a second after \
