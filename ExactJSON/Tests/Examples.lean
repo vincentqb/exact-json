@@ -280,11 +280,27 @@ derive_json ToValue, FromValue for Cmd
 
 #guard ["1979-05-27T07:32:00Z", "1979-05-27T00:32:00.999999-07:00", "1979-05-27T07:32:00.5",
   "1979-05-27", "07:32:00", "23:59:60", "00:00:00.000000001"].all fun s =>
-  (DateTime.parse? s).map DateTime.toString == some s
+  (DateTime.parse? s).map DateTime.text == some s
 #guard ["1979-05-27t07:32:00Z", "1979-05-27 07:32:00Z", "1979-05-27T07:32:00z",
   "1979-05-27T07:32:00+00:00", "1979-05-27T07:32", "07:32:00.50", "07:32:00.5000000001",
   "2024-13-01", "2023-02-29", "24:00:00", "1979-05-27T07:32:00+24:00", "1979-5-27"].all
   fun s => (DateTime.parse? s).isNone
+
+-- The grammar of dates and times reads the text of a date or time of each kind as it, and leaves nothing.
+#guard
+  let may27 : LocalDate := { year := 1979, month := 5, day := 27 }
+  let leapDay : LocalDate := { year := 2024, month := 2, day := 29 }
+  let morning : LocalTime := { hour := 7, minute := 32, second := 0 }
+  let fraction : LocalTime := { hour := 0, minute := 32, second := 0, nanosecond := 999999000 }
+  let leapSecond : LocalTime := { hour := 23, minute := 59, second := 60, nanosecond := 1 }
+  [DateTime.offsetDateTime { date := may27, time := morning },
+    .offsetDateTime { date := may27, time := fraction, offsetMinutes := -420 },
+    .offsetDateTime { date := leapDay, time := leapSecond, offsetMinutes := 1439 },
+    .localDateTime { date := may27, time := morning },
+    .localDateTime { date := { year := 0, month := 1, day := 1 }, time := leapSecond },
+    .localDate may27, .localDate leapDay, .localDate { year := 9999, month := 12, day := 31 },
+    .localTime morning, .localTime fraction, .localTime leapSecond].all
+    fun d => DateTime.read? d.text.toList == some (d, [])
 
 structure Bench where
   name : String

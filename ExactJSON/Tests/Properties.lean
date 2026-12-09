@@ -319,7 +319,7 @@ def dateLaws (seed count : Nat) : IO Unit := do
     let dt := genOffsetDateTime.run' (seed + i)
     for d in [DateTime.offsetDateTime dt, .localDateTime ⟨dt.date, dt.time⟩, .localDate dt.date,
         .localTime dt.time] do
-      check (DateTime.parse? d.toString == some d) s!"date-time {d.toString}"
+      check (DateTime.parse? d.text == some d) s!"date-time {d.text}"
 
 #eval valueLaws 1 4000 4
 #eval valueLaws 100000 300 7
