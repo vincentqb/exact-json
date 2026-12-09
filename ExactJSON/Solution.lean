@@ -8,7 +8,6 @@ public import ExactJSON.Lawful
 public import ExactJSON.DateTimeLaws
 public import ExactJSON.FloatCodec
 public import ExactJSON.ShapesCodec
-public import ExactJSON.LinesLaws
 public import ExactJSON.TypedLaws
 public import ExactJSON.FramingLaws
 meta import ExactJSON.Kill

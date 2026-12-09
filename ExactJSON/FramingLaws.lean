@@ -57,7 +57,7 @@ private theorem outputs_reset {P : Type u} {ο : Type v} (f : Frames P ο) (s : 
 
 theorem ByteReader.run_mk {ε : Type v} {β : Type w} (r : ByteReader.{u} ε β) (l : List UInt8) :
     r.run ⟨l.toArray⟩ = (l.foldlM r.step r.start).bind r.finish := by
-  rw [ByteReader.run, byteArray_foldlM]
+  rw [ByteReader.run, r.feed_eq]
 
 private theorem lines_parts {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) :
     ∀ parts : List (List UInt8), parts ≠ [] →
@@ -93,9 +93,17 @@ theorem lines_outputs {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (xs :
   rw [lines_splitOn]
   exact (lines_parts r _ (List.splitOn_ne_nil _ _)).1
 
+/-- What a framed reader yields from all of `b`: its outputs on the bytes, then what its finish yields. -/
+theorem FramedReader.run_eq {ε : Type v} {β : Type w} (r : FramedReader.{u} ε β) (b : ByteArray) :
+    r.run b = ((FramedReader.outputs r.step r.start b.data.toList).2 ++
+      (r.finish (FramedReader.outputs r.step r.start b.data.toList).1).toList).toArray := by
+  rw [FramedReader.run, r.feed_eq]
+  cases r.finish (FramedReader.outputs r.step r.start b.data.toList).1 <;> simp
+
 theorem lines_stream {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (b : ByteArray) :
     r.lines.run b = readEachLine r.run b := by
   obtain ⟨h1, h2⟩ := lines_parts r (b.data.toList.splitOn 10) (List.splitOn_ne_nil _ _)
+  rw [FramedReader.run_eq]
   show ((FramedReader.outputs r.lines.step r.lines.start b.data.toList).2 ++
     (r.lineFrames.close (FramedReader.outputs r.lines.step r.lines.start b.data.toList).1).toList).toArray = _
   rw [lines_splitOn, h1, h2, readEachLine]
@@ -141,6 +149,7 @@ theorem seq_stream {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (b : Byt
   have hsplit : FramedReader.outputs r.seq.step r.seq.start b.data.toList =
       framesOf r.seqFrames (.before false) (b.data.toList.splitOn 30) :=
     outputs_splitOn r.seqFrames _ _
+  rw [FramedReader.run_eq]
   show ((FramedReader.outputs r.seq.step r.seq.start b.data.toList).2 ++
     (r.seqFrames.close (FramedReader.outputs r.seq.step r.seq.start b.data.toList).1).toList).toArray = _
   rw [hsplit, readEachElement]
@@ -279,42 +288,5 @@ theorem seq_reset_rejects_counting :
   have := congrArg ULift.down (h unit [30])
   revert this
   decide
-
-theorem readLines_eq (maxDepth : Nat) (b : ByteArray) :
-    Value.readLines maxDepth b = readEachLine (Value.read maxDepth) b := by
-  rw [Value.readLines, FramedReader.runFeed_eq, lines_stream]
-  congr
-  funext b
-  rw [Value.read_eq]
-  rfl
-
-theorem readSeq_eq (maxDepth : Nat) (b : ByteArray) :
-    Value.readSeq maxDepth b = readEachElement (Value.read maxDepth) b := by
-  rw [Value.readSeq, FramedReader.runFeed_eq, seq_stream]
-  congr
-  funext b
-  rw [Value.read_eq]
-  rfl
-
-theorem readLines_eq_rejects_empty : kill% readLines_eq (Value.readLines := fun _ _ => #[]) := by
-  intro h
-  have := congrArg Array.size ((h 0 ⟨#[1]⟩).trans (eachLine_unended _ (by decide)))
-  revert this
-  decide
-
-theorem readSeq_eq_rejects_empty : kill% readSeq_eq (Value.readSeq := fun _ _ => #[]) := by
-  intro h
-  have := congrArg Array.size ((h 0 ⟨#[0]⟩).trans (eachElement_unstarted _ (by decide)))
-  revert this
-  decide
-
-theorem decode_stream {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) :
-    decode (α := α) maxDepth b = (decoder maxDepth).run b := by
-  show _ = ((b.foldlM (fun r x => (Reader.step r x).mapError DecodeError.read) (Reader.start maxDepth)).bind
-    fun r => decodeRead (Reader.finish r))
-  rw [byteArray_foldlM, foldlM_mapError, decode, Value.read_eq, byteArray_foldlM]
-  cases b.data.toList.foldlM Reader.step (Reader.start maxDepth) with
-  | error e => rfl
-  | ok r => rfl
 
 end ExactJSON

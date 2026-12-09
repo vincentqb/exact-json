@@ -297,9 +297,10 @@ private theorem begins_iff (d : Nat) (p : ByteArray) :
       exact ⟨rest, v, ⟨_, hrest, by simpa using htext⟩, hdepth⟩
 
 theorem read_begins (maxDepth : Nat) (p : ByteArray) :
-    (∃ r, p.foldlM (Value.reader maxDepth).step (Value.reader maxDepth).start = .ok r) ↔ Begins maxDepth p := by
+    (∃ s, p.data.toList.foldlM (Value.reader maxDepth).step (Value.reader maxDepth).start = .ok s) ↔
+      Begins maxDepth p := by
   rw [begins_iff]
-  simp only [Value.reader, byteArray_foldlM, fold_covers, Covers]
+  simp only [Value.reader, fold_covers, Covers]
   constructor
   · rintro ⟨r, cs, u, s, h₁, h₂, h₃, -⟩
     exact ⟨cs, u, s, h₁, h₂, h₃⟩
@@ -357,14 +358,20 @@ private theorem finish_ok {n : Nat} {u : Utf8.State} {s : Scan.State} {v : Value
     | none => simp
     | some w => simp [eq_comm]
 
+/-- The reader reads the bytes as its steps on them from its start, then its finish. -/
+theorem Value.run_eq (d : Nat) (b : ByteArray) :
+    (Value.reader d).run b = (b.data.toList.foldlM Reader.step (Reader.start d)).bind Reader.finish := by
+  rw [ByteReader.run, (Value.reader d).feed_eq]
+  rfl
+
 private theorem read_ok (d : Nat) (b : ByteArray) (v : Value) :
-    Value.read d b = .ok v ↔
+    (Value.reader d).run b = .ok v ↔
       ∃ cs, Utf8.decode b.data.toList = some (cs, .idle) ∧
         ((Scan.run (Scan.start d) cs).bind Scan.finish) = some v := by
-  rw [Value.read_eq, byteArray_foldlM]
+  rw [Value.run_eq]
   cases hf : b.data.toList.foldlM Reader.step (Reader.start d) with
   | error e =>
-    simp only [bind, Except.bind, reduceCtorEq, false_iff, not_exists, not_and]
+    simp only [Except.bind, reduceCtorEq, false_iff, not_exists, not_and]
     intro cs hd hfin
     cases hs : Scan.run (Scan.start d) cs with
     | none => rw [hs] at hfin; cases hfin
@@ -397,7 +404,7 @@ private theorem decode_idle_iff (b : ByteArray) (cs : List Char) :
     rw [h, Utf8.decode_encode]
 
 theorem read_text (maxDepth : Nat) (b : ByteArray) (v : Value) :
-    Value.read maxDepth b = .ok v ↔ Holds b v ∧ v.depth ≤ maxDepth := by
+    (Value.reader maxDepth).run b = .ok v ↔ Holds b v ∧ v.depth ≤ maxDepth := by
   rw [read_ok, holds_iff]
   simp only [Scan.finish_run, decode_idle_iff]
   constructor
@@ -410,11 +417,11 @@ theorem holds_render (v : Value) : Holds v.render.toUTF8 v :=
   ⟨v.render, Utf8.fromUTF8?_eq_some_iff.mpr (Utf8.toList_toUTF8 _), (Rfc8259.read?_iff_text _ _).mp (read?_render v)⟩
 
 /-- The reader reads back what the writer writes: the text of a value within the bound reads as it. -/
-theorem read_render {d : Nat} {v : Value} (hd : v.depth ≤ d) : Value.read d v.render.toUTF8 = .ok v :=
+theorem read_render {d : Nat} {v : Value} (hd : v.depth ≤ d) : (Value.reader d).run v.render.toUTF8 = .ok v :=
   (read_text d _ v).mpr ⟨holds_render v, hd⟩
 
 theorem read_canonical (maxDepth : Nat) (b : ByteArray) :
-    (∃ v, Value.read maxDepth b = .ok v ∧ (Value.render v).toUTF8 = b) ↔
+    (∃ v, (Value.reader maxDepth).run b = .ok v ∧ (Value.render v).toUTF8 = b) ↔
       ∃ v, v.depth ≤ maxDepth ∧ b = (write v).toUTF8 := by
   constructor
   · rintro ⟨v, hr, rfl⟩
@@ -422,26 +429,6 @@ theorem read_canonical (maxDepth : Nat) (b : ByteArray) :
   · rintro ⟨v, hd, rfl⟩
     rw [← Value.render_eq_write]
     exact ⟨v, read_render hd, rfl⟩
-
-theorem readCanonical_ok (maxDepth : Nat) (b : ByteArray) (v : Value) :
-    Value.readCanonical maxDepth b = .ok v ↔ Value.read maxDepth b = .ok v ∧ v.render.toUTF8 = b := by
-  unfold Value.readCanonical
-  cases Value.read maxDepth b with
-  | error e => simp [bind, Except.bind]
-  | ok w =>
-    simp only [bind, Except.bind]
-    split
-    · next h =>
-      simp only [pure, Except.pure, Except.ok.injEq]
-      exact ⟨fun e => ⟨e, e ▸ h⟩, fun ⟨e, _⟩ => e⟩
-    · next h =>
-      simp only [throw, throwThe, MonadExceptOf.throw, reduceCtorEq, false_iff, not_and, Except.ok.injEq]
-      rintro rfl
-      exact h
-
-theorem read_streams (maxDepth : Nat) (b : ByteArray) : Value.read maxDepth b = (Value.reader maxDepth).run b := by
-  rw [Value.read_eq]
-  rfl
 
 private theorem not_begins_close (d : Nat) : ¬ Begins d ⟨#[93]⟩ := by
   rw [begins_iff]
@@ -469,54 +456,59 @@ private theorem begins_one (d : Nat) : Begins d ⟨#[49]⟩ :=
   ⟨.empty, .integer 1, by simpa using holds_one, by simp [Value.depth]⟩
 
 /-- The text `1` reads as the integer 1 under any bound, an example for the kills of what reads it. -/
-theorem read_one (d : Nat) : Value.read d ⟨#[49]⟩ = .ok (.integer 1) :=
+theorem read_one (d : Nat) : (Value.reader d).run ⟨#[49]⟩ = .ok (.integer 1) :=
   (read_text d _ _).mpr ⟨holds_one, by simp [Value.depth]⟩
 
-theorem read_text_rejects_null : kill% read_text (Value.read := fun _ _ => .ok .null) := by
-  intro h
-  exact not_holds_close .null ((h 0 ⟨#[93]⟩ .null).mp rfl).1
+/-- A reader that takes every byte and reads any bytes as null. -/
+private def constant : ByteReader.{0} ReadError Value :=
+  { State := Unit, start := (), step := fun r _ => .ok r, finish := fun _ => .ok .null }
 
-theorem read_canonical_rejects_null : kill% read_canonical (Value.read := fun _ _ => .ok .null) := by
+private theorem constant_feed : ∀ (l : List UInt8), l.foldlM constant.step () = .ok ()
+  | [] => rfl
+  | _ :: l => constant_feed l
+
+private theorem constant_run (b : ByteArray) : constant.run b = .ok .null := by
+  rw [ByteReader.run, constant.feed_eq]
+  show (b.data.toList.foldlM constant.step ()).bind constant.finish = _
+  rw [constant_feed]
+  rfl
+
+theorem read_text_rejects_null :
+    kill% read_text (Value.reader := fun _ =>
+      { State := Unit, start := (), step := fun r _ => .ok r, finish := fun _ => .ok .null }) := by
+  intro h
+  exact not_holds_close .null ((h 0 ⟨#[93]⟩ .null).mp (constant_run _)).1
+
+theorem read_canonical_rejects_null :
+    kill% read_canonical (Value.reader := fun _ =>
+      { State := Unit, start := (), step := fun r _ => .ok r, finish := fun _ => .ok .null }) := by
   intro h
   obtain ⟨v, hv, hb⟩ := (h 0 (write (.boolean true)).toUTF8).mpr ⟨.boolean true, Nat.le_refl _, rfl⟩
+  have hv : Except.ok .null = Except.ok v := (constant_run _).symm.trans hv
   cases hv
   rw [Value.render_eq_write] at hb
   exact absurd (String.toByteArray_inj.mp hb) (by simp [write])
-
-theorem read_streams_rejects_failure : kill% read_streams (Value.read := fun _ _ => .error ⟨0, ""⟩) := by
-  intro h
-  have := (h 0 ⟨#[49]⟩).trans (read_streams 0 ⟨#[49]⟩).symm
-  rw [read_one] at this
-  cases this
-
-theorem read_streams_rejects_constant :
-    kill% read_streams (Value.reader := fun _ =>
-      { State := Unit, start := (), step := fun r _ => .ok r, finish := fun _ => .ok .null }) := by
-  intro h
-  have := h 0 ⟨#[93]⟩
-  rw [ByteReader.run, byteArray_foldlM] at this
-  exact not_holds_close .null ((read_text 0 _ .null).mp this).1
 
 theorem read_begins_rejects_constant :
     kill% read_begins (Value.reader := fun _ =>
       { State := Unit, start := (), step := fun r _ => .ok r, finish := fun _ => .ok .null }) := by
   intro h
-  exact not_begins_close 0 ((h 0 ⟨#[93]⟩).mp ⟨(), by rw [byteArray_foldlM]; rfl⟩)
+  exact not_begins_close 0 ((h 0 ⟨#[93]⟩).mp ⟨(), rfl⟩)
 
-theorem read_refuses (maxDepth : Nat) (b : ByteArray) (e : ReadError) (h : Value.read maxDepth b = .error e) :
+theorem read_refuses (maxDepth : Nat) (b : ByteArray) (e : ReadError) (h : (Value.reader maxDepth).run b = .error e) :
     e.offset ≤ b.size ∧ Begins maxDepth (b.extract 0 e.offset) ∧
       (e.offset < b.size → ¬ Begins maxDepth (b.extract 0 (e.offset + 1))) := by
   have hsize : b.size = b.data.toList.length := (Array.length_toList (xs := b.data)).symm
-  rw [Value.read_eq, byteArray_foldlM] at h
+  rw [Value.run_eq] at h
   cases hf : b.data.toList.foldlM Reader.step (Reader.start maxDepth) with
   | error e' =>
     rw [hf] at h
     cases h
     obtain ⟨hlt, hok, hno⟩ := fold_error _ _ _ hf
     refine ⟨by omega, ?_, fun _ => ?_⟩
-    · rw [← read_begins, byteArray_foldlM, take_extract]
+    · rw [← read_begins, take_extract]
       exact hok
-    · rw [← read_begins, byteArray_foldlM, take_extract]
+    · rw [← read_begins, take_extract]
       exact hno
   | ok r =>
     rw [hf] at h
@@ -530,10 +522,12 @@ theorem read_refuses (maxDepth : Nat) (b : ByteArray) (e : ReadError) (h : Value
       · cases h'
         exact hsize.symm
     refine ⟨by omega, ?_, fun hlt => absurd hlt (by omega)⟩
-    rw [he, ByteArray.extract_zero_size, ← read_begins, byteArray_foldlM]
+    rw [he, ByteArray.extract_zero_size, ← read_begins]
     exact ⟨_, hf⟩
 
-theorem read_refuses_rejects_start : kill% read_refuses (Value.read := fun _ _ => .error ⟨0, ""⟩) := by
+theorem read_refuses_rejects_start :
+    kill% read_refuses (Value.reader := fun _ =>
+      { State := Unit, start := (), step := fun _ _ => .error ⟨0, ""⟩, finish := fun _ => .error ⟨0, ""⟩ }) := by
   intro h
   have := (h 0 ⟨#[49]⟩ ⟨0, ""⟩ rfl).2.2 (by decide)
   have hb : (⟨#[49]⟩ : ByteArray).extract 0 (0 + 1) = ⟨#[49]⟩ := ByteArray.extract_zero_size
@@ -541,7 +535,7 @@ theorem read_refuses_rejects_start : kill% read_refuses (Value.read := fun _ _ =
 
 theorem read_refuses_applies : witness% read_refuses := by
   refine ⟨0, ⟨#[93]⟩, ?_⟩
-  cases h : Value.read 0 ⟨#[93]⟩ with
+  cases h : (Value.reader 0).run ⟨#[93]⟩ with
   | error e => exact ⟨e, rfl⟩
   | ok v => exact absurd ((read_text 0 _ v).mp h).1 (not_holds_close v)
 

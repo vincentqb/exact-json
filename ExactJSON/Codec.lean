@@ -1,6 +1,6 @@
 module
 
-public import ExactJSON.Framing
+public import ExactJSON.Read
 public import ExactJSON.ValueLaws
 public import ExactJSON.PartLaws
 public import ExactJSON.Equality
@@ -166,40 +166,9 @@ theorem ExactCodec.of {α : Type u} [ToValue α] [FromValue α] {f : α → Valu
     (hv : ∀ w : Value, FromValue.view (α := α) w = w := by intro; rfl) : ExactCodec f :=
   fun a => ⟨(h a).1, (h a).2, hv⟩
 
-def encode {α : Type u} [ToValue α] (a : α) : String := (toValue a).render
-
-def decodeRead {α : Type u} [FromValue α] : Except ReadError Value → Except DecodeError α
-  | .error e => .error (.read e)
-  | .ok v => (fromValue? v).mapError .value
-
-def decode {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) : Except DecodeError α :=
-  decodeRead (Value.read maxDepth b)
-
 def DecodeError.text : DecodeError → String
   | .read e => e.text
   | .value message => message
-
-def decoder {α : Type u} [FromValue α] (maxDepth : Nat) : ByteReader.{0} DecodeError α where
-  State := Reader
-  start := Reader.start maxDepth
-  step r x := (Reader.step r x).mapError .read
-  feed := Reader.feed
-  finish r := decodeRead (Reader.finish r)
-  feed_eq r b := by rw [Reader.feed_eq, ByteReader.reach_mapError]
-
-def encodeLines {α : Type u} [ToValue α] (as : Array α) : String :=
-  as.foldl (fun out a => (Value.renderTo out (toValue a)).push '\n') ""
-
-def decodeLines {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) :
-    Array (Except (FrameError DecodeError) α) :=
-  (decoder maxDepth).lines.runFeed b
-
-def encodeSeq {α : Type u} [ToValue α] (as : Array α) : String :=
-  as.foldl (fun out a => (Value.renderTo (out.push '\x1e') (toValue a)).push '\n') ""
-
-def decodeSeq {α : Type u} [FromValue α] (maxDepth : Nat) (b : ByteArray) :
-    Array (Except (FrameError DecodeError) α) :=
-  (decoder maxDepth).seq.runFeed b
 
 theorem LawfulValue.fromValue_toValue {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] (a : α) :
     fromValue? (toValue a) = .ok a :=

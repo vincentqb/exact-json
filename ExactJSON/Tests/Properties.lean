@@ -5,12 +5,10 @@ meta import ExactJSON
 
 open ExactJSON
 
-def parseText (s : String) : Except String Value := (Value.readCanonical 10000 s.toUTF8).mapError ReadError.text
-
-def readText (s : String) : Except String Value := (Value.read 10000 s.toUTF8).mapError ReadError.text
+def readText (s : String) : Except String Value := ((Value.reader 10000).run s.toUTF8).mapError ReadError.text
 
 def decodeText {α : Type} [ToValue α] [FromValue α] (s : String) : Except String α :=
-  (decode 10000 s.toUTF8).mapError DecodeError.text
+  ((Value.reader 10000).decode.run s.toUTF8).mapError DecodeError.text
 
 structure Rng where
   state : UInt64
@@ -195,20 +193,14 @@ def valueLaws (seed count depth : Nat) : IO Unit := do
   for i in [0:count] do
     let v := (genValue depth).run' (seed + i)
     let text := v.render
-    match parseText text with
-    | .ok w => check (w == v) s!"parse ∘ render changes {text} into {w.render}"
-    | .error e => throw (IO.userError s!"parse rejects the canonical {text}: {e}")
     match readText text with
-    | .ok w => check (w == v) s!"readJson changes {text} into {w.render}"
-    | .error e => throw (IO.userError s!"readJson rejects the canonical {text}: {e}")
+    | .ok w => check (w == v && w.render == text) s!"read ∘ render changes {text} into {w.render}"
+    | .error e => throw (IO.userError s!"read rejects the canonical {text}: {e}")
     for j in [0:3] do
       let other := (loose v).run' (seed * 7 + i * 3 + j)
-      match parseText other with
-      | .ok w => check (other == text && w == v) s!"parse accepts the non-canonical {other}"
-      | .error _ => check (other != text) s!"parse rejects the canonical {text}"
       match readText other with
-      | .ok w => check (w == v) s!"readJson reads {other} as {w.render}, not {text}"
-      | .error e => throw (IO.userError s!"readJson rejects the JSON {other}: {e}")
+      | .ok w => check (w == v && w.render == text) s!"read reads {other} as {w.render}, not {text}"
+      | .error e => throw (IO.userError s!"read rejects the JSON {other}: {e}")
 
 structure Sample where
   label : String
@@ -285,22 +277,22 @@ def instanceLaws (seed count : Nat) : IO Unit := do
 def typedLaws (seed count : Nat) : IO Unit := do
   for i in [0:count] do
     let a := genSample.run' (seed + i)
-    let text := encode a
+    let text := (toValue a).render
     match (decodeText text : Except String Sample) with
-    | .ok b => check (encode b == text) s!"decode ∘ encode changes {text}"
+    | .ok b => check ((toValue b).render == text) s!"decode ∘ render changes {text}"
     | .error e => throw (IO.userError s!"decode rejects {text}: {e}")
     let other := (loose (toValue a)).run' (seed + 1000 + i)
     check (match (decodeText other : Except String Sample) with
-      | .ok b => encode b == text
+      | .ok b => (toValue b).render == text
       | .error _ => false) s!"decode reads {other} as another value"
     let a2 : SampleV2 := { toSample := a, added? := none }
-    check (encode a2 == text) s!"adding an Option field changed {text}"
+    check ((toValue a2).render == text) s!"adding an Option field changed {text}"
     match (decodeText text : Except String SampleV2) with
-    | .ok b => check (b.added?.isNone && encode b.toSample == text) s!"the new type reads {text} wrongly"
+    | .ok b => check (b.added?.isNone && (toValue b.toSample).render == text) s!"the new type reads {text} wrongly"
     | .error e => throw (IO.userError s!"the new type rejects the old text {text}: {e}")
-    let newer := encode ({ a2 with added? := some "x" } : SampleV2)
+    let newer := (toValue ({ a2 with added? := some "x" } : SampleV2)).render
     match (decodeText newer : Except String Sample) with
-    | .ok b => check (encode b == text) s!"the old type reads the newer text {newer} wrongly"
+    | .ok b => check ((toValue b).render == text) s!"the old type reads the newer text {newer} wrongly"
     | .error e => throw (IO.userError s!"the old type rejects the newer text {newer}: {e}")
 
 def dateLaws (seed count : Nat) : IO Unit := do

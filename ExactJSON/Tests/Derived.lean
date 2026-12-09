@@ -7,7 +7,7 @@ meta import ExactJSON
 open ExactJSON
 
 def decodeText {α : Type} [ToValue α] [FromValue α] (s : String) : Except String α :=
-  (decode 10000 s.toUTF8).mapError DecodeError.text
+  ((Value.reader 10000).decode.run s.toUTF8).mapError DecodeError.text
 
 def ff (x : Float) : FiniteFloat := (FiniteFloat.ofFloat? x).get!
 
@@ -54,8 +54,8 @@ inductive Implicit where
 
 derive_json Implicit
 
-#guard encode (@Implicit.mk 3 "t") == "{\"mk\":{\"n\":3,\"tag\":\"t\"}}"
-#guard encode (@Implicit.pick true 2) == "{\"pick\":{\"b\":true,\"k\":2}}"
+#guard (toValue (@Implicit.mk 3 "t")).render == "{\"mk\":{\"n\":3,\"tag\":\"t\"}}"
+#guard (toValue (@Implicit.pick true 2)).render == "{\"pick\":{\"b\":true,\"k\":2}}"
 
 structure Wide where
   a01 : Nat
@@ -77,14 +77,18 @@ def wide : Wide :=
   { a01 := 1, a02 := "two", a03? := none, a04 := true, a05 := #[some 5, none], a06? := some ["x"],
     a07 := 'é', a08 := 255, a09 := -9, a10 := ff 0.1, a11 := (11, "eleven"), a12 := .add (.lit 1) (.neg (.lit 2)) }
 
-example (p : Pair Nat String) (h : (toValue p).depth ≤ 64) : decode 64 (encode p).toUTF8 = .ok p := decode_encode 64 p h
-example (c : Chain (Pair Int Bool)) (h : (toValue c).depth ≤ 64) : decode 64 (encode c).toUTF8 = .ok c := decode_encode 64 c h
-example (t : Triple) (h : (toValue t).depth ≤ 64) : decode 64 (encode t).toUTF8 = .ok t := decode_encode 64 t h
-example (b : UBox (Array Op)) (h : (toValue b).depth ≤ 64) : decode 64 (encode b).toUTF8 = .ok b := decode_encode 64 b h
-example (w : Wide) (h : (toValue w).depth ≤ 64) : decode 64 (encode w).toUTF8 = .ok w := decode_encode 64 w h
-example (ws : Array Wide) (h : ∀ w ∈ ws, (toValue w).depth ≤ 64) :
-    decodeLines 64 (encodeLines ws).toUTF8 = ws.map .ok := decodeLines_encode 64 ws h
-example (e : Empty0) (h : (toValue e).depth ≤ 64) : decode 64 (encode e).toUTF8 = .ok e := decode_encode 64 e h
+example (p : Pair Nat String) (h : (toValue p).depth ≤ 64) :
+    (Value.reader 64).decode.run (toValue p).render.toUTF8 = .ok p := decode_render p h
+example (c : Chain (Pair Int Bool)) (h : (toValue c).depth ≤ 64) :
+    (Value.reader 64).decode.run (toValue c).render.toUTF8 = .ok c := decode_render c h
+example (t : Triple) (h : (toValue t).depth ≤ 64) :
+    (Value.reader 64).decode.run (toValue t).render.toUTF8 = .ok t := decode_render t h
+example (b : UBox (Array Op)) (h : (toValue b).depth ≤ 64) :
+    (Value.reader 64).decode.run (toValue b).render.toUTF8 = .ok b := decode_render b h
+example (w : Wide) (h : (toValue w).depth ≤ 64) :
+    (Value.reader 64).decode.run (toValue w).render.toUTF8 = .ok w := decode_render w h
+example (e : Empty0) (h : (toValue e).depth ≤ 64) :
+    (Value.reader 64).decode.run (toValue e).render.toUTF8 = .ok e := decode_render e h
 
 structure Tagged where
   labels : Std.ExtTreeMap String String
@@ -95,27 +99,28 @@ derive_json Tagged
 def labels (keys : List String) : Std.ExtTreeMap String String :=
   keys.foldl (fun m k => m.insert k (k ++ "!")) {}
 
-example (t : Tagged) (h : (toValue t).depth ≤ 64) : decode 64 (encode t).toUTF8 = .ok t := decode_encode 64 t h
+example (t : Tagged) (h : (toValue t).depth ≤ 64) :
+    (Value.reader 64).decode.run (toValue t).render.toUTF8 = .ok t := decode_render t h
 example : labels ["a", "b", "c", "d"] = labels ["c", "a", "d", "b"] := by decide
 
-#guard encode ({ labels := labels ["team", "env"], counts? := none } : Tagged) ==
+#guard (toValue ({ labels := labels ["team", "env"], counts? := none } : Tagged)).render ==
   "{\"labels\":{\"env\":\"env!\",\"team\":\"team!\"}}"
 #guard (decodeText "{\"labels\":{\"b\":\"x\",\"a\":\"y\"}}" : Except String Tagged).isOk
 
-#guard encode ({} : Empty0) == "{}"
-#guard encode ({ fst := 1, snd? := some "s" } : Pair Nat String) == "{\"fst\":1,\"snd\":\"s\"}"
-#guard encode ({ fst := 1, snd? := none } : Pair Nat String) == "{\"fst\":1}"
-#guard encode (Chain.link 1 (.link 2 .done)) ==
+#guard (toValue ({} : Empty0)).render == "{}"
+#guard (toValue ({ fst := 1, snd? := some "s" } : Pair Nat String)).render == "{\"fst\":1,\"snd\":\"s\"}"
+#guard (toValue ({ fst := 1, snd? := none } : Pair Nat String)).render == "{\"fst\":1}"
+#guard (toValue (Chain.link 1 (.link 2 .done))).render ==
   "{\"link\":{\"head\":1,\"rest\":{\"link\":{\"head\":2,\"rest\":{\"done\":{}}}}}}"
-#guard encode ({ fst := 1, snd? := none, z := -3 } : Triple) == "{\"fst\":1,\"z\":-3}"
-#guard encode (Op.call "f" #[1, 2] none) == "{\"call\":{\"args\":[1,2],\"name\":\"f\"}}"
-#guard encode (Op.neg (.lit 4)) == "{\"neg\":{\"arg\":{\"lit\":{\"n\":4}}}}"
-#guard encode Op.nop == "{\"nop\":{}}"
-#guard encode wide == "{\"a01\":1,\"a02\":\"two\",\"a04\":true,\"a05\":[5,null],\"a06\":[\"x\"],\"a07\":\"é\",\"a08\":255,\"a09\":-9,\"a10\":0.1,\"a11\":[11,\"eleven\"],\"a12\":{\"add\":{\"lhs\":{\"lit\":{\"n\":1}},\"rhs\":{\"neg\":{\"arg\":{\"lit\":{\"n\":2}}}}}}}"
-#guard ((decodeText (encode wide) : Except String Wide).map encode).toOption == some (encode wide)
+#guard (toValue ({ fst := 1, snd? := none, z := -3 } : Triple)).render == "{\"fst\":1,\"z\":-3}"
+#guard (toValue (Op.call "f" #[1, 2] none)).render == "{\"call\":{\"args\":[1,2],\"name\":\"f\"}}"
+#guard (toValue (Op.neg (.lit 4))).render == "{\"neg\":{\"arg\":{\"lit\":{\"n\":4}}}}"
+#guard (toValue Op.nop).render == "{\"nop\":{}}"
+#guard (toValue wide).render == "{\"a01\":1,\"a02\":\"two\",\"a04\":true,\"a05\":[5,null],\"a06\":[\"x\"],\"a07\":\"é\",\"a08\":255,\"a09\":-9,\"a10\":0.1,\"a11\":[11,\"eleven\"],\"a12\":{\"add\":{\"lhs\":{\"lit\":{\"n\":1}},\"rhs\":{\"neg\":{\"arg\":{\"lit\":{\"n\":2}}}}}}}"
+#guard ((decodeText (toValue wide).render : Except String Wide).map (fun a => (toValue a).render)).toOption == some ((toValue wide).render)
 #guard !(decodeText "{\"fst\":1,\"snd\":null}" : Except String (Pair Nat String)).isOk
 #guard !(decodeText "{\"snd\":\"s\"}" : Except String (Pair Nat String)).isOk
-#guard ((decodeText "{\"fst\":1,\"zz\":0}" : Except String (Pair Nat String)).map encode).toOption == some "{\"fst\":1}"
+#guard ((decodeText "{\"fst\":1,\"zz\":0}" : Except String (Pair Nat String)).map (fun a => (toValue a).render)).toOption == some "{\"fst\":1}"
 #guard !(decodeText "{\"lit\":{\"n\":1},\"nop\":{}}" : Except String Op).isOk
 #guard !(decodeText "{\"call\":{\"name\":\"f\"}}" : Except String Op).isOk
 
@@ -235,23 +240,33 @@ inductive Tree where
 
 derive_json Tree
 
-example (x : Req1) (h : (toValue x).depth ≤ 64) : decode 64 (encode x).toUTF8 = .ok x := decode_encode 64 x h
-example (x : Req2) (h : (toValue x).depth ≤ 64) : decode 64 (encode x).toUTF8 = .ok x := decode_encode 64 x h
-example (x : ReqDefault) (h : (toValue x).depth ≤ 64) : decode 64 (encode x).toUTF8 = .ok x := decode_encode 64 x h
-example (x : ReqNested) (h : (toValue x).depth ≤ 64) : decode 64 (encode x).toUTF8 = .ok x := decode_encode 64 x h
-example (x : Opt1) (h : (toValue x).depth ≤ 64) : decode 64 (encode x).toUTF8 = .ok x := decode_encode 64 x h
-example (x : OptOpt) (h : (toValue x).depth ≤ 64) : decode 64 (encode x).toUTF8 = .ok x := decode_encode 64 x h
-example (x : ReqExt) (h : (toValue x).depth ≤ 64) : decode 64 (encode x).toUTF8 = .ok x := decode_encode 64 x h
-example (x : ReqParam (Array Req1)) (h : (toValue x).depth ≤ 64) : decode 64 (encode x).toUTF8 = .ok x := decode_encode 64 x h
-example (x : Shapes) (h : (toValue x).depth ≤ 64) : decode 64 (encode x).toUTF8 = .ok x := decode_encode 64 x h
-example (x : Tree) (h : (toValue x).depth ≤ 64) : decode 64 (encode x).toUTF8 = .ok x := decode_encode 64 x h
+example (x : Req1) (h : (toValue x).depth ≤ 64) :
+    (Value.reader 64).decode.run (toValue x).render.toUTF8 = .ok x := decode_render x h
+example (x : Req2) (h : (toValue x).depth ≤ 64) :
+    (Value.reader 64).decode.run (toValue x).render.toUTF8 = .ok x := decode_render x h
+example (x : ReqDefault) (h : (toValue x).depth ≤ 64) :
+    (Value.reader 64).decode.run (toValue x).render.toUTF8 = .ok x := decode_render x h
+example (x : ReqNested) (h : (toValue x).depth ≤ 64) :
+    (Value.reader 64).decode.run (toValue x).render.toUTF8 = .ok x := decode_render x h
+example (x : Opt1) (h : (toValue x).depth ≤ 64) :
+    (Value.reader 64).decode.run (toValue x).render.toUTF8 = .ok x := decode_render x h
+example (x : OptOpt) (h : (toValue x).depth ≤ 64) :
+    (Value.reader 64).decode.run (toValue x).render.toUTF8 = .ok x := decode_render x h
+example (x : ReqExt) (h : (toValue x).depth ≤ 64) :
+    (Value.reader 64).decode.run (toValue x).render.toUTF8 = .ok x := decode_render x h
+example (x : ReqParam (Array Req1)) (h : (toValue x).depth ≤ 64) :
+    (Value.reader 64).decode.run (toValue x).render.toUTF8 = .ok x := decode_render x h
+example (x : Shapes) (h : (toValue x).depth ≤ 64) :
+    (Value.reader 64).decode.run (toValue x).render.toUTF8 = .ok x := decode_render x h
+example (x : Tree) (h : (toValue x).depth ≤ 64) :
+    (Value.reader 64).decode.run (toValue x).render.toUTF8 = .ok x := decode_render x h
 
-#guard encode ({ a := 1 } : Req1) == "{\"a\":1}"
-#guard encode ({ a := 1 } : ReqDefault) == "{\"a\":1,\"b\":0}"
-#guard encode ({ a? := some none, b := true } : OptOpt) == "{\"a\":null,\"b\":true}"
-#guard encode [Shapes.none0, .named1 3, .named2 4 "q", .namedOpt none, .namedMixed 5 (some "r")] ==
+#guard (toValue ({ a := 1 } : Req1)).render == "{\"a\":1}"
+#guard (toValue ({ a := 1 } : ReqDefault)).render == "{\"a\":1,\"b\":0}"
+#guard (toValue ({ a? := some none, b := true } : OptOpt)).render == "{\"a\":null,\"b\":true}"
+#guard (toValue [Shapes.none0, .named1 3, .named2 4 "q", .namedOpt none, .namedMixed 5 (some "r")]).render ==
   "[{\"none0\":{}},{\"named1\":{\"a\":3}},{\"named2\":{\"a\":4,\"b\":\"q\"}},{\"namedOpt\":{}},{\"namedMixed\":{\"a\":5,\"b\":\"r\"}}]"
-#guard encode (Tree.node (.wrap .leaf) 7 (.maybe (some "m") (.only .leaf))) ==
+#guard (toValue (Tree.node (.wrap .leaf) 7 (.maybe (some "m") (.only .leaf)))).render ==
   "{\"node\":{\"left\":{\"wrap\":{\"inner\":{\"leaf\":{}}}},\"right\":{\"maybe\":{\"label\":\"m\",\"rest\":{\"only\":{\"child\":{\"leaf\":{}}}}}},\"value\":7}}"
 #guard !(decodeText "{\"a\":1,\"b\":null}" : Except String Req2).isOk
 #guard !(decodeText "{\"b\":\"x\"}" : Except String Req2).isOk
@@ -263,11 +278,11 @@ example (t : Tree) (w : Value) : fromValue? w = .ok t ↔ FromValue.view (α := 
 example (x : OptOpt) (w : Value) : fromValue? w = .ok x ↔ FromValue.view (α := OptOpt) w = toValue x :=
   LawfulValue.fromValue_iff x w
 
-#guard ((decodeText "{\"a\":1,\"z\":true}" : Except String Req1).map encode).toOption == some "{\"a\":1}"
+#guard ((decodeText "{\"a\":1,\"z\":true}" : Except String Req1).map (fun a => (toValue a).render)).toOption == some "{\"a\":1}"
 #guard ((decodeText "{}" : Except String Opt1).map (·.a?.isNone)).toOption == some true
 #guard ((decodeText "{\"b\":true}" : Except String OptOpt).map (·.a?.isNone)).toOption == some true
 #guard ((decodeText "{\"inner\":{\"a\":1,\"b\":\"s\",\"c\":2},\"items\":[{\"a\":2,\"d\":[]}],\"map\":{\"k\":{\"a\":3,\"e\":1}},\"pair\":[{\"a\":4,\"f\":0},0.5],\"z\":null}" :
-    Except String ReqNested).map encode).toOption ==
+    Except String ReqNested).map (fun a => (toValue a).render)).toOption ==
   some "{\"inner\":{\"a\":1,\"b\":\"s\"},\"items\":[{\"a\":2}],\"map\":{\"k\":{\"a\":3}},\"pair\":[{\"a\":4},0.5]}"
 #guard keeps Tree (.tableOf [("node", .tableOf [("left", .tableOf [("leaf", .tableOf [])]), ("right", .tableOf [("wrap",
     .tableOf [("inner", .tableOf [("leaf", .tableOf [("y", .null)])])]), ("x", .null)]), ("value", .integer 3), ("w", .null)])])
@@ -295,9 +310,10 @@ structure Price where
 
 derive_json Price
 
-example (x : Price) (h : (toValue x).depth ≤ 64) : decode 64 (encode x).toUTF8 = .ok x := decode_encode 64 x h
+example (x : Price) (h : (toValue x).depth ≤ 64) :
+    (Value.reader 64).decode.run (toValue x).render.toUTF8 = .ok x := decode_render x h
 
-#guard encode ({ amount := ⟨1999, -2, by decide⟩, cost? := none } : Price) == "{\"amount\":19.99}"
+#guard (toValue ({ amount := ⟨1999, -2, by decide⟩, cost? := none } : Price)).render == "{\"amount\":19.99}"
 
 end Domain
 
@@ -336,19 +352,19 @@ def thread : Thread := ⟨"a", some ⟨"b", some ⟨"c", none⟩⟩⟩
 
 def dir : Dir := ⟨"/", #[⟨"bin", #[]⟩, ⟨"usr", #[⟨"lib", #[]⟩]⟩]⟩
 
-#guard ((decodeText (encode deep) : Except String Outline).map encode).toOption == some (encode deep)
-#guard ((decodeText (encode forest) : Except String Forest).map encode).toOption == some (encode forest)
-#guard ((decodeText (encode thread) : Except String Thread).map encode).toOption == some (encode thread)
-#guard ((decodeText (encode dir) : Except String Dir).map encode).toOption == some (encode dir)
+#guard ((decodeText ((toValue deep).render) : Except String Outline).map (fun a => (toValue a).render)).toOption == some ((toValue deep).render)
+#guard ((decodeText ((toValue forest).render) : Except String Forest).map (fun a => (toValue a).render)).toOption == some ((toValue forest).render)
+#guard ((decodeText ((toValue thread).render) : Except String Thread).map (fun a => (toValue a).render)).toOption == some ((toValue thread).render)
+#guard ((decodeText ((toValue dir).render) : Except String Dir).map (fun a => (toValue a).render)).toOption == some ((toValue dir).render)
 
-#guard encode (Outline.part "x" #[]) == "{\"part\":{\"children\":[],\"title\":\"x\"}}"
-#guard encode (Forest.grove [] none #[]) == "{\"grove\":{\"pairs\":[],\"trees\":[]}}"
-#guard encode thread == "{\"reply\":{\"reply\":{\"text\":\"c\"},\"text\":\"b\"},\"text\":\"a\"}"
-#guard encode (Forest.grove [] none #[none, some (.leaf 1, 2)]) ==
+#guard (toValue (Outline.part "x" #[])).render == "{\"part\":{\"children\":[],\"title\":\"x\"}}"
+#guard (toValue (Forest.grove [] none #[])).render == "{\"grove\":{\"pairs\":[],\"trees\":[]}}"
+#guard (toValue thread).render == "{\"reply\":{\"reply\":{\"text\":\"c\"},\"text\":\"b\"},\"text\":\"a\"}"
+#guard (toValue (Forest.grove [] none #[none, some (.leaf 1, 2)])).render ==
   "{\"grove\":{\"pairs\":[null,[{\"leaf\":{\"n\":1}},2]],\"trees\":[]}}"
 
 #guard ((decodeText "{\"part\":{\"children\":[{\"item\":{\"title\":\"b\",\"z\":1}}],\"title\":\"a\"}}" :
-  Except String Outline).map encode).toOption == some "{\"part\":{\"children\":[{\"item\":{\"title\":\"b\"}}],\"title\":\"a\"}}"
+  Except String Outline).map (fun a => (toValue a).render)).toOption == some "{\"part\":{\"children\":[{\"item\":{\"title\":\"b\"}}],\"title\":\"a\"}}"
 #guard keeps Outline (.tableOf [("part", .tableOf [("children", .array #[.tableOf [("item", .tableOf [("title", .string "b"),
     ("z", .null)])]]), ("extra", .integer 1), ("title", .string "a")])])
   (toValue (Outline.part "a" #[.item "b"]))
@@ -428,7 +444,8 @@ end HandWritten
 example : LawfulValue Outline := inferInstance
 example : LawfulValue Forest := inferInstance
 example : LawfulValue Thread := inferInstance
-example (x : Outline) (h : (toValue x).depth ≤ 64) : decode 64 (encode x).toUTF8 = .ok x := decode_encode 64 x h
+example (x : Outline) (h : (toValue x).depth ≤ 64) :
+    (Value.reader 64).decode.run (toValue x).render.toUTF8 = .ok x := decode_render x h
 example (w : Value) (t : Thread) (h : fromValue? w = .ok t) : FromValue.view (α := Thread) w = toValue t :=
   LawfulValue.fromValue_exact t w h
 

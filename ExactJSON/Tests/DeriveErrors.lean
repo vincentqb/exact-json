@@ -207,4 +207,4 @@ is false
 #guard_msgs in
 example : Decimal := { mantissa := 0, exponent := 3 }
 
-#check_failure (encode (some (none : Option Nat)))
+#check_failure (toValue (some (none : Option Nat)))

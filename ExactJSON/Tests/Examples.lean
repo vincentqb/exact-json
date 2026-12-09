@@ -5,19 +5,17 @@ meta import ExactJSON
 
 open ExactJSON
 
-def parseText (s : String) : Except String Value := (Value.readCanonical 10000 s.toUTF8).mapError ReadError.text
-
 def ff (x : Float) : FiniteFloat := (FiniteFloat.ofFloat? x).get!
 
-def readText (s : String) : Except String Value := (Value.read 10000 s.toUTF8).mapError ReadError.text
+def readText (s : String) : Except String Value := ((Value.reader 10000).run s.toUTF8).mapError ReadError.text
 
 def offsetOf (s : String) : Option Nat :=
-  match Value.read 10000 s.toUTF8 with
+  match (Value.reader 10000).run s.toUTF8 with
   | .ok _ => none
   | .error e => some e.offset
 
 def decodeText {α : Type} [ToValue α] [FromValue α] (s : String) : Except String α :=
-  (decode 10000 s.toUTF8).mapError DecodeError.text
+  ((Value.reader 10000).decode.run s.toUTF8).mapError DecodeError.text
 
 /-- What each part of a framed text reads as: its canonical text, or why it has none. -/
 def shownParts (rs : Array (Except (FrameError ReadError) Value)) : Array String :=
@@ -25,19 +23,31 @@ def shownParts (rs : Array (Except (FrameError ReadError) Value)) : Array String
     | .ok v => v.render
     | .error e => e.text ReadError.text
 
-def linesText (s : String) : Array String := shownParts (readEachLine (Value.readCanonical 10000) s.toUTF8)
+def linesText (s : String) : Array String := shownParts ((Value.reader 10000).lines.run s.toUTF8)
 
-def seqText (s : String) : Array String := shownParts (readEachElement (Value.readCanonical 10000) s.toUTF8)
+def seqText (s : String) : Array String := shownParts ((Value.reader 10000).seq.run s.toUTF8)
 
+/-- The canonical text of JSON Lines: each line's canonical text and a line feed, if every line has a value. The
+lines are canonical when it is their text. -/
+def linesCanonical (s : String) : Option String :=
+  String.join <$> ((Value.reader 10000).lines.run s.toUTF8).toList.mapM (·.toOption.map (·.render ++ "\n"))
+
+/-- The canonical text of a JSON text sequence: each element's canonical text after a record separator and before a
+line feed, if every element has a value. The elements are canonical when it is their text. -/
+def seqCanonical (s : String) : Option String :=
+  String.join <$> ((Value.reader 10000).seq.run s.toUTF8).toList.mapM (·.toOption.map ("\x1e" ++ ·.render ++ "\n"))
+
+/-- Whether `s` is the canonical text of its value: what its value is written as, compared with it. -/
 def check (s : String) : String :=
-  match parseText s with
+  match readText s with
   | .ok v => if v.render == s then "ok" else s!"read, but written back as {v.render}"
   | .error e => e
 
+/-- Whether `s` is a JSON text other than the canonical text of its value, which is `canonical`. -/
 def spelled (s canonical : String) : Bool :=
-  !(parseText s).isOk && match readText s with
-    | .ok v => v.render == canonical
-    | .error _ => false
+  match readText s with
+  | .ok v => v.render != s && v.render == canonical
+  | .error _ => false
 
 def notJson (s : String) : Bool := !(readText s).isOk
 
@@ -73,7 +83,7 @@ def errorOf {α : Type} (e : Except String α) : String :=
 #guard spelled ("1.0e" ++ String.ofList (List.replicate 2000 '9')) ("1e" ++ String.ofList (List.replicate 2000 '9'))
 #guard spelled ("1.0e-" ++ String.ofList (List.replicate 2000 '9')) ("1e-" ++ String.ofList (List.replicate 2000 '9'))
 #guard spelled ("0.0e" ++ String.ofList (List.replicate 100000 '9')) "0.0"
-#guard check " 1" == "at byte 0: not canonical: the canonical text has '1' here"
+#guard check " 1" == "read, but written back as 1"
 #guard spelled "[1, 2]" "[1,2]"
 #guard spelled "{\"a\": 1}" "{\"a\":1}"
 #guard spelled "1\n" "1"
@@ -109,8 +119,7 @@ def errorOf {α : Type} (e : Except String α) : String :=
 #guard Value.tableOf [("k", .null), ("j", .null), ("k", .integer 2)] == .tableOf [("j", .null), ("k", .null)]
 
 #guard ["", "{", "[1,]", "[,1]", "{\"a\":1,}", "1.", ".5", "-", "1e", "+1", "tru", "nul",
-  "[1 2]", "{}x", "'a'", "{1:2}", "NaN", "Infinity", "\"\\x\"", "0x10", "1_000"].all
-  fun s => !(parseText s).isOk
+  "[1 2]", "{}x", "'a'", "{1:2}", "NaN", "Infinity", "\"\\x\"", "0x10", "1_000"].all notJson
 
 #guard (Value.tableOf [("b", .integer 1), ("a", .integer 2)]).render == "{\"a\":2,\"b\":1}"
 #guard (Value.decimal (Decimal.normalize 150 (-2))).render == "1.5"
@@ -121,14 +130,16 @@ def errorOf {α : Type} (e : Except String α) : String :=
 #guard gives (decodeText "1.5" : Except String Decimal) ⟨15, -1, by decide⟩
 #guard gives (decodeText "0.1000000000000000055511151231257827" : Except String Decimal)
   ⟨1000000000000000055511151231257827, -34, by decide⟩
-#guard encode (⟨1000000000000000055511151231257827, -34, by decide⟩ : Decimal) ==
+#guard (toValue (⟨1000000000000000055511151231257827, -34, by decide⟩ : Decimal)).render ==
   "0.1000000000000000055511151231257827"
 #guard errorOf (decodeText "1" : Except String Decimal) == "expected a decimal, found integer 1"
 #guard gives (decodeText "1.50" : Except String Decimal) ⟨15, -1, by decide⟩
-#guard gives (parseText "0.1000000000000000055511151231257827")
+#guard check "0.1000000000000000055511151231257827" == "ok"
+#guard gives (readText "0.1000000000000000055511151231257827")
   (.decimal ⟨1000000000000000055511151231257827, -34, by decide⟩)
 #guard gives (readText "-0.0") (.decimal ⟨0, 0, by decide⟩)
-#guard gives (parseText "1e400") (.decimal ⟨1, 400, by decide⟩)
+#guard check "1e400" == "ok"
+#guard gives (readText "1e400") (.decimal ⟨1, 400, by decide⟩)
 #guard gives ((decodeText "0.1" : Except String FiniteFloat).map (·.val.toBits)) (0.1 : Float).toBits
 #guard errorOf (decodeText "0.1000000000000000055511151231257827" : Except String FiniteFloat) ==
   "expected the shortest decimal of a float: write 0.1, not 0.1000000000000000055511151231257827"
@@ -181,18 +192,26 @@ def canon (s : String) : String :=
 #guard linesText "1\n[2]\n3" == #["1", "[2]", "no line feed at its end"]
 #guard linesText "1\n[\n3\n" == #["1", "at byte 1: the text ends early", "3"]
 #guard linesText "1\n\n2\n" == #["1", "at byte 0: the text ends early", "2"]
-#guard linesText "1\r\n" == #["at byte 1: not canonical: the canonical text ends here"]
+#guard linesText "1\r\n" == #["1"]
+#guard linesCanonical "{\"a\":1}\n[2]\n" == some "{\"a\":1}\n[2]\n"
+#guard linesCanonical "1\r\n" == some "1\n"
+#guard linesCanonical "{\"a\": 1}\n2\n" == some "{\"a\":1}\n2\n"
+#guard linesCanonical "1\n[\n3\n" == none
 
 #guard seqText "\x1e{\"a\":2,\"b\":1}\n\x1e[2]\n" == #["{\"a\":2,\"b\":1}", "[2]"]
 #guard seqText "" == #[]
 #guard seqText "\x1e" == #["no line feed at its end"]
 #guard seqText "\x1e\x1e1\n\x1e" == #["no line feed at its end", "1", "no line feed at its end"]
-#guard seqText "\x1e{\"b\":1,\"a\":2}\n" == #["at byte 2: not canonical: the canonical text has 'a' here"]
-#guard seqText "\x1e[1,\n2]\n" == #["at byte 3: not canonical: the canonical text has '2' here"]
+#guard seqText "\x1e{\"b\":1,\"a\":2}\n" == #["{\"a\":2,\"b\":1}"]
+#guard seqText "\x1e[1,\n2]\n" == #["[1,2]"]
+#guard seqCanonical "\x1e{\"a\":2,\"b\":1}\n\x1e[2]\n" == some "\x1e{\"a\":2,\"b\":1}\n\x1e[2]\n"
+#guard seqCanonical "\x1e{\"b\":1,\"a\":2}\n\x1e[1,\n2]\n" == some "\x1e{\"a\":2,\"b\":1}\n\x1e[1,2]\n"
+#guard seqCanonical "\x1e1\n\x1e2" == none
 #guard seqText "1\n\x1e2\n" == #["bytes come before the first record separator", "2"]
 #guard seqText "\x1e1\n\x1e2" == #["1", "no line feed at its end"]
-#guard seqText "\x1e1 \n" == #["at byte 1: not canonical: the canonical text ends here"]
-#guard seqText "\x1e1\n\n" == #["at byte 1: not canonical: the canonical text ends here"]
+#guard seqText "\x1e1 \n" == #["1"]
+#guard seqText "\x1e1\n\n" == #["1"]
+#guard seqCanonical "\x1e1 \n\x1e1\n\n" == some "\x1e1\n\x1e1\n"
 #guard seqText "\x1e1\n2\n" == #["at byte 2: no JSON text within the depth limit goes on with this character"]
 
 structure Run where
@@ -205,14 +224,14 @@ derive_json ToValue, FromValue for Run
 
 def run : Run := { name := "a", iters := 3, time? := some (ff 2.0), day := { year := 2024, month := 2, day := 29 } }
 
-#guard encode run == "{\"day\":\"2024-02-29\",\"iters\":3,\"name\":\"a\",\"time\":2.0}"
-#guard encode { run with time? := none } == "{\"day\":\"2024-02-29\",\"iters\":3,\"name\":\"a\"}"
-#guard gives ((decodeText (encode run) : Except String Run).map encode) (encode run)
-#guard gives ((decodeText (encode { run with time? := none }) : Except String Run).map encode)
-  (encode { run with time? := none })
+#guard (toValue run).render == "{\"day\":\"2024-02-29\",\"iters\":3,\"name\":\"a\",\"time\":2.0}"
+#guard (toValue { run with time? := none }).render == "{\"day\":\"2024-02-29\",\"iters\":3,\"name\":\"a\"}"
+#guard gives ((decodeText ((toValue run).render) : Except String Run).map (fun a => (toValue a).render)) ((toValue run).render)
+#guard gives ((decodeText ((toValue { run with time? := none }).render) : Except String Run).map (fun a => (toValue a).render))
+  ((toValue { run with time? := none }).render)
 #guard errorOf (decodeText "{\"day\":\"2024-02-29\",\"iters\":3,\"name\":\"a\",\"time\":2}" : Except String Run) ==
   "time: expected a float, found integer 2"
-#guard gives ((decodeText "{\"day\":\"2024-02-29\",\"iters\":3,\"name\":\"a\",\"x\":0}" : Except String Run).map encode)
+#guard gives ((decodeText "{\"day\":\"2024-02-29\",\"iters\":3,\"name\":\"a\",\"x\":0}" : Except String Run).map (fun a => (toValue a).render))
   "{\"day\":\"2024-02-29\",\"iters\":3,\"name\":\"a\"}"
 #guard errorOf (decodeText "{\"day\":\"2024-02-29\",\"iters\":3,\"name\":\"a\",\"time\":null}" : Except String Run) ==
   "time: expected a float, found null"
@@ -220,7 +239,7 @@ def run : Run := { name := "a", iters := 3, time? := some (ff 2.0), day := { yea
 #guard errorOf (decodeText "{\"day\":\"2023-02-29\",\"iters\":1,\"name\":\"a\"}" : Except String Run) ==
   "day: expected a date-time, date or time in canonical RFC 3339 form, found string \"2023-02-29\""
 
-#guard encode #[some 1, none, some 3] == "[1,null,3]"
+#guard (toValue #[some 1, none, some 3]).render == "[1,null,3]"
 #guard gives (decodeText "[1,null,3]" : Except String (Array (Option Nat))) #[some 1, none, some 3]
 
 structure Twice where
@@ -228,10 +247,10 @@ structure Twice where
 
 derive_json ToValue, FromValue for Twice
 
-#guard [({ x := none } : Twice), { x := some none }, { x := some (some 2) }].map encode ==
+#guard [({ x := none } : Twice), { x := some none }, { x := some (some 2) }].map (fun a => (toValue a).render) ==
   ["{}", "{\"x\":null}", "{\"x\":2}"]
 #guard ["{}", "{\"x\":null}", "{\"x\":2}"].all fun s =>
-  gives ((decodeText s : Except String Twice).map encode) s
+  gives ((decodeText s : Except String Twice).map (fun a => (toValue a).render)) s
 
 structure Box (α : Type) where
   x : α
@@ -243,12 +262,12 @@ inductive Leaf (α : Type) where
 
 derive_json ToValue, FromValue for Leaf
 
-#guard encode ({ x := none } : Box (Option Nat)) == "{\"x\":null}"
-#guard encode ({ x := some 1 } : Box (Option Nat)) == "{\"x\":1}"
+#guard (toValue ({ x := none } : Box (Option Nat))).render == "{\"x\":null}"
+#guard (toValue ({ x := some 1 } : Box (Option Nat))).render == "{\"x\":1}"
 #guard (decodeText "{\"x\":null}" : Except String (Box (Option Nat))).isOk
 #guard !(decodeText "{}" : Except String (Box (Option Nat))).isOk
-#guard encode (Leaf.leaf (none : Option Nat)) == "{\"leaf\":{\"x\":null}}"
-#guard encode ({ x := 3 } : Box Nat) == "{\"x\":3}"
+#guard (toValue (Leaf.leaf (none : Option Nat))).render == "{\"leaf\":{\"x\":null}}"
+#guard (toValue ({ x := 3 } : Box Nat)).render == "{\"x\":3}"
 
 inductive Shape where
   | circle (radius : FiniteFloat)
@@ -258,14 +277,14 @@ inductive Shape where
 
 derive_json ToValue, FromValue for Shape
 
-#guard [Shape.circle (ff 1), .rect (ff 2) (ff 0.5), .pair 7 "s", .dot].map encode ==
+#guard [Shape.circle (ff 1), .rect (ff 2) (ff 0.5), .pair 7 "s", .dot].map (fun a => (toValue a).render) ==
   ["{\"circle\":{\"radius\":1.0}}", "{\"rect\":{\"h\":0.5,\"w\":2.0}}", "{\"pair\":{\"n\":7,\"s\":\"s\"}}",
     "{\"dot\":{}}"]
-#guard gives ((decodeText "{\"dot\":{\"x\":1}}" : Except String Shape).map encode) "{\"dot\":{}}"
+#guard gives ((decodeText "{\"dot\":{\"x\":1}}" : Except String Shape).map (fun a => (toValue a).render)) "{\"dot\":{}}"
 #guard errorOf (decodeText "\"dot\"" : Except String Shape) ==
   "expected a table of one key, a constructor's name, found string \"dot\""
 #guard errorOf (decodeText "{\"rect\":{\"w\":1.0}}" : Except String Shape) == "rect: missing key \"h\""
-#guard gives ((decodeText "{\"circle\":{\"r\":1.0,\"radius\":1.0}}" : Except String Shape).map encode)
+#guard gives ((decodeText "{\"circle\":{\"r\":1.0,\"radius\":1.0}}" : Except String Shape).map (fun a => (toValue a).render))
   "{\"circle\":{\"radius\":1.0}}"
 #guard errorOf (decodeText "{\"square\":{}}" : Except String Shape) == "unknown constructor \"square\""
 
@@ -281,7 +300,7 @@ derive_json ToValue, FromValue for Cmd
 #guard [0.0 / 0.0, 1.0 / 0.0, -1.0 / 0.0, -0.0].all fun x => (FiniteFloat.ofFloat? x).isNone
 #guard [0.0, -5e-324, 5e-324, 1.7976931348623157e308].all fun x => (FiniteFloat.ofFloat? x).isSome
 #guard (FiniteFloat.ofFloat? (-0.0 + 0.0)).map (·.val.toBits) == some (0.0 : Float).toBits
-#guard encode #[ff 0.0, ff (-5e-324), ff 2.2250738585072014e-308, ff 1.7976931348623157e308] ==
+#guard (toValue #[ff 0.0, ff (-5e-324), ff 2.2250738585072014e-308, ff 1.7976931348623157e308]).render ==
   "[0.0,-5e-324,22250738585072014e-324,17976931348623157e292]"
 #guard gives ((decodeText "[0.0,-5e-324,22250738585072014e-324,17976931348623157e292]" :
     Except String (Array FiniteFloat)).map fun xs => xs.map (·.val.toBits))
@@ -290,8 +309,8 @@ derive_json ToValue, FromValue for Cmd
 #guard errorOf (decodeText "\"NaN\"" : Except String FiniteFloat) == "expected a float, found string \"NaN\""
 #guard !(decodeText "\"Infinity\"" : Except String FiniteFloat).isOk
 #guard !(decodeText "\"-Infinity\"" : Except String FiniteFloat).isOk
-#guard encode (none : Option FiniteFloat) == "null"
-#guard encode #[some (ff 1.5), none] == "[1.5,null]"
+#guard (toValue (none : Option FiniteFloat)).render == "null"
+#guard (toValue #[some (ff 1.5), none]).render == "[1.5,null]"
 #guard !(decodeText "256" : Except String UInt8).isOk
 #guard gives ((decodeText "-128" : Except String Int8).map (·.toInt)) (-128)
 
@@ -330,7 +349,7 @@ derive_json ToValue, FromValue for Bench
 
 /-- info: {"day":"2024-02-29","iters":100,"name":"fast","time":2.0} -/
 #guard_msgs in
-#eval IO.println (encode ({ name := "fast", iters := 100, time? := some (ff 2.0), day := { year := 2024, month := 2, day := 29 } } : Bench))
+#eval IO.println ((toValue ({ name := "fast", iters := 100, time? := some (ff 2.0), day := { year := 2024, month := 2, day := 29 } } : Bench)).render)
 
 /-- info: Except.error "missing key \"day\"" -/
 #guard_msgs in
@@ -338,37 +357,36 @@ derive_json ToValue, FromValue for Bench
 #guard (decodeText "{\"day\":\"2024-02-29\",\"iters\":100,\"name\":\"fast\"}" : Except String Bench).isOk
 #guard errorOf (decodeText "{\"iters\":100,\"name\":\"fast\"}" : Except String Bench) == "missing key \"day\""
 
-#guard errorOf ((Value.read 1 "[[1]]".toUTF8).mapError ReadError.text) ==
+#guard errorOf (((Value.reader 1).run "[[1]]".toUTF8).mapError ReadError.text) ==
   "at byte 1: no JSON text within the depth limit goes on with this character"
-#guard gives (Value.read 2 "[[1]]".toUTF8) (.array #[.array #[.integer 1]])
-#guard gives (Value.read 0 "1".toUTF8) (.integer 1)
+#guard gives ((Value.reader 2).run "[[1]]".toUTF8) (.array #[.array #[.integer 1]])
+#guard gives ((Value.reader 0).run "1".toUTF8) (.integer 1)
 #guard offsetOf (String.ofList (List.replicate 100000 '[')) == some 10000
-#guard ((Value.read 100 (String.ofList (List.replicate 100000 '[')).toUTF8).mapError (·.offset)) matches .error 100
-#guard (Value.read 100 ("\"" ++ String.ofList (List.replicate 1000 '[') ++ "\"").toUTF8).isOk
-#guard errorOf ((Value.read 10 ⟨#[0x22, 0xFF, 0x22]⟩).mapError ReadError.text) == "at byte 1: not UTF-8"
-#guard gives (Value.read 10 " [ 1 , 2.50 ] ".toUTF8) (.array #[.integer 1, .decimal ⟨25, -1, by decide⟩])
-#guard !(Value.readCanonical 10 " [ 1 , 2.50 ] ".toUTF8).isOk
+#guard (((Value.reader 100).run (String.ofList (List.replicate 100000 '[')).toUTF8).mapError (·.offset)) matches
+  .error 100
+#guard ((Value.reader 100).run ("\"" ++ String.ofList (List.replicate 1000 '[') ++ "\"").toUTF8).isOk
+#guard errorOf (((Value.reader 10).run ⟨#[0x22, 0xFF, 0x22]⟩).mapError ReadError.text) == "at byte 1: not UTF-8"
+#guard gives ((Value.reader 10).run " [ 1 , 2.50 ] ".toUTF8) (.array #[.integer 1, .decimal ⟨25, -1, by decide⟩])
+#guard ((Value.reader 10).run " [ 1 , 2.50 ] ".toUTF8).toOption.map Value.render == some "[1,2.5]"
+#guard gives ((Value.reader 10).feed (Value.reader 10).start "[1,".toUTF8 >>=
+  ((Value.reader 10).feed · "2]".toUTF8) >>= (Value.reader 10).finish) (.array #[.integer 1, .integer 2])
 #guard gives ("[1,".toUTF8.foldlM (Value.reader 10).step (Value.reader 10).start >>=
   ("2]".toUTF8.foldlM (Value.reader 10).step ·) >>= (Value.reader 10).finish) (.array #[.integer 1, .integer 2])
+#guard ((Value.reader 10).feed (Value.reader 10).start "[1,]".toUTF8).toOption.isNone
 #guard ("[1,]".toUTF8.foldlM (Value.reader 10).step (Value.reader 10).start).toOption.isNone
 #guard [("[1, 2, x]", 7), ("{\"a\": 1", 7), ("01", 1), ("1.]", 2), ("nul", 3), ("nux", 2), ("\"\\u12g4\"", 5),
   ("[1] x", 4), ("[é]", 1), ("\"é", 3), ("\"\\ud800\\u0041\"", 9), ("{\"a\":1,\"a\"", 9), ("{\"a\":1,\"a", 9)].all
   fun (s, k) => offsetOf s == some k
 #guard offsetOf " [ 1 ] " == none
-#guard shownParts (Value.readLines 10 " 1 \r\n{ }\n".toUTF8) == #["1", "{}"]
-#guard (readEachLine (Value.readCanonical 10) " 1 \r\n{ }\n".toUTF8).all (!·.isOk)
+#guard shownParts ((Value.reader 10).lines.run " 1 \r\n{ }\n".toUTF8) == #["1", "{}"]
+#guard linesCanonical " 1 \r\n{ }\n" == some "1\n{}\n"
 
-def canonicalOffset (s : String) : Option Nat :=
-  match Value.readCanonical 10000 s.toUTF8 with
-  | .ok _ => none
-  | .error e => some e.offset
-
-#guard [(" 1", 0), ("1.50", 3), ("1.50]", 4), ("0.0000", 3), ("1.5e0", 3), ("-0", 0), ("-0]", 2), ("-0.0", 0),
-  ("12345678901234567.", 18), ("[1, 2]", 3), ("{\"b\":1,\"a\":2}", 2), ("{\"b\":1,\"ba", 10), ("\"\\/\"", 1),
-  ("\"\\u0041\"", 1), ("\"\\u00E9\"", 1), ("\"\u0080\"", 1), ("1.0e5", 1)].all
-  fun (s, k) => canonicalOffset s == some k
-#guard errorOf (parseText "1 ") == "at byte 1: not canonical: the canonical text ends here"
-#guard errorOf (parseText "[1, 2]") == "at byte 3: not canonical: the canonical text has '2' here"
-#guard errorOf (parseText "\"\\u00E9\"") == "at byte 1: not canonical: the canonical text has the byte 0xc3 here"
+#guard [" 1", "1.50", "0.0000", "1.5e0", "-0", "-0.0", "[1, 2]", "{\"b\":1,\"a\":2}", "\"\\/\"", "\"\\u0041\"",
+  "\"\\u00E9\"", "\"\u0080\"", "1.0e5"].all fun s => (readText s).isOk && check s != "ok"
+#guard [("1.50]", 4), ("-0]", 2), ("12345678901234567.", 18), ("{\"b\":1,\"ba", 10)].all
+  fun (s, k) => offsetOf s == some k
+#guard check "1 " == "read, but written back as 1"
+#guard check "[1, 2]" == "read, but written back as [1,2]"
+#guard check "\"\\u00E9\"" == "read, but written back as \"é\""
 #guard ["1.5", "1.501", "-0.5", "1e-4", "1e16", "12345678901234567", "\"\\u0080\"", "{\"a\":1,\"b\":2}"].all
-  fun s => canonicalOffset s == none
+  (check · == "ok")

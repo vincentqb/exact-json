@@ -178,7 +178,7 @@ structure Part (ε : Type) (σ : Type u) where
 /-- A part with a run of more bytes, which the reader takes at once. -/
 @[inline] def Part.pushRun {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (p : Part ε r.State) (b : ByteArray) :
     Part ε r.State :=
-  ⟨p.state.bind (r.fold · b), if h : 0 < b.size then some b[b.size - 1] else p.last⟩
+  ⟨p.state.bind (r.feed · b), if h : 0 < b.size then some b[b.size - 1] else p.last⟩
 
 theorem Part.foldl_push {ε : Type} {σ : Type u} (step : σ → UInt8 → Except ε σ) :
     ∀ (xs : List UInt8) (p : Part ε σ),
@@ -198,7 +198,7 @@ theorem Part.pushRun_eq {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (p 
   congr 1
   · congr 1
     funext s
-    rw [ByteReader.fold_eq, byteArray_foldlM]
+    rw [r.feed_eq]
   · rw [List.getLast?_eq_getElem?]
     split
     · next h =>
@@ -256,8 +256,8 @@ line feed at the run's end, which it holds back. -/
   | .element s ended, b =>
     if h : 0 < b.size then
       if b[b.size - 1] = 10 then
-        .element ((SeqPart.release r.step s ended).bind (r.fold · (b.extract 0 (b.size - 1)))) true
-      else .element ((SeqPart.release r.step s ended).bind (r.fold · b)) false
+        .element ((SeqPart.release r.step s ended).bind (r.feed · (b.extract 0 (b.size - 1)))) true
+      else .element ((SeqPart.release r.step s ended).bind (r.feed · b)) false
     else .element s ended
 
 /-- The element after the bytes `e` from the state `s`: the reader's state after them, but for a line feed at their
@@ -313,8 +313,6 @@ private theorem pushRun_element {ε : Type} {β : Type w} (r : ByteReader.{u} ε
     SeqPart.pushRun r (.element s ended) b =
       SeqPart.after r.step s ((if ended then [10] else []) ++ b.data.toList) := by
   have hsize : b.size = b.data.toList.length := (Array.length_toList (xs := b.data)).symm
-  have hfold : ∀ (c : ByteArray) (t : r.State), r.fold t c = c.data.toList.foldlM r.step t := fun c t => by
-    rw [ByteReader.fold_eq, byteArray_foldlM]
   rw [SeqPart.pushRun]
   split
   · next h =>
@@ -330,14 +328,14 @@ private theorem pushRun_element {ε : Type} {β : Type w} (r : ByteReader.{u} ε
       congr 1
       · congr 1
         funext t
-        rw [hfold, extract_toList, List.drop_zero, Nat.sub_zero, List.dropLast_eq_take, ← hsize]
+        rw [r.feed_eq, extract_toList, List.drop_zero, Nat.sub_zero, List.dropLast_eq_take, ← hsize]
       · simp [hx]
     · next hx =>
       rw [ite_eq_right (by simpa using hx), release_append]
       congr 1
       · congr 1
         funext t
-        rw [hfold]
+        rw [r.feed_eq]
       · simp [hx]
   · next h =>
     have hnil : b.data.toList = [] := List.eq_nil_of_length_eq_zero (by omega)
@@ -378,26 +376,6 @@ def SeqPart.cut {ε : Type} {σ : Type u} {β : Type w} (finish : σ → Except 
 at the end, what the last part yields. After each record separator it is where it was after the first. -/
 @[inline] def ByteReader.seq {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) : FramedReader.{u} (FrameError ε) β :=
   r.seqFrames.reader
-
-/-- What the reader yields from all of `b`, fed at once: its run (`FramedReader.runFeed_eq`). -/
-def FramedReader.runFeed {ε : Type v} {β : Type w} (r : FramedReader.{u} ε β) (b : ByteArray) : Array (Except ε β) :=
-  let fed := r.feed r.start b
-  (r.finish fed.1).elim fed.2 fed.2.push
-
-theorem FramedReader.runFeed_eq {ε : Type v} {β : Type w} (r : FramedReader.{u} ε β) (b : ByteArray) :
-    r.runFeed b = r.run b := by
-  rw [FramedReader.runFeed, FramedReader.run, r.feed_eq]
-  cases r.finish (FramedReader.outputs r.step r.start b.data.toList).1 <;> simp
-
-/-- Reads JSON Lines: for each line, ended by a line feed, the value of its JSON text or why it has none; and that
-the bytes after the last line feed, if any, have none. -/
-def Value.readLines (maxDepth : Nat) (b : ByteArray) : Array (Except (FrameError ReadError) Value) :=
-  (Value.reader maxDepth).lines.runFeed b
-
-/-- Reads a JSON text sequence: for each element, after a record separator, the value of its JSON text or why it
-has none; and whether bytes come before the first record separator. -/
-def Value.readSeq (maxDepth : Nat) (b : ByteArray) : Array (Except (FrameError ReadError) Value) :=
-  (Value.reader maxDepth).seq.runFeed b
 
 end ExactJSON
 
