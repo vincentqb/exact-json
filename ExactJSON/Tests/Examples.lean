@@ -27,7 +27,7 @@ def shownParts (rs : Array (Except (FrameError ReadError) Value)) : Array String
 
 def linesText (s : String) : Array String := shownParts (readEachLine (Value.readCanonical 10000) s.toUTF8)
 
-def seqText (s : String) : Array String := shownParts (readEachElement (Value.read 10000) s.toUTF8)
+def seqText (s : String) : Array String := shownParts (readEachElement (Value.readCanonical 10000) s.toUTF8)
 
 def check (s : String) : String :=
   match parseText s with
@@ -185,14 +185,16 @@ def canon (s : String) : String :=
 #guard linesText "1\n\n2\n" == #["1", "at byte 0: the text ends early", "2"]
 #guard linesText "1\r\n" == #["at byte 1: not canonical: the canonical text ends here"]
 
-#guard seqText "\x1e{\"b\":1,\"a\":2}\n\x1e[2]\n" == #["{\"a\":2,\"b\":1}", "[2]"]
+#guard seqText "\x1e{\"a\":2,\"b\":1}\n\x1e[2]\n" == #["{\"a\":2,\"b\":1}", "[2]"]
 #guard seqText "" == #[]
-#guard seqText "\x1e" == #[]
-#guard seqText "\x1e\x1e1\n\x1e" == #["1"]
-#guard seqText "\x1e[1,\n2]\n" == #["[1,2]"]
+#guard seqText "\x1e" == #["no line feed at its end"]
+#guard seqText "\x1e\x1e1\n\x1e" == #["no line feed at its end", "1", "no line feed at its end"]
+#guard seqText "\x1e{\"b\":1,\"a\":2}\n" == #["at byte 2: not canonical: the canonical text has 'a' here"]
+#guard seqText "\x1e[1,\n2]\n" == #["at byte 3: not canonical: the canonical text has '2' here"]
 #guard seqText "1\n\x1e2\n" == #["bytes come before the first record separator", "2"]
 #guard seqText "\x1e1\n\x1e2" == #["1", "no line feed at its end"]
-#guard seqText "\x1e1 \n" == #["1"]
+#guard seqText "\x1e1 \n" == #["at byte 1: not canonical: the canonical text ends here"]
+#guard seqText "\x1e1\n\n" == #["at byte 1: not canonical: the canonical text ends here"]
 #guard seqText "\x1e1\n2\n" == #["at byte 2: no JSON text within the depth limit goes on with this character"]
 
 structure Run where

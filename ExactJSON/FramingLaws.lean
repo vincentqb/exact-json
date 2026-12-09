@@ -105,47 +105,36 @@ theorem lines_reset {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (p : Li
     (FramedReader.outputs r.lines.step r.lines.start (p ++ [10])).1 = r.lines.start :=
   outputs_reset r.lineFrames _ p
 
-/-- What an element of a JSON text sequence yields, as `readEachElement` reads it with `r`: nothing when it has no
-bytes. -/
-private def elementOf {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (e : List UInt8) :
-    Option (Except (FrameError ε) β) :=
-  if e = [] then none else
-    some (if e.getLast? = some 10 then (r.run ⟨e.toArray⟩).mapError FrameError.refused else .error .unended)
+/-- What an element of a JSON text sequence yields, as `readEachElement` reads it with `r`. -/
+private def elementOf {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (e : List UInt8) : Except (FrameError ε) β :=
+  if e.getLast? = some 10 then (r.run ⟨e.dropLast.toArray⟩).mapError FrameError.refused else .error .unended
 
 private theorem seq_cut {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (e : List UInt8) :
-    SeqPart.cut r.finish (e.foldl (SeqPart.push r.step) (.element (.start r.start))) = elementOf r e := by
-  rw [SeqPart.foldl_element, Part.foldl_push, elementOf, ByteReader.run_mk]
-  rcases List.eq_nil_or_concat e with rfl | ⟨L, x, rfl⟩
-  · rfl
-  · rw [List.concat_eq_append, ite_eq_right (by simp), List.getLast?_concat]
-    simp only [Part.start, Option.some_or, Option.some.injEq]
+    SeqPart.cut r.finish (e.foldl (SeqPart.push r.step) (.element (.ok r.start) false)) = some (elementOf r e) := by
+  rw [show (SeqPart.element (.ok r.start) false : SeqPart ε r.State) = SeqPart.after r.step (.ok r.start) [] from
+    SeqPart.element_after r.step _ false, SeqPart.foldl_after, List.nil_append, SeqPart.after, SeqPart.cut, elementOf]
+  by_cases h : e.getLast? = some 10
+  · simp only [h, decide_true, ite_true, ByteReader.run_mk]
     rfl
+  · simp [h]
 
 private theorem seq_parts {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) :
     ∀ parts : List (List UInt8), parts ≠ [] →
-      (framesOf r.seqFrames (.element (.start r.start)) parts).2 ++
-          (r.seqFrames.close (framesOf r.seqFrames (.element (.start r.start)) parts).1).toList =
-        parts.filterMap (elementOf r)
+      (framesOf r.seqFrames (.element (.ok r.start) false) parts).2 ++
+          (r.seqFrames.close (framesOf r.seqFrames (.element (.ok r.start) false) parts).1).toList =
+        parts.map (elementOf r)
   | [], h => absurd rfl h
   | [e], _ => by
-    show [] ++ (SeqPart.cut r.finish (e.foldl (SeqPart.push r.step) (.element (.start r.start)))).toList = _
-    rw [seq_cut, List.nil_append, List.filterMap_cons, List.filterMap_nil]
-    cases elementOf r e <;> rfl
+    show [] ++ (SeqPart.cut r.finish (e.foldl (SeqPart.push r.step) (.element (.ok r.start) false))).toList = _
+    rw [seq_cut]
+    rfl
   | e :: e' :: es, _ => by
     have ih := seq_parts r (e' :: es) (List.cons_ne_nil _ _)
-    show (SeqPart.cut r.finish (e.foldl (SeqPart.push r.step) (.element (.start r.start)))).toList ++
-      (framesOf r.seqFrames (.element (.start r.start)) (e' :: es)).2 ++
-        (r.seqFrames.close (framesOf r.seqFrames (.element (.start r.start)) (e' :: es)).1).toList = _
-    rw [List.append_assoc, ih, seq_cut, List.filterMap_cons (a := e)]
-    cases elementOf r e <;> rfl
-
-private theorem filter_map {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) :
-    ∀ es : List (List UInt8), (es.filter (· ≠ [])).map (fun e => if e.getLast? = some 10 then
-      (r.run ⟨e.toArray⟩).mapError FrameError.refused else .error .unended) = es.filterMap (elementOf r)
-  | [] => rfl
-  | e :: es => by
-    have ih := filter_map r es
-    by_cases h : e = [] <;> simp_all [elementOf]
+    show (SeqPart.cut r.finish (e.foldl (SeqPart.push r.step) (.element (.ok r.start) false))).toList ++
+      (framesOf r.seqFrames (.element (.ok r.start) false) (e' :: es)).2 ++
+        (r.seqFrames.close (framesOf r.seqFrames (.element (.ok r.start) false) (e' :: es)).1).toList = _
+    rw [List.append_assoc, ih, seq_cut]
+    rfl
 
 theorem seq_stream {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (b : ByteArray) :
     r.seq.run b = readEachElement r.run b := by
@@ -168,9 +157,9 @@ theorem seq_stream {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (b : Byt
     by_cases h : q = [] <;> simp [h]
   | cons e es =>
     show ((SeqPart.cut r.finish (q.foldl (SeqPart.push r.step) (.before false))).toList ++
-      (framesOf r.seqFrames (.element (.start r.start)) (e :: es)).2 ++
-        (r.seqFrames.close (framesOf r.seqFrames (.element (.start r.start)) (e :: es)).1).toList).toArray = _
-    rw [List.append_assoc, seq_parts r (e :: es) (List.cons_ne_nil _ _), hbefore, ← filter_map r (e :: es)]
+      (framesOf r.seqFrames (.element (.ok r.start) false) (e :: es)).2 ++
+        (r.seqFrames.close (framesOf r.seqFrames (.element (.ok r.start) false) (e :: es)).1).toList).toArray = _
+    rw [List.append_assoc, seq_parts r (e :: es) (List.cons_ne_nil _ _), hbefore]
     by_cases h : q = [] <;> simp only [h, ite_true, ite_false] <;> rfl
 
 theorem seq_reset {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (p : List UInt8) :

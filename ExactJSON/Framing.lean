@@ -228,31 +228,120 @@ that the bytes after the last line feed, if any, have none. After each line feed
   r.lineFrames.reader
 
 /-- A part of a JSON text sequence read so far: the bytes before its first record separator, of which it keeps
-whether there are any, or an element. -/
+whether there are any; or an element, as the state of a reader after its bytes, or why it refused them, but for a
+line feed at their end, which it holds back (`ended`) until the next byte shows whether the line feed ends the
+element. -/
 inductive SeqPart (ε : Type) (σ : Type u) where
   | before (any : Bool)
-  | element (part : Part ε σ)
+  | element (state : Except ε σ) (ended : Bool)
 
-/-- A part of a JSON text sequence with one more byte. -/
+/-- An element's state with the line feed that it holds back, if any, given to the reader. -/
+@[inline] def SeqPart.release {ε : Type} {σ : Type u} (step : σ → UInt8 → Except ε σ) (s : Except ε σ)
+    (ended : Bool) : Except ε σ :=
+  if ended then s.bind (step · 10) else s
+
+/-- A part of a JSON text sequence with one more byte: an element holds a line feed back, and gives any other byte
+to the reader after the line feed it holds back, if any. -/
 @[inline] def SeqPart.push {ε : Type} {σ : Type u} (step : σ → UInt8 → Except ε σ) : SeqPart ε σ → UInt8 → SeqPart ε σ
   | .before _, _ => .before true
-  | .element p, x => .element (p.push step x)
+  | .element s ended, x =>
+    if x = 10 then .element (SeqPart.release step s ended) true
+    else .element ((SeqPart.release step s ended).bind (step · x)) false
 
-/-- A part of a JSON text sequence with a run of more bytes. -/
+/-- A part of a JSON text sequence with a run of more bytes: an element gives them to the reader at once, but for a
+line feed at the run's end, which it holds back. -/
 @[inline] def SeqPart.pushRun {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) :
     SeqPart ε r.State → ByteArray → SeqPart ε r.State
   | .before any, b => .before (any || b.size != 0)
-  | .element p, b => .element (p.pushRun r b)
+  | .element s ended, b =>
+    if h : 0 < b.size then
+      if b[b.size - 1] = 10 then
+        .element ((SeqPart.release r.step s ended).bind (r.fold · (b.extract 0 (b.size - 1)))) true
+      else .element ((SeqPart.release r.step s ended).bind (r.fold · b)) false
+    else .element s ended
+
+/-- The element after the bytes `e` from the state `s`: the reader's state after them, but for a line feed at their
+end, which it holds back. -/
+def SeqPart.after {ε : Type} {σ : Type u} (step : σ → UInt8 → Except ε σ) (s : Except ε σ) (e : List UInt8) :
+    SeqPart ε σ :=
+  .element (s.bind ((if e.getLast? = some 10 then e.dropLast else e).foldlM step ·)) (e.getLast? = some 10)
+
+theorem SeqPart.element_after {ε : Type} {σ : Type u} (step : σ → UInt8 → Except ε σ) (s : Except ε σ)
+    (ended : Bool) : SeqPart.element s ended = SeqPart.after step s (if ended then [10] else []) := by
+  cases ended <;> cases s <;> rfl
+
+private theorem release_after {ε : Type} {σ : Type u} (step : σ → UInt8 → Except ε σ) (s : Except ε σ)
+    (e : List UInt8) :
+    SeqPart.release step (s.bind ((if e.getLast? = some 10 then e.dropLast else e).foldlM step ·))
+      (e.getLast? = some 10) = s.bind (e.foldlM step ·) := by
+  by_cases h : e.getLast? = some 10
+  · obtain ⟨ys, rfl⟩ := List.getLast?_eq_some_iff.mp h
+    simp only [SeqPart.release, h, decide_true, ite_true, List.dropLast_concat, List.foldlM_append,
+      List.foldlM_cons, List.foldlM_nil, bind_pure]
+    cases s <;> rfl
+  · simp [SeqPart.release, h]
+
+private theorem push_after {ε : Type} {σ : Type u} (step : σ → UInt8 → Except ε σ) (s : Except ε σ)
+    (e : List UInt8) (x : UInt8) :
+    SeqPart.push step (SeqPart.after step s e) x = SeqPart.after step s (e ++ [x]) := by
+  rw [SeqPart.after, SeqPart.push, release_after]
+  by_cases hx : x = 10
+  · simp [SeqPart.after, hx]
+  · simp only [hx, ite_false, SeqPart.after, List.getLast?_append, List.getLast?_singleton, Option.some_or,
+      Option.some.injEq, decide_false, List.foldlM_append, List.foldlM_cons, List.foldlM_nil, bind_pure]
+    cases s <;> rfl
+
+theorem SeqPart.foldl_after {ε : Type} {σ : Type u} (step : σ → UInt8 → Except ε σ) (s : Except ε σ) :
+    ∀ (xs e : List UInt8), xs.foldl (SeqPart.push step) (SeqPart.after step s e) = SeqPart.after step s (e ++ xs)
+  | [], e => by simp
+  | x :: xs, e => by
+    rw [List.foldl_cons, push_after, SeqPart.foldl_after step s xs, List.append_assoc, List.singleton_append]
 
 theorem SeqPart.foldl_before {ε : Type} {σ : Type u} (step : σ → UInt8 → Except ε σ) :
     ∀ (xs : List UInt8) (any : Bool), xs.foldl (SeqPart.push step) (.before any) = .before (any || !xs.isEmpty)
   | [], any => by simp
   | x :: xs, any => by simp [SeqPart.push, SeqPart.foldl_before step xs]
 
-theorem SeqPart.foldl_element {ε : Type} {σ : Type u} (step : σ → UInt8 → Except ε σ) :
-    ∀ (xs : List UInt8) (p : Part ε σ), xs.foldl (SeqPart.push step) (.element p) = .element (xs.foldl (Part.push step) p)
-  | [], _ => rfl
-  | x :: xs, p => SeqPart.foldl_element step xs (p.push step x)
+private theorem release_append {ε : Type} {σ : Type u} (step : σ → UInt8 → Except ε σ) (s : Except ε σ)
+    (ended : Bool) (xs : List UInt8) :
+    s.bind (((if ended then [10] else []) ++ xs).foldlM step ·) =
+      (SeqPart.release step s ended).bind (xs.foldlM step ·) := by
+  cases ended <;> cases s <;> rfl
+
+private theorem pushRun_element {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (s : Except ε r.State)
+    (ended : Bool) (b : ByteArray) :
+    SeqPart.pushRun r (.element s ended) b =
+      SeqPart.after r.step s ((if ended then [10] else []) ++ b.data.toList) := by
+  have hsize : b.size = b.data.toList.length := (Array.length_toList (xs := b.data)).symm
+  have hfold : ∀ (c : ByteArray) (t : r.State), r.fold t c = c.data.toList.foldlM r.step t := fun c t => by
+    rw [ByteReader.fold_eq, byteArray_foldlM]
+  rw [SeqPart.pushRun]
+  split
+  · next h =>
+    have hne : b.data.toList ≠ [] := List.ne_nil_of_length_pos (by omega)
+    have hlast : ((if ended then [10] else []) ++ b.data.toList).getLast? = some b[b.size - 1] := by
+      rw [List.getLast?_append, List.getLast?_eq_getElem?, List.getElem?_eq_getElem (by omega), Option.some_or]
+      simp only [← hsize]
+      rfl
+    rw [SeqPart.after, hlast]
+    split
+    · next hx =>
+      rw [ite_eq_left (by rw [hx]), List.dropLast_append_of_ne_nil hne, release_append]
+      congr 1
+      · congr 1
+        funext t
+        rw [hfold, extract_toList, List.drop_zero, Nat.sub_zero, List.dropLast_eq_take, ← hsize]
+      · simp [hx]
+    · next hx =>
+      rw [ite_eq_right (by simpa using hx), release_append]
+      congr 1
+      · congr 1
+        funext t
+        rw [hfold]
+      · simp [hx]
+  · next h =>
+    have hnil : b.data.toList = [] := List.eq_nil_of_length_eq_zero (by omega)
+    rw [hnil, List.append_nil, ← SeqPart.element_after]
 
 theorem SeqPart.pushRun_eq {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (p : SeqPart ε r.State) (b : ByteArray) :
     SeqPart.pushRun r p b = b.data.toList.foldl (SeqPart.push r.step) p := by
@@ -261,16 +350,16 @@ theorem SeqPart.pushRun_eq {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) 
     rw [SeqPart.foldl_before, SeqPart.pushRun]
     have hsize : b.size = b.data.toList.length := (Array.length_toList (xs := b.data)).symm
     cases h : b.data.toList <;> simp_all
-  | element q => rw [SeqPart.foldl_element, SeqPart.pushRun, Part.pushRun_eq]
+  | element s ended =>
+    rw [pushRun_element, SeqPart.element_after r.step s ended, SeqPart.foldl_after]
 
 /-- What a part of a JSON text sequence yields when it ends: for bytes before the first record separator, that
-they come before it (`unstarted`); for an element, nothing when it has no bytes, else `finish`'s result on it when
-its last byte is a line feed, and else that it has none (`unended`). -/
+they come before it (`unstarted`); for an element, `finish`'s result on it when a line feed that it holds back ends
+it, and else that it has none (`unended`). -/
 def SeqPart.cut {ε : Type} {σ : Type u} {β : Type w} (finish : σ → Except ε β) :
     SeqPart ε σ → Option (Except (FrameError ε) β)
   | .before any => if any then some (.error .unstarted) else none
-  | .element ⟨_, none⟩ => none
-  | .element ⟨s, some x⟩ => some (if x = 10 then (s.bind finish).mapError .refused else .error .unended)
+  | .element s ended => some (if ended then (s.bind finish).mapError .refused else .error .unended)
 
 /-- How a JSON text sequence (RFC 7464) frames texts for `r`: each element is a part, from a record separator
 (0x1E) up to the next one, and the bytes before the first separator are a part too. -/
@@ -278,7 +367,7 @@ def SeqPart.cut {ε : Type} {σ : Type u} {β : Type w} (finish : σ → Except 
     Frames (SeqPart ε r.State) (Except (FrameError ε) β) where
   sep := 30
   first := .before false
-  next := .element (.start r.start)
+  next := .element (.ok r.start) false
   push := SeqPart.push r.step
   pushRun := SeqPart.pushRun r
   pushRun_eq := SeqPart.pushRun_eq r

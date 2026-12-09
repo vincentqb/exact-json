@@ -2,28 +2,37 @@ module
 
 import ExactJSON
 import ExactJSON.FramingLaws
+public import ExactJSON.Canonical
 meta import ExactJSON
 
 open ExactJSON
 
-def shownResult : Except (FrameError ReadError) Value → String
-  | .ok v => v.render
-  | .error (.refused e) => s!"error at {e.offset}: {e.message}"
-  | .error .unended => "unended"
-  | .error .unstarted => "unstarted"
+-- FrameError derives DecidableEq; so that the tests compare results whole, the errors it holds, and Except, do here.
+deriving instance DecidableEq for ReadError
+deriving instance DecidableEq for DecodeError
+deriving instance DecidableEq for Except
+
+/-- What a framed reader of values yields for a part. -/
+abbrev Result := Except (FrameError ReadError) Value
+
+/-- What a framed reader yields for a part whose text is `s`: `s` read alone. -/
+def alone (s : String) : Result := (Value.read 100 s.toUTF8).mapError .refused
+
+/-- A part refused at `offset`, as `message` says. -/
+def refused (offset : Nat) (message : String) : Result := .error (.refused ⟨offset, message⟩)
 
 /-- What a framed reader yields on bytes that arrive in the given chunks: the results of its feeds, and of its
 finish. -/
 def streamWith (reader : FramedReader.{0} (FrameError ReadError) Value) (chunks : List ByteArray) :
-    List String × Option String :=
-  let fed := chunks.foldl (fun (acc : reader.State × Array (Except (FrameError ReadError) Value)) c =>
+    List Result × Option Result :=
+  let fed := chunks.foldl (fun (acc : reader.State × Array Result) c =>
       let r := reader.feed acc.1 c
       (r.1, acc.2 ++ r.2)) (reader.start, #[])
-  (fed.2.toList.map shownResult, (reader.finish fed.1).map shownResult)
+  (fed.2.toList, reader.finish fed.1)
 
-def streamBytes (chunks : List ByteArray) : List String × Option String := streamWith (Value.reader 100).lines chunks
+def streamBytes (chunks : List ByteArray) : List Result × Option Result := streamWith (Value.reader 100).lines chunks
 
-def streamSeq (chunks : List ByteArray) : List String × Option String := streamWith (Value.reader 100).seq chunks
+def streamSeq (chunks : List ByteArray) : List Result × Option Result := streamWith (Value.reader 100).seq chunks
 
 def cutAt (b : ByteArray) : List Nat → List ByteArray
   | [] => [b]
@@ -40,15 +49,14 @@ def sessionLines : List String := (session.splitOn "\n").dropLast
 
 #guard sessionLines.length == 5
 
-#guard (streamBytes [session.toUTF8]).1 ==
-  sessionLines.map fun l => shownResult ((Value.read 100 l.toUTF8).mapError .refused)
+#guard (streamBytes [session.toUTF8]).1 == sessionLines.map alone
 
-#guard (streamBytes [session.toUTF8]).1 ==
-  ["{\"id\":1,\"jsonrpc\":\"2.0\",\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\"}}",
-    "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
-    "error at 34: no JSON text within the depth limit goes on with this character",
-    "error at 0: the text ends early",
-    "{\"id\":3,\"jsonrpc\":\"2.0\",\"method\":\"tools/call\",\"params\":{\"arguments\":{\"text\":\"héllo\"}}}"]
+#guard (streamBytes [session.toUTF8]).1.map (·.map Value.render) ==
+  [.ok "{\"id\":1,\"jsonrpc\":\"2.0\",\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\"}}",
+    .ok "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+    .error (.refused ⟨34, "no JSON text within the depth limit goes on with this character"⟩),
+    .error (.refused ⟨0, "the text ends early"⟩),
+    .ok "{\"id\":3,\"jsonrpc\":\"2.0\",\"method\":\"tools/call\",\"params\":{\"arguments\":{\"text\":\"héllo\"}}}"]
 
 #guard (streamBytes [session.toUTF8]).2 == none
 
@@ -61,22 +69,22 @@ def small : ByteArray := "1\n[2,\"é\"]\n{}x\n\n".toUTF8
   (List.range (small.size + 1 - i)).all fun j =>
     streamBytes (cutAt small [i, j]) == streamBytes [small]
 
-#guard streamBytes [small] == (["1", "[2,\"é\"]", "error at 2: no JSON text within the depth limit goes on with this character",
-  "error at 0: the text ends early"], none)
+#guard streamBytes [small] == ([alone "1", alone "[2,\"é\"]",
+  refused 2 "no JSON text within the depth limit goes on with this character", refused 0 "the text ends early"], none)
 
 -- The bytes after the last line feed may have been cut short, so they read as unended, whole text or not.
-#guard streamBytes ["{\"a\":1}\n{\"b\":".toUTF8] == (["{\"a\":1}"], some "unended")
+#guard streamBytes ["{\"a\":1}\n{\"b\":".toUTF8] == ([alone "{\"a\":1}"], some (.error .unended))
 
-#guard streamBytes ["{\"a\":1}\n{\"b\":2}".toUTF8] == (["{\"a\":1}"], some "unended")
+#guard streamBytes ["{\"a\":1}\n{\"b\":2}".toUTF8] == ([alone "{\"a\":1}"], some (.error .unended))
 
-#guard (readEachLine (Value.readCanonical 100) "{\"a\":1}\n{\"a\": 1}\n".toUTF8).map shownResult ==
-  #["{\"a\":1}", "error at 5: not canonical: the canonical text has '1' here"]
+#guard readEachLine (Value.readCanonical 100) "{\"a\":1}\n{\"a\": 1}\n".toUTF8 ==
+  #[alone "{\"a\":1}", refused 5 "not canonical: the canonical text has '1' here"]
 
 -- Value.readLines and the stream give each text one result per line, as readEachLine does.
 #guard [session, "", "1", "1\n2", "\n\n", "[\n1]\n"].all fun t =>
   let (outs, fin) := streamBytes [t.toUTF8]
-  (Value.readLines 100 t.toUTF8).toList.map shownResult == outs ++ fin.toList &&
-    (readEachLine (Value.read 100) t.toUTF8).toList.map shownResult == outs ++ fin.toList
+  (Value.readLines 100 t.toUTF8).toList == outs ++ fin.toList &&
+    (readEachLine (Value.read 100) t.toUTF8).toList == outs ++ fin.toList
 
 def decodedNats (b : ByteArray) : List (Except (FrameError DecodeError) Nat) :=
   let reader := (decoder (α := Nat) 10).lines
@@ -84,13 +92,15 @@ def decodedNats (b : ByteArray) : List (Except (FrameError DecodeError) Nat) :=
 
 #guard (decodedNats "1\n2\n\"x\"\n7\n".toUTF8).map (·.toOption) == [some 1, some 2, none, some 7]
 
-#guard (decodedNats "1\n2\n\"x\"\n7\n".toUTF8).map (·.toOption) ==
-  ["1", "2", "\"x\"", "7"].map fun l => (decode (α := Nat) 10 l.toUTF8).toOption
+#guard decodedNats "1\n2\n\"x\"\n7\n".toUTF8 ==
+  ["1", "2", "\"x\"", "7"].map fun l => (decode (α := Nat) 10 l.toUTF8).mapError .refused
 
-#guard (decodeLines (α := Nat) 10 "1\n\"x\"\n7".toUTF8).toList.map (·.toOption) == [some 1, none, none]
+#guard decodeLines (α := Nat) 10 "1\n\"x\"\n7".toUTF8 ==
+  #[.ok 1, (decode (α := Nat) 10 "\"x\"".toUTF8).mapError .refused, .error .unended]
 
--- A JSON text sequence: an element after each record separator, which may span lines; separators in a row make no
--- element, and neither does a separator at the end.
+-- A JSON text sequence: an element after each record separator, which may span lines, read without the line feed
+-- that ends it. A separator that no line feed follows before the next one, or the end, starts an element that may
+-- have been cut short, as one cut before its first byte.
 def seqSession : String :=
   "\x1e{\"b\":1,\"a\":[1, 2]}\n" ++
   "\x1e[1,\n2]\n" ++
@@ -100,43 +110,68 @@ def seqSession : String :=
   "\x1e3\n\x1e"
 
 #guard streamSeq [seqSession.toUTF8] ==
-  (["{\"a\":[1,2],\"b\":1}", "[1,2]", "\"é\"",
-    "error at 2: no JSON text within the depth limit goes on with this character",
-    "error at 6: the text ends early", "3"], none)
+  ([alone "{\"b\":1,\"a\":[1, 2]}", alone "[1,\n2]", .error .unended, alone "\"é\"",
+    refused 2 "no JSON text within the depth limit goes on with this character", refused 5 "the text ends early",
+    alone "3"], some (.error .unended))
 
 #guard (List.range (seqSession.utf8ByteSize + 1)).all fun i =>
   streamSeq (cutAt seqSession.toUTF8 [i]) == streamSeq [seqSession.toUTF8]
 
-def smallSeq : ByteArray := "x\x1e1\n\x1e[2,\n\"é\"]\n\x1e\x1e{}\n\x1e3".toUTF8
+def smallSeq : ByteArray := "x\x1e1\n\x1e[2,\n\"é\"]\n\x1e\x1e{}\n\n\x1e3".toUTF8
 
 #guard (List.range (smallSeq.size + 1)).all fun i =>
   (List.range (smallSeq.size + 1 - i)).all fun j =>
     streamSeq (cutAt smallSeq [i, j]) == streamSeq [smallSeq]
 
-#guard streamSeq [smallSeq] == (["unstarted", "1", "[2,\"é\"]", "{}"], some "unended")
+#guard streamSeq [smallSeq] ==
+  ([.error .unstarted, alone "1", alone "[2,\n\"é\"]", .error .unended, alone "{}\n"], some (.error .unended))
 
-#guard streamSeq ["\x1e1\n\x1e2".toUTF8] == (["1"], some "unended")
+-- Separators in a row: the first starts an element that no line feed ends.
+#guard Value.readSeq 100 "\x1e\x1e1\n".toUTF8 == #[.error .unended, .ok (.integer 1)]
 
-#guard streamSeq ["1\n".toUTF8] == ([], some "unstarted")
+#guard streamSeq ["\x1e\x1e1\n".toUTF8] == ([.error .unended], some (.ok (.integer 1)))
+
+#guard streamSeq ["\x1e\x1e".toUTF8] == ([.error .unended], some (.error .unended))
+
+-- A separator at the end starts an element with no bytes, which may have been cut short.
+#guard Value.readSeq 100 "\x1e1\n\x1e".toUTF8 == #[.ok (.integer 1), .error .unended]
+
+#guard streamSeq ["\x1e1\n\x1e".toUTF8] == ([.ok (.integer 1)], some (.error .unended))
+
+-- An element's text may hold line feeds; only the one that ends the element is left out.
+#guard Value.readSeq 100 "\x1e[1,\n2]\n\x1e\n\n3\n\n\n".toUTF8 == #[alone "[1,\n2]", alone "\n\n3\n\n"]
+
+#guard (Value.readSeq 100 "\x1e[1,\n2]\n\x1e\n\n3\n\n\n".toUTF8).map (·.map Value.render) == #[.ok "[1,2]", .ok "3"]
+
+#guard Value.readSeq 100 "\x1e[\n\n".toUTF8 == #[refused 2 "the text ends early"]
+
+-- `f` reads an element's text, as it reads a line's, so the canonical texts are read as JSON Lines' are.
+#guard readEachElement (Value.readCanonical 100) "\x1e{\"a\":1}\n\x1e{\"a\": 1}\n\x1e1\n\n".toUTF8 ==
+  #[alone "{\"a\":1}", refused 5 "not canonical: the canonical text has '1' here",
+    refused 1 "not canonical: the canonical text ends here"]
+
+#guard streamSeq ["\x1e1\n\x1e2".toUTF8] == ([.ok (.integer 1)], some (.error .unended))
+
+#guard streamSeq ["1\n".toUTF8] == ([], some (.error .unstarted))
 
 #guard streamSeq ["".toUTF8] == ([], none)
 
-#guard streamSeq ["\x1e\x1e".toUTF8] == ([], none)
-
 -- Value.readSeq and the stream give each text one result per element, as readEachElement does.
-#guard [seqSession, "", "1", "\x1e", "\x1e1", "\x1e1\n", "1\x1e2\n\x1e", "\x1e\n", "\x1e \n\x1e\"a\nb\"\n"].all fun t =>
+#guard [seqSession, "", "1", "\x1e", "\x1e1", "\x1e1\n", "1\x1e2\n\x1e", "\x1e\n", "\x1e \n\x1e\"a\nb\"\n",
+    "\x1e\x1e1\n", "\x1e1\n\n", "\x1e\n\n"].all fun t =>
   let (outs, fin) := streamSeq [t.toUTF8]
-  (Value.readSeq 100 t.toUTF8).toList.map shownResult == outs ++ fin.toList &&
-    (readEachElement (Value.read 100) t.toUTF8).toList.map shownResult == outs ++ fin.toList
+  (Value.readSeq 100 t.toUTF8).toList == outs ++ fin.toList &&
+    (readEachElement (Value.read 100) t.toUTF8).toList == outs ++ fin.toList
 
 #guard Value.renderSeq #[.null, .array #[.integer 1], .string "\x1e"] == "\x1enull\n\x1e[1]\n\x1e\"\\u001e\"\n"
 
-#guard (Value.readSeq 100 (Value.renderSeq #[.null, .array #[.integer 1], .string "\x1e"]).toUTF8).toList.map
-  shownResult == ["null", "[1]", "\"\\u001e\""]
+#guard Value.readSeq 100 (Value.renderSeq #[.null, .array #[.integer 1], .string "\x1e"]).toUTF8 ==
+  #[.ok .null, .ok (.array #[.integer 1]), .ok (.string "\x1e")]
 
-#guard (decodeSeq (α := Nat) 10 (encodeSeq #[1, 2, 3]).toUTF8).toList.map (·.toOption) == [some 1, some 2, some 3]
+#guard decodeSeq (α := Nat) 10 (encodeSeq #[1, 2, 3]).toUTF8 == #[.ok 1, .ok 2, .ok 3]
 
-#guard (decodeSeq (α := Nat) 10 "\x1e1\n\x1e\"x\"\n\x1e7".toUTF8).toList.map (·.toOption) == [some 1, none, none]
+#guard decodeSeq (α := Nat) 10 "\x1e1\n\x1e\"x\"\n\x1e\x1e7".toUTF8 ==
+  #[.ok 1, (decode (α := Nat) 10 "\"x\"".toUTF8).mapError .refused, .error .unended, .error .unended]
 
 example (l : (Value.reader 10).lines.State) (b : ByteArray) := (Value.reader 10).lines.feed_eq l b
 

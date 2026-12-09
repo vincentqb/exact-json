@@ -5,6 +5,7 @@ public import ExactJSON.Framing
 public import ExactJSON.Codec
 public import ExactJSON.Write
 public import SoftwareChallenge.Tests
+import ExactJSON.Tests.Lines
 meta import SoftwareChallenge
 
 public section
@@ -92,26 +93,21 @@ def streamInputs : List (String × Nat × Nat × String) :=
   [(1000, 100), (10, 10), (0, 1)].flatMap fun (n, lines) =>
     ((inputsAt n).filter (!·.2.1)).map fun (name, _, maxDepth, text) => (s!"{name} at {n}, {lines} texts", maxDepth, lines, text)
 
-def shown : Except (FrameError ReadError) Value → String
-  | .ok v => v.render
-  | .error e => e.text ReadError.text
-
 @[tests] def familiesRead : IO Unit := do
   for (name, canonical, maxDepth, text) in familyInputs do
     checkFamily name canonical maxDepth text.toUTF8
 
-/-- A framed reader fed `n` copies of a text, each framed, reads each copy as the text alone, framed so. -/
+/-- A framed reader fed `n` copies of a text, each framed, reads each copy as the text alone. -/
 @[tests] def streamsReadEachPart : IO Unit := do
   for (name, maxDepth, n, text) in streamInputs do
+    let alone := (Value.read maxDepth text.toUTF8).mapError FrameError.refused
     let lines := (Value.reader maxDepth).lines
     let (s, outs) := lines.feed lines.start (String.join (List.replicate n (text ++ "\n"))).toUTF8
-    let alone := shown ((Value.read maxDepth text.toUTF8).mapError .refused)
-    unless outs.toList.map shown == List.replicate n alone && (lines.finish s).isNone do
+    unless outs.toList == List.replicate n alone && (lines.finish s).isNone do
       throw (IO.userError s!"stream {name}: the lines are not read as each line alone")
     let seq := (Value.reader maxDepth).seq
     let (s, outs) := seq.feed seq.start (String.join (List.replicate n ("\x1e" ++ text ++ "\n"))).toUTF8
-    let alone := shown ((Value.read maxDepth (text ++ "\n").toUTF8).mapError .refused)
-    unless outs.toList.map shown ++ (seq.finish s).toList.map shown == List.replicate n alone do
+    unless outs.toList ++ (seq.finish s).toList == List.replicate n alone do
       throw (IO.userError s!"stream {name}: the elements are not read as each element alone")
 
 def longLine (n : Nat) (bad : Nat := n) : ByteArray := Id.run do

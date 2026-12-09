@@ -37,6 +37,10 @@ def shownFrame {ε : Type} (text : ε → String) : FrameError ε → FrameError
   | .unended => .unended
   | .unstarted => .unstarted
 
+/-- A part's result, with its error as text. -/
+def shown {β : Type} : Except (FrameError ReadError) β → Except (FrameError String) β :=
+  Except.mapError (shownFrame ReadError.text)
+
 /-- Takes the results of parts in turn: writes each value by `emit`, or reports why a part has none. The parts are
 numbered on from `count`, as the `noun` names them, except bytes before the first record separator of a JSON text
 sequence. The new count, and whether every part so far has a value. -/
@@ -59,22 +63,6 @@ def takeParts {β : Type} (noun : String) (emit : β → IO Unit) (results : Arr
         ok := false
     return (count, ok)
 
-/-- Reads standard input by `reader` as its bytes arrive, and takes the result of each part in turn. The number of
-parts, and whether each has a value. -/
-def readFramed (reader : FramedReader.{0} (FrameError ReadError) Value) (noun : String) (emit : Value → IO Unit) :
-    IO (Nat × Bool) := do
-  let stdin ← IO.getStdin
-  let shown := Array.map (Except.mapError (shownFrame ReadError.text))
-  let mut state := reader.start
-  let mut tally := (0, true)
-  repeat
-    let chunk ← stdin.read 65536
-    if chunk.isEmpty then break
-    let (next, results) := reader.feed state chunk
-    state := next
-    tally ← takeParts noun emit (shown results) tally
-  takeParts noun emit (shown (reader.finish state).toArray) tally
-
 /-- Folds `take` over the parts of standard input as its bytes arrive: the input cut after each line feed, or with
 `seq` before each record separator. -/
 def foldParts {σ : Type} (seq : Bool) (init : σ) (take : σ → ByteArray → IO σ) : IO σ := do
@@ -95,23 +83,50 @@ def foldParts {σ : Type} (seq : Bool) (init : σ) (take : σ → ByteArray → 
     part := part ++ chunk.extract start chunk.size
   take acc part
 
+/-- Folds `take` over standard input as its bytes arrive, cut where `foldParts` cuts it, but only at the last such
+place in each read, so that each cut holds whole parts; the last cut holds the bytes left at the end. -/
+def foldBlocks {σ : Type} (seq : Bool) (init : σ) (take : σ → ByteArray → IO σ) : IO σ := do
+  let stdin ← IO.getStdin
+  let sep : UInt8 := if seq then 30 else 10
+  let mut acc := init
+  let mut rest := ByteArray.empty
+  repeat
+    let chunk ← stdin.read 65536
+    if chunk.isEmpty then break
+    let mut last := none
+    for h : i in [0:chunk.size] do
+      if chunk[i]'h.2.1 = sep then last := some (if seq then i else i + 1)
+    match last with
+    | some cut =>
+      acc ← take acc (rest ++ chunk.extract 0 cut)
+      rest := chunk.extract cut chunk.size
+    | none => rest := rest ++ chunk
+  take acc rest
+
 public section
 
 /-- A part's text without the bytes that frame it: a line's line feed, or an element's record separator and line
 feed. -/
 def unframed (seq : Bool) (b : ByteArray) : ByteArray := b.extract (if seq then 1 else 0) (b.size - 1)
 
-/-- Whether `b` is canonical, and if not, why: as one text (`frame = none`), or as JSON Lines (`some false`) or a JSON
-text sequence (`some true`) that holds at most one part, as `foldParts` cuts the input. A part is canonical when it is
-what `Value.renderLines` or `Value.renderSeq` writes for its value. -/
+/-- The text of a part of standard input, as `foldParts` cuts it, when the part is a whole line, or with `seq` a
+whole element of a JSON text sequence: the part without the bytes that frame it. Else why it is none: bytes after
+the last line feed, or an element that no line feed ends, are `unended`, and bytes before the first record separator
+`unstarted`. Nothing for a part with no bytes. -/
+def partText (seq : Bool) (b : ByteArray) : Option (Except (FrameError String) ByteArray) :=
+  if b.isEmpty then none
+  else if seq && b[0]? != some 30 then some (.error .unstarted)
+  else if (if seq then 1 else 0) < b.size && b[b.size - 1]? == some 10 then some (.ok (unframed seq b))
+  else some (.error .unended)
+
+/-- Whether `b` is canonical, and if not, why: as one text (`frame = none`), or as a part of JSON Lines (`some false`)
+or of a JSON text sequence (`some true`), as `foldParts` cuts the input. `Value.readCanonical` reads each text. -/
 def canonical (frame : Option Bool) (maxDepth : Nat) (b : ByteArray) : Array (Except (FrameError String) Unit) :=
+  let read (t : ByteArray) : Except (FrameError String) Unit :=
+    ((Value.readCanonical maxDepth t).map fun _ => ()).mapError fun e => .refused e.text
   match frame with
-  | none => #[((Value.readCanonical maxDepth b).map fun _ => ()).mapError fun e => .refused e.text]
-  | some seq => (if seq then Value.readSeq maxDepth b else Value.readLines maxDepth b).map fun
-    | .ok v =>
-      if (if seq then Value.renderSeq #[v] else Value.renderLines #[v]).toUTF8 = b then .ok () else
-        .error (.refused (notCanonical v.render.toUTF8 (unframed seq b)).text)
-    | .error e => .error (shownFrame ReadError.text e)
+  | none => #[read b]
+  | some seq => (partText seq b).toArray.map (·.bind read)
 
 /-- Whether `b` is the canonical text of a value of type `α`, and if not, why. -/
 def checkText (α : Type) [ToValue α] [FromValue α] (maxDepth : Nat) (b : ByteArray) : Except String Unit := do
@@ -195,10 +210,12 @@ def main (args : List String) : IO UInt32 := do
         IO.eprintln s!"exactjson: {e}"
         return 1
     | ["--lines"] =>
-      let (_, ok) ← readFramed (Value.reader maxDepth).lines "line" fun v => IO.print (Value.renderLines #[v])
+      let (_, ok) ← foldBlocks false (0, true) fun tally b =>
+        takeParts "line" (fun v => IO.print (Value.renderLines #[v])) ((Value.readLines maxDepth b).map shown) tally
       return if ok then 0 else 1
     | ["--seq"] =>
-      let (_, ok) ← readFramed (Value.reader maxDepth).seq "element" fun v => IO.print (Value.renderSeq #[v])
+      let (_, ok) ← foldBlocks true (0, true) fun tally b =>
+        takeParts "element" (fun v => IO.print (Value.renderSeq #[v])) ((Value.readSeq maxDepth b).map shown) tally
       return if ok then 0 else 1
     | _ => do IO.eprint usage; return 2
   | "check" :: flags =>
