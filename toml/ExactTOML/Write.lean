@@ -619,7 +619,7 @@ theorem read_values_rejects_empty : kill% read_values (read := fun _ _ => .ok (.
   exact absurd this (by decide)
 
 /-- read_values rejects ExactJSON's reader of JSON, which reads `1` as an integer, which is not a table. -/
-theorem read_values_rejects_json : kill% read_values (read := Value.read) := by
+theorem read_values_rejects_json : kill% read_values (read := fun d b => (Value.reader d).run b) := by
   intro h
   obtain ⟨⟨ms, hms⟩, -⟩ := (h 0 (.integer 1)).mp ⟨⟨#[49]⟩, read_one 0⟩
   cases hms

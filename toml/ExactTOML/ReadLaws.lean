@@ -992,7 +992,7 @@ theorem read_text_rejects_empty : kill% read_text (read := fun _ _ => .ok (.tabl
   exact absurd this (by decide)
 
 /-- read_text rejects ExactJSON's reader of JSON, which reads `1` as an integer, which no TOML text holds. -/
-theorem read_text_rejects_json : kill% read_text (read := Value.read) := by
+theorem read_text_rejects_json : kill% read_text (read := fun d b => (Value.reader d).run b) := by
   intro h
   exact not_holds_integer _ _ ((h 0 ⟨#[49]⟩ (.integer 1)).mp (read_one 0)).1
 

@@ -17,7 +17,7 @@ def readsWithin (d : Nat) (s : String) : Option String := (read d s.toUTF8).toOp
 /-- The JSON text of the table that the TOML text holds, read within depth 1000; none when it is refused. -/
 def reads (s : String) : Option String := readsWithin 1000 s
 
-/-- Why the bytes are refused within depth `d`, as `exacttoml --depth d` writes it; none when they are read. -/
+/-- Why the bytes are refused within depth `d`; none when they are read. -/
 def whyWithin (d : Nat) (b : ByteArray) : Option String :=
   match read d b with
   | .ok _ => none
@@ -427,11 +427,14 @@ private def nested : List (String × Value) := [
 
 /-- What a TOML text decodes to as a point, as the JSON text of the point, or the error. -/
 def point (s : String) : String :=
-  match (decodeRead (read 100 s.toUTF8) : Except DecodeError Example.Point) with
-  | .ok p => encode p
+  match read 100 s.toUTF8 with
   | .error e => e.text
+  | .ok v =>
+    match (fromValue? v : Except String Example.Point) with
+    | .ok p => (toValue p).render
+    | .error message => message
 
--- A derived type decodes from TOML as `decode` decodes it from JSON.
+-- A derived type decodes from TOML as `fromValue?` decodes it from the value JSON holds.
 #guard point "# a point\nx = 1\ny = -2\nlabel = \"origin\"\n" == "{\"label\":\"origin\",\"x\":1,\"y\":-2}"
 #guard point "x = 1\ny = -2\n" == "{\"x\":1,\"y\":-2}"
 #guard point "x = 1\ny = [2]\n" == "y: expected an integer, found array [2]"
@@ -508,7 +511,7 @@ tables and of arrays of tables; and 10⁶ brackets, and keys of 10⁵ names, are
     s!"  \{\"at\": \"1979-05-27T07:32:00Z\", \"id\": {i}, \"name\": \"n{i}\", \"ok\": {i % 2 == 0}, " ++
       s!"\"point\": \{\"x\": {i}, \"y\": -{i}}, \"tags\": [\"a\", \"b\"], \"v\": {i}.5e-3}") ++ "\n]}\n"
   expect (toml.toUTF8.size > 1000000) "the text has more than a megabyte"
-  match Value.read 1000 json.toUTF8, read 1000 toml.toUTF8 with
+  match (Value.reader 1000).run json.toUTF8, read 1000 toml.toUTF8 with
   | .ok v, .ok w => expect (v.render == w.render) "the TOML text is read as ExactJSON reads the JSON text"
   | _, _ => throw (IO.userError "a text is refused")
 
