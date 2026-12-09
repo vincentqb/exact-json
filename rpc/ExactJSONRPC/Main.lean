@@ -1,6 +1,7 @@
 module
 
 public import ExactJSONRPC.Demo
+import ExactJSON.Cli
 import ExactJSONRPC.Solution
 
 open ExactJSON ExactJSON.RPC
@@ -32,13 +33,7 @@ def serveStream (maxDepth : Nat) : IO UInt32 := do
   return 1
 
 def serveValue (maxDepth : Nat) : IO UInt32 := do
-  let stdin ← IO.getStdin
-  let mut bytes := ByteArray.empty
-  repeat
-    let chunk ← stdin.read 65536
-    if chunk.isEmpty then break
-    bytes := bytes ++ chunk
-  if let some answer := Id.run (serve Demo.handle maxDepth bytes) then
+  if let some answer := Id.run (serve Demo.handle maxDepth (← readStdin)) then
     IO.println answer
   return 0
 

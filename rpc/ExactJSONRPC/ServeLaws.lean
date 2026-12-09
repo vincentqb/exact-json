@@ -74,7 +74,7 @@ theorem serveLines_run {m : Type → Type} [Monad m] [LawfulMonad m] {α : Type}
 
 private theorem head_response (e : Except Error Value) (id : RequestId) :
     (Value.render (response id e)).toList.head? = some '{' := by
-  cases e <;> simp [response, Value.render_eq_write, write, String.toList_append]
+  cases e <;> simp [response, Value.tableOf, Value.render_eq_write, write, String.toList_append]
 
 private def nothing (_ : Nat) : Id (Except Error Value) := pure (.ok .null)
 
@@ -102,4 +102,4 @@ theorem serveLines_run_rejects_silent :
   revert this
   rw [show ((([⟨#[49, 10]⟩] : List ByteArray).flatMap (·.data.toList)).splitOn 10).dropLast = [[49]] by
     simp [List.splitOn_cons_eq_ite_modifyHead]]
-  simp [LineServer.run, serve, read_one, respond, respondTo, request?]
+  simp [LineServer.run, serve, read_one, respond, respondTo, request?, Value.get?]
