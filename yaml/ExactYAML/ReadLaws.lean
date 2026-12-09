@@ -138,8 +138,7 @@ theorem depth_table_members {ms sorted : List (String × Value)} {d : Nat} (hp :
 
 theorem numberOf_depth (negative : Bool) (whole : List Char) (fraction : Option (List Char)) (exponent : Option Int) :
     (Rfc8259.numberOf negative whole fraction exponent).depth = 0 := by
-  unfold Rfc8259.numberOf
-  split <;> rfl
+  cases fraction <;> cases exponent <;> rfl
 
 theorem resolve_depth {t : List Char} {v : Value} (h : resolve t = some v) : v.depth = 0 := by
   unfold resolve at h

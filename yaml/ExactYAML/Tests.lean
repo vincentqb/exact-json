@@ -163,7 +163,9 @@ def copies (n : Nat) (s : String) : String := String.join (List.replicate n s)
 #guard reads "[0, -0, +12, 012, 08, 0o17, 0x1F, 0x1f, 0o8, 0x, -0x1, 1_000]\n" ==
   some "[0,0,12,12,8,15,31,31,\"0o8\",\"0x\",\"-0x1\",\"1_000\"]"
 #guard reads "[1.5, -.5, +.5, 1., 1e3, 1E+3, .5e-1, -0.0, 1e-7, 2.5e20, 1e, .]\n" ==
-  some "[1.5,-0.5,0.5,1.0,1000.0,1000.0,0.05,-0.0,1.0e-7,2.5e20,\"1e\",\".\"]"
+  some "[1.5,-0.5,0.5,1.0,1000.0,1000.0,0.05,0.0,1.0e-7,2.5e20,\"1e\",\".\"]"
+#guard ["-0.0", "-.0", "+0.0", "-0e5", "0.000"].all fun s =>
+  (read 1000 (s ++ "\n").toUTF8).toOption == some (.decimal ⟨0, 0, by decide⟩)
 #guard reads "123456789012345678901234567890\n" == some "123456789012345678901234567890"
 #guard reads "a: .inf\n" == none
 #guard reads "[-.Inf]\n" == none
