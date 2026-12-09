@@ -24,15 +24,15 @@ end Decimal
 def finiteFloat (x : Float) : Bool :=
   (x.toBits.toNat / 2 ^ 52) % 2 ^ 11 != 2 ^ 11 - 1
 
-def floatOf? (negative : Bool) (m : Nat) (q : Int) : Option Float :=
+def floatOf? (m : Int) (q : Int) : Option Float :=
   let magnitude : Option Float :=
     if m = 0 then some 0.0
     else
-      let n : Int := (Nat.toDigits 10 m).length
+      let n : Int := (Nat.toDigits 10 m.natAbs).length
       if n + q > 309 then none
       else if n + q < -324 then some 0.0
-      else some (Float.ofScientific m (q < 0) q.natAbs)
-  match magnitude.map fun f => if negative then -f else f with
+      else some (Float.ofScientific m.natAbs (q < 0) q.natAbs)
+  match magnitude.map fun f => if m < 0 then -f else f with
   | some x => if finiteFloat x then some x else none
   | none => none
 
@@ -49,7 +49,7 @@ def value (d : Decimal) : Rat := (d.mantissa : Rat) * (10 : Rat) ^ d.exponent
 
 def digitCount (d : Decimal) : Nat := (Nat.toDigits 10 d.digits).length
 
-def ReadsBack (d : Decimal) (x : Float) : Prop := floatOf? d.negative d.digits d.exponent = some x
+def ReadsBack (d : Decimal) (x : Float) : Prop := floatOf? d.mantissa d.exponent = some x
 
 def IsShortest (d : Decimal) (x : Float) : Prop :=
   d.ReadsBack x ∧
