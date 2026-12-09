@@ -5,13 +5,14 @@ public import ExactJSON.TextReader
 
 /-!
 The lexical functions that the reader runs, over the positions of a text (`ExactJSON.TextReader`). Each reads, from a
-position, what a function of `ExactYAML.Grammar` reads from the rest of the text there, and gives the position after
-it: mapped to rests, it is that function (`quotedAt?_rest`, `plainAt?_rest`, `literalAt?_rest`, and the like). Each
-runs in time linear in what it reads, without deep recursion, and builds only what it gives: a scalar as a `String`.
-A plain scalar is resolved by the core schema from its text (`resolveS`), which goes through its characters as a list
-only when it could be other than a string, and reads the digits of a number by halves (`digitsInF`), in time about
-linear in them. What the grammar's functions leave is shorter than what they read, which the reader of lists of
-`ExactYAML.Model` needs, and so each function here gives a position no earlier than where it starts.
+position, what a function of `ExactYAML.Grammar` reads from the rest of the text there, and gives the position after it:
+mapped to rests, it is that function (`quotedAt?_rest`, `plainAt?_rest`, `literalAt?_rest`, and the like). Each runs in
+time linear in what it reads, without deep recursion, and builds only what it gives: a scalar as a `String`. A plain
+scalar is resolved by the core schema from its text (`resolveS`), which goes through its characters as a list only when
+it could be other than a string and is short: a longer one it reads at its positions (`decimalAt?_eq`, `basedAt?_eq`),
+pushing the digits of a number into a `DigitAcc`, in time about linear in them. What the grammar's functions leave is
+shorter than what they read, which the reader of lists of `ExactYAML.Model` needs, and so each function here gives a
+position no earlier than where it starts.
 -/
 
 @[expose] public section
@@ -25,31 +26,6 @@ theorem restOfLine?_length_le {sol : Bool} {s r : List Char} (h : restOfLine? so
     simp only [restOfLine?, List.dropWhile_nil, lineEnd?, Option.some.injEq] at h
     simp [← h]
   | cons c t => exact Nat.le_of_lt (restOfLine?_length h (List.cons_ne_nil c t))
-
-/-- `digitsIn base ds`, by halves: in time quasi-linear in the number of digits. -/
-def digitsInF (base : Nat) (ds : List Char) : Option Nat :=
-  if ds.length ≤ 64 then digitsIn base ds
-  else
-    let k := ds.length / 2
-    (digitsInF base (ds.take (ds.length - k))).bind fun a =>
-      (digitsInF base (ds.drop (ds.length - k))).map fun b => a * base ^ k + b
-termination_by ds.length
-decreasing_by all_goals (simp only [List.length_take, List.length_drop]; omega)
-
-/-- `based? t`, with `digitsInF`. -/
-def basedF? : List Char → Option Value
-  | '0' :: 'o' :: d :: ds => (digitsInF 8 (d :: ds)).map fun n => .integer n
-  | '0' :: 'x' :: d :: ds => (digitsInF 16 (d :: ds)).map fun n => .integer n
-  | _ => none
-
-/-- `resolve t`, with `basedF?`. -/
-def resolveF (t : List Char) : Option Value :=
-  if [['~'], ['n', 'u', 'l', 'l'], ['N', 'u', 'l', 'l'], ['N', 'U', 'L', 'L']].contains t then some .null
-  else if [['t', 'r', 'u', 'e'], ['T', 'r', 'u', 'e'], ['T', 'R', 'U', 'E']].contains t then some (.boolean true)
-  else if [['f', 'a', 'l', 's', 'e'], ['F', 'a', 'l', 's', 'e'], ['F', 'A', 'L', 'S', 'E']].contains t then
-    some (.boolean false)
-  else if special t then none
-  else some (((basedF? t).or (decimal? t)).getD (.string (String.ofList t)))
 
 /-! ### Equal to the grammar's functions -/
 
@@ -171,61 +147,6 @@ theorem quoted?_length {s t r : List Char} (h : quoted? s = some (t, r)) : r.len
     simp only [List.length_cons]
     omega
   · cases h
-
-/-- `digitsIn` on the digits `ds` after digits of value `x`. -/
-theorem digitsIn_from (base : Nat) (ds : List Char) (x : Nat) :
-    ds.foldlM (fun n c => (Rfc8259.hexValue? c).bind fun d => if d < base then some (n * base + d) else none) x =
-      (digitsIn base ds).map fun b => x * base ^ ds.length + b := by
-  induction ds generalizing x with
-  | nil => simp [digitsIn]
-  | cons c cs ih =>
-    simp only [digitsIn, List.foldlM_cons] at ih ⊢
-    cases hc : Rfc8259.hexValue? c with
-    | none => simp
-    | some d =>
-      by_cases hd : d < base
-      · simp only [Option.bind_some, hd, ite_true]
-        show (List.foldlM _ (x * base + d) cs) = Option.map _ (List.foldlM _ (0 * base + d) cs)
-        rw [ih (x * base + d), ih (0 * base + d), Option.map_map]
-        congr 1
-        funext b
-        simp only [Function.comp, List.length_cons, Nat.pow_succ, Nat.zero_mul, Nat.zero_add, Nat.add_mul]
-        rw [Nat.mul_assoc, Nat.mul_comm base, Nat.add_assoc]
-      · simp [hd]
-
-theorem digitsIn_append (base : Nat) (l₁ l₂ : List Char) :
-    digitsIn base (l₁ ++ l₂) =
-      (digitsIn base l₁).bind fun a => (digitsIn base l₂).map fun b => a * base ^ l₂.length + b := by
-  rw [digitsIn, List.foldlM_append]
-  show Option.bind _ _ = _
-  congr 1
-  funext a
-  exact digitsIn_from base l₂ a
-
-private theorem digitsInF_eq' (base : Nat) :
-    ∀ (n : Nat) (ds : List Char), ds.length = n → digitsInF base ds = digitsIn base ds := by
-  intro n
-  induction n using Nat.strongRecOn with
-  | _ n ih =>
-    intro ds hn
-    rw [digitsInF]
-    split
-    · rfl
-    · rename_i h
-      dsimp only
-      rw [ih _ (by simp only [List.length_take]; omega) _ rfl, ih _ (by simp only [List.length_drop]; omega) _ rfl]
-      conv => rhs; rw [← List.take_append_drop (ds.length - ds.length / 2) ds]
-      rw [digitsIn_append, List.length_drop, show ds.length - (ds.length - ds.length / 2) = ds.length / 2 by omega]
-
-theorem digitsInF_eq (base : Nat) (ds : List Char) : digitsInF base ds = digitsIn base ds :=
-  digitsInF_eq' base _ ds rfl
-
-theorem basedF?_eq (t : List Char) : basedF? t = based? t := by
-  unfold basedF? based?
-  split <;> simp only [digitsInF_eq]
-
-theorem resolveF_eq (t : List Char) : resolveF t = resolve t := by
-  simp only [resolveF, resolve, basedF?_eq]
 
 theorem literalLines_some {ind : Nat} {s l r : List Char} (h : line s = (l, some r)) :
     literalLines ind s =
@@ -1390,6 +1311,188 @@ theorem decimal?_all {t : List Char} {v : Value} (h : decimal? t = some v) : t.a
     · obtain ⟨x, hx, -⟩ := Option.map_eq_some_iff.mp h
       exact exponent?_all hx
 
+/-- `sign` at `p`. -/
+@[inline] def signAt (p : s.Pos) : Bool × s.Pos :=
+  match next? p with
+  | some (c, q) => if c = '-' then (true, q) else if c = '+' then (false, q) else (false, p)
+  | none => (false, p)
+
+theorem signAt_rest (p : s.Pos) : (fun x => (x.1, x.2.rest)) (signAt p) = sign p.rest := by
+  unfold signAt
+  split
+  · rename_i c q h
+    rw [next?_some.mp h]
+    split
+    · subst_vars
+      rfl
+    · rename_i h1
+      split
+      · subst_vars
+        rfl
+      · rename_i h2
+        rw [sign.eq_3 _ (fun _ e => h1 (List.cons.inj e).1) (fun _ e => h2 (List.cons.inj e).1)]
+        simp [next?_some.mp h]
+  · rename_i h
+    simp [next?_none.mp h, sign]
+
+theorem signAt_fst (p : s.Pos) : (signAt p).1 = (sign p.rest).1 := by
+  rw [← signAt_rest]
+
+theorem signAt_snd (p : s.Pos) : (signAt p).2.rest = (sign p.rest).2 := by
+  rw [← signAt_rest]
+
+/-- `exponent?` at `p`: the exponent that the text from `p` on is, if it is one. -/
+def exponentAt? (p : s.Pos) : Option (Option Int) :=
+  match next? p with
+  | some (e, r) =>
+    if e == 'e' || e == 'E' then
+      if (signAt r).2 = s.endPos then none
+      else
+        (pushAllAt? Char.isDigit DigitAcc.digitValue 10 (signAt r).2 .empty).map fun a =>
+          some (if (signAt r).1 then -(a.value 10 : Int) else a.value 10)
+    else none
+  | none => some none
+
+theorem exponentAt?_eq (p : s.Pos) : exponentAt? p = exponent? p.rest := by
+  unfold exponentAt?
+  split
+  · rename_i e r h
+    rw [next?_some.mp h, exponent?]
+    by_cases he : (e == 'e' || e == 'E') = true
+    · rw [ite_eq_left he]
+      by_cases hq : (signAt r).2 = s.endPos
+      · have : (sign r.rest).2 = [] := by rw [← signAt_snd, hq, rest_endPos]
+        simp [hq, this]
+      · have : (sign r.rest).2.isEmpty = false := by
+          rw [← signAt_snd]
+          cases e' : (signAt r).2.rest with
+          | nil => exact absurd (rest_eq_nil.mp e') hq
+          | cons => rfl
+        rw [ite_eq_right hq, pushAllAt?_eq, signAt_snd, signAt_fst]
+        by_cases hd : (sign r.rest).2.all Char.isDigit = true
+        · simp only [hd, ite_true, Option.map_some, he, this, Bool.not_false, Bool.and_true]
+          rw [← DigitAcc.ofDigits, DigitAcc.value_digits]
+        · simp [hd, he, this]
+    · simp [he]
+  · rename_i h
+    rw [next?_none.mp h]
+    rfl
+
+/-- Whether `c` is a digit in base `base`, 16 or less. -/
+@[inline] def isDigitIn (base : Nat) (c : Char) : Bool := (Rfc8259.hexValue? c).any (· < base)
+
+theorem foldlM_digitsIn (base : Nat) (ds : List Char) (x : Nat) :
+    ds.foldlM (fun n c => (Rfc8259.hexValue? c).bind fun d => if d < base then some (n * base + d) else none) x =
+      if ds.all (isDigitIn base) then some (ds.foldl (fun n c => n * base + DigitAcc.hexValue c) x) else none := by
+  induction ds generalizing x with
+  | nil => rfl
+  | cons c cs ih =>
+    rw [List.foldlM_cons, List.all_cons, List.foldl_cons]
+    cases hc : Rfc8259.hexValue? c with
+    | none => simp [isDigitIn, hc]
+    | some d =>
+      by_cases hd : d < base
+      · simp [isDigitIn, hc, hd, ih, DigitAcc.hexValue]
+      · simp [isDigitIn, hc, hd]
+
+/-- `digitsIn base` at `p`: the digits from `p` to the end of the text, pushed, if they are all digits in `base`. -/
+@[inline] def digitsInAt (base : Nat) (p : s.Pos) : Option DigitAcc :=
+  pushAllAt? (isDigitIn base) DigitAcc.hexValue base p .empty
+
+theorem digitsInAt_eq (base : Nat) (p : s.Pos) : (digitsInAt base p).map (·.value base) = digitsIn base p.rest := by
+  rw [digitsInAt, pushAllAt?_eq, digitsIn, foldlM_digitsIn]
+  by_cases h : p.rest.all (isDigitIn base) = true <;> simp [h, DigitAcc.value_foldl, DigitAcc.value_empty]
+
+/-- `based?` at `p`. -/
+def basedAt? (p : s.Pos) : Option Value :=
+  match matchAt? p ['0', 'o'] with
+  | some q => if q = s.endPos then none else (digitsInAt 8 q).map fun a => .integer (a.value 8)
+  | none =>
+    match matchAt? p ['0', 'x'] with
+    | some q => if q = s.endPos then none else (digitsInAt 16 q).map fun a => .integer (a.value 16)
+    | none => none
+
+theorem basedAt?_eq (p : s.Pos) : basedAt? p = based? p.rest := by
+  have hd : ∀ (base : Nat) (q : s.Pos) (d : Char) (ds : List Char), q.rest = d :: ds →
+      (digitsInAt base q).map (fun a => Value.integer (a.value base)) =
+        (do let a ← digitsIn base (d :: ds); pure (a : Int)).map fun n => .integer n := by
+    intro base q d ds e
+    rw [← e, ← digitsInAt_eq]
+    cases digitsInAt base q <;> rfl
+  unfold basedAt?
+  split
+  · rename_i q hq
+    rw [matchAt?_some.mp hq]
+    split
+    · rename_i h
+      rw [h, rest_endPos]
+      rfl
+    · rename_i h
+      cases e : q.rest with
+      | nil => exact absurd (rest_eq_nil.mp e) h
+      | cons d ds => rw [hd 8 q d ds e]; rfl
+  · rename_i ho
+    split
+    · rename_i q hq
+      rw [matchAt?_some.mp hq]
+      split
+      · rename_i h
+        rw [h, rest_endPos]
+        rfl
+      · rename_i h
+        cases e : q.rest with
+        | nil => exact absurd (rest_eq_nil.mp e) h
+        | cons d ds => rw [hd 16 q d ds e]; rfl
+    · rename_i hx
+      rw [based?.eq_3]
+      · intro d ds e
+        exact matchAt?_none.mp ho (d :: ds) e
+      · intro d ds e
+        exact matchAt?_none.mp hx (d :: ds) e
+
+/-- `decimal?` at `p`: the number in base 10 that the text from `p` on is, if it is one. -/
+def decimalAt? (p : s.Pos) : Option Value :=
+  let w := pushWhileAt Char.isDigit DigitAcc.digitValue 10 (signAt p).2 .empty
+  match next? w.2 with
+  | some (c, u) =>
+    if c = '.' then
+      let f := pushWhileAt Char.isDigit DigitAcc.digitValue 10 u w.1
+      if f.1.count = 0 then none
+      else (exponentAt? f.2).map (numberOfAcc (signAt p).1 f.1 (some (f.1.count - w.1.count)))
+    else if w.1.count = 0 then none else (exponentAt? w.2).map (numberOfAcc (signAt p).1 w.1 none)
+  | none => if w.1.count = 0 then none else (exponentAt? w.2).map (numberOfAcc (signAt p).1 w.1 none)
+
+theorem decimalAt?_eq (p : s.Pos) : decimalAt? p = decimal? p.rest := by
+  have hq : (dropWhileAt Char.isDigit (signAt p).2).rest =
+      (sign p.rest).2.drop ((sign p.rest).2.takeWhile Char.isDigit).length := by
+    rw [dropWhileAt_rest, signAt_snd, drop_takeWhile]
+  have hn : ∀ whole, numberOfAcc (sign p.rest).1 (DigitAcc.ofDigits whole) none =
+      Rfc8259.numberOf (sign p.rest).1 whole none :=
+    fun whole => funext fun e => by simpa using numberOf_acc (sign p.rest).1 whole none e
+  have hf : ∀ whole fraction, numberOfAcc (sign p.rest).1 (DigitAcc.ofDigits (whole ++ fraction))
+      (some fraction.length) = Rfc8259.numberOf (sign p.rest).1 whole (some fraction) :=
+    fun whole fraction => funext fun e => numberOf_acc (sign p.rest).1 whole (some fraction) e
+  rw [decimal?]
+  dsimp only
+  split
+  · rename_i r ht
+    rw [ht] at hq
+    obtain ⟨u, hu, rfl⟩ := next?_of_rest hq
+    unfold decimalAt?
+    simp only [pushWhileAt_eq, hu, ↓reduceIte, signAt_snd, signAt_fst, ← DigitAcc.ofDigits.eq_1,
+      ← DigitAcc.ofDigits_append, DigitAcc.count_ofDigits, exponentAt?_eq, dropWhileAt_rest, ← drop_takeWhile,
+      List.length_append, Nat.add_sub_cancel_left, hf, Nat.add_eq_zero_iff, List.length_eq_zero_iff,
+      Bool.and_eq_true, List.isEmpty_iff]
+  · rename_i r ht
+    unfold decimalAt?
+    simp only [pushWhileAt_eq, signAt_snd, signAt_fst, ← DigitAcc.ofDigits.eq_1, DigitAcc.count_ofDigits, hn,
+      exponentAt?_eq, hq, List.length_eq_zero_iff, List.isEmpty_iff]
+    split
+    · rename_i c u hu
+      have hc : c ≠ '.' := fun e => ht u.rest (by rw [← hq, next?_some.mp hu, e])
+      simp only [hc, ↓reduceIte]
+    · rfl
+
 /-- Whether a plain scalar that starts with `c` may resolve to something other than a string: `c` starts a null, a
 boolean, a number, an infinity or a not-a-number. -/
 def resolvable (c : Char) : Bool :=
@@ -1406,8 +1509,12 @@ def stringAt (t : String) : Bool :=
   (decide (5 < t.length) && (matchAt? t.toSlice.startPos ['0', 'o']).isNone &&
     (matchAt? t.toSlice.startPos ['0', 'x']).isNone && !t.all numeric)
 
-/-- `resolve`, of the text `t`, which needs the list of its characters only when it may not be a string. -/
-def resolveS (t : String) : Option Value := if stringAt t then some (.string t) else resolveF t.toList
+/-- `resolve`, of the text `t`, which needs the list of its characters only when it may not be a string and has at most
+five characters: a longer one it reads at its positions, a number's digits into a `DigitAcc`. -/
+def resolveS (t : String) : Option Value :=
+  if stringAt t then some (.string t)
+  else if t.length ≤ 5 then resolve t.toList
+  else some (((basedAt? t.toSlice.startPos).or (decimalAt? t.toSlice.startPos)).getD (.string t))
 
 theorem contains_long {n : Nat} {k : List Char} {L : List (List Char)} (hL : ∀ m ∈ L, m.length ≤ n)
     (hk : n < k.length) : L.contains k = false := by
@@ -1416,6 +1523,18 @@ theorem contains_long {n : Nat} {k : List Char} {L : List (List Char)} (hL : ∀
   | true =>
     have := hL k (List.contains_iff_mem.mp e)
     omega
+
+/-- A text of more than five characters is no null, boolean, infinity or not-a-number. -/
+theorem resolve_long {t : List Char} (h : 5 < t.length) :
+    resolve t = some (((based? t).or (decimal? t)).getD (.string (String.ofList t))) := by
+  have hs : (sign t).2.length + 1 ≥ t.length := by
+    unfold sign
+    split <;> simp
+  unfold resolve special
+  rw [contains_long (n := 5) (by simp) h, contains_long (n := 5) (by simp) h,
+    contains_long (n := 5) (by simp) h, contains_long (n := 4) (by simp) (by omega),
+    contains_long (n := 5) (by simp) h]
+  simp
 
 theorem resolve_head {c : Char} {r : List Char} (h : resolvable c = false) :
     resolve (c :: r) = some (.string (String.ofList (c :: r))) := by
@@ -1471,22 +1590,13 @@ theorem resolveS_eq (t : String) : resolveS t = resolve t.toList := by
         cases e : decimal? t.toList with
         | none => rfl
         | some v => rw [decimal?_all e] at hn; cases hn
-      have hs : (sign t.toList).2.length + 1 ≥ t.toList.length := by
-        unfold sign
-        split
-        · rename_i r e
-          rw [e]
-          simp
-        · rename_i r e
-          rw [e]
-          simp
-        · simp
-      unfold resolve special
-      rw [contains_long (n := 5) (by simp) hl, contains_long (n := 5) (by simp) hl,
-        contains_long (n := 5) (by simp) hl, contains_long (n := 4) (by simp) (by omega),
-        contains_long (n := 5) (by simp) hl]
-      simp [hb, hd]
-  · exact resolveF_eq _
+      rw [resolve_long hl, hb, hd, String.ofList_toList]
+      rfl
+  · split
+    · rfl
+    · rename_i hl
+      rw [resolve_long (by rw [String.length_toList]; omega), basedAt?_eq, decimalAt?_eq, rest_toSlice,
+        String.ofList_toList]
 
 /-! ### Keys, markers and lines -/
 
