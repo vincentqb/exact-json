@@ -85,8 +85,6 @@ theorem tableOf_congr {l₁ l₂ : List (String × Value)} (h : ∀ k, l₁.look
   rw [hms]
   exact tableOf_eq fun k => (h k).trans (by have := get?_tableOf l₂ k; rw [hms] at this; exact this.symm)
 
-theorem tableOf_table (ms : Members none) : ∃ ns, tableOf ms.toList = .table ns := ⟨_, rfl⟩
-
 /-- Where no part is at the token, none can be replaced. -/
 theorem replaceAt?_of_child? {v : Value} {t : String} (h : v.child? t = none) (x : Value) :
     v.replaceAt? t x = none := by

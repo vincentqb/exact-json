@@ -32,11 +32,6 @@ theorem lookup_eq_none_of {β : Type} {l : List (String × β)} {k : String} (h 
     l.lookup k = none :=
   List.lookup_eq_none_iff.mpr fun p hp => bne_iff_ne.mpr fun hk => h p hp hk.symm
 
-theorem ne_of_lookup_eq_none {β : Type} {l : List (String × β)} {k : String} (h : l.lookup k = none) :
-    ∀ m ∈ l, m.1 ≠ k := fun m hm hk => by
-  have := List.lookup_eq_none_iff.mp h m hm
-  simp [bne, hk] at this
-
 theorem lookup_of_mem {β : Type} {l : List (String × β)} (hl : (l.map (·.1)).Nodup) {k : String} {v : β}
     (h : (k, v) ∈ l) : l.lookup k = some v := by
   induction l with
