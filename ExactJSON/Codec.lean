@@ -1,10 +1,10 @@
 module
 
-public import ExactJSON.Read
 public import ExactJSON.ValueLaws
 public import ExactJSON.PartLaws
 public import ExactJSON.Equality
 public import ExactJSON.Float
+public import ExactJSON.Printer
 public import Std.Data.ExtTreeMap
 
 @[expose] public section
@@ -29,10 +29,19 @@ end Value
 def withContext {α : Type u} (context : String) (x : Except String α) : Except String α :=
   x.mapError fun e => s!"{context}: {e}"
 
+/-- What a value is, as an error shows it: a value that holds no other its kind and text (`integer 5`, `string "a"`,
+`null`); an array or a table its kind alone, as its text may be long. -/
+def Value.shown : Value → String
+  | .null => "null"
+  | .boolean b => s!"boolean {write (.boolean b)}"
+  | .integer n => s!"integer {write (.integer n)}"
+  | .decimal d => s!"decimal {write (.decimal d)}"
+  | .string s => s!"string {write (.string s)}"
+  | .array _ => "an array"
+  | .table _ => "a table"
+
 def typeMismatch {α : Type u} (what : String) (v : Value) : Except String α :=
-  .error (match v with
-    | .null => s!"expected {what}, found null"
-    | _ => s!"expected {what}, found {v.typeName} {v.render}")
+  .error s!"expected {what}, found {v.shown}"
 
 instance : ToValue String := ⟨.string⟩
 instance : FromValue String := ⟨fun | .string s => pure s | v => typeMismatch "a string" v, id⟩

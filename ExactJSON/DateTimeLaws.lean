@@ -2,7 +2,6 @@ module
 
 public import ExactJSON.DateTime
 public import ExactJSON.CalendarLaws
-meta import ExactJSON.Kill
 
 public section
 
@@ -104,63 +103,5 @@ private theorem fromValue_offsetDateTime (w : Value) (dt : OffsetDateTime) :
 
 theorem codec_offsetDateTime : ExactCodec (fun dt : OffsetDateTime => Value.string dt.text) := .of fun dt =>
   ⟨rfl, fun w => (fromValue_offsetDateTime w dt).trans (fromValue_dateTime w (.offsetDateTime dt))⟩
-
-theorem dateTime_parse_rejects_none : kill% dateTime_parse (DateTime.parse? := fun _ => none) := by
-  intro h
-  cases (h (DateTime.localDate default).text (.localDate default)).mpr rfl
-
-theorem dateTime_read_rejects_constant : kill% dateTime_read (DateTime.parse? := fun _ => some default) := by
-  intro h
-  have h := h "" default rfl
-  rw [String.toList_empty] at h
-  cases h
-
-theorem codec_localDate_rejects_null : kill% codec_localDate (instToValueLocalDate := ⟨fun _ => .null⟩) := by
-  intro h
-  nomatch (h default).1
-
-theorem codec_localDate_rejects_failure :
-    kill% codec_localDate (instFromValueLocalDate := ⟨fun _ => .error "", id⟩) := by
-  intro h
-  cases ((h default).2.1 _).mpr rfl
-
-theorem codec_localTime_rejects_null : kill% codec_localTime (instToValueLocalTime := ⟨fun _ => .null⟩) := by
-  intro h
-  nomatch (h default).1
-
-theorem codec_localTime_rejects_failure :
-    kill% codec_localTime (instFromValueLocalTime := ⟨fun _ => .error "", id⟩) := by
-  intro h
-  cases ((h default).2.1 _).mpr rfl
-
-theorem codec_localDateTime_rejects_null : kill% codec_localDateTime (instToValueLocalDateTime := ⟨fun _ => .null⟩) := by
-  intro h
-  nomatch (h default).1
-
-theorem codec_localDateTime_rejects_failure :
-    kill% codec_localDateTime (instFromValueLocalDateTime := ⟨fun _ => .error "", id⟩) := by
-  intro h
-  cases ((h default).2.1 _).mpr rfl
-
-theorem codec_offsetDateTime_rejects_null :
-    kill% codec_offsetDateTime (instToValueOffsetDateTime := ⟨fun _ => .null⟩) := by
-  intro h
-  nomatch (h default).1
-
-theorem codec_offsetDateTime_rejects_failure :
-    kill% codec_offsetDateTime (instFromValueOffsetDateTime := ⟨fun _ => .error "", id⟩) := by
-  intro h
-  cases ((h default).2.1 _).mpr rfl
-
-theorem codec_dateTime_rejects_null : kill% codec_dateTime (instToValueDateTime := ⟨fun _ => .null⟩) := by
-  intro h
-  nomatch (h default).1
-
-theorem codec_dateTime_rejects_failure : kill% codec_dateTime (instFromValueDateTime := ⟨fun _ => .error "", id⟩) := by
-  intro h
-  cases ((h default).2.1 _).mpr rfl
-
-theorem dateTime_read_applies : witness% dateTime_read :=
-  ⟨_, .localDate default, (dateTime_parse _ _).mpr rfl⟩
 
 end ExactJSON

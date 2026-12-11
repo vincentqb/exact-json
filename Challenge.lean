@@ -1,741 +1,319 @@
 module
 
-public import ExactJSON.Value
-public import ExactJSON.Rfc8259
-public import ExactJSON.Canonical
-public import ExactJSON.Calendar
-public import ExactJSON.Shapes
+public import ExactJSON.Kills
+public import ExactJSON.YAML.Grammar
+public import ExactJSON.TOML.Grammar
+public import ExactJSON.Patch.Spec
 meta import SoftwareChallenge
+
+/-!
+# ExactJSON
+
+What ExactJSON promises, for the program `exactjson` and the library: the holes are the code that reads, writes,
+answers and patches; each headline states what one hole does, against a spec of the owner's modules (`readSpec`,
+`write`, the grammars of YAML and TOML, `respond`, `output`, `diffSpec`); each kill shows a wrong implementation that
+the headline rejects.
+-/
 
 public section
 
 namespace ExactJSON
 
-universe u v w
+universe u w
 
+/-! ## JSON -/
+
+/-- The canonical text of a value. -/
 def Value.render : Value → String := sorry
 
+/-- The reader of one JSON text, of a value nested at most `maxDepth` deep, that takes its bytes as they arrive. -/
 def Value.reader : Nat → ByteReader.{0} ReadError Value := sorry
 
+/-- The reader of JSON Lines that reads each line by a reader of one text. -/
 def ByteReader.lines {ε : Type} {β : Type w} : ByteReader.{u} ε β → FramedReader.{u} (FrameError ε) β := sorry
 
+/-- The reader of a JSON text sequence (RFC 7464) that reads each element by a reader of one text. -/
 def ByteReader.seq {ε : Type} {β : Type w} : ByteReader.{u} ε β → FramedReader.{u} (FrameError ε) β := sorry
 
-def DateTime.parse? : String → Option DateTime := sorry
-
-instance instToValueLocalDate : ToValue LocalDate := sorry
-
-instance instFromValueLocalDate : FromValue LocalDate := sorry
-
-instance instToValueLocalTime : ToValue LocalTime := sorry
-
-instance instFromValueLocalTime : FromValue LocalTime := sorry
-
-instance instToValueLocalDateTime : ToValue LocalDateTime := sorry
-
-instance instFromValueLocalDateTime : FromValue LocalDateTime := sorry
-
-instance instToValueOffsetDateTime : ToValue OffsetDateTime := sorry
-
-instance instFromValueOffsetDateTime : FromValue OffsetDateTime := sorry
-
-instance instToValueDateTime : ToValue DateTime := sorry
-
-instance instFromValueDateTime : FromValue DateTime := sorry
-
-instance Example.instToValuePoint : ToValue Example.Point := sorry
-
-instance Example.instFromValuePoint : FromValue Example.Point := sorry
-
-instance Example.instToValueShape : ToValue Example.Shape := sorry
-
-instance Example.instFromValueShape : FromValue Example.Shape := sorry
-
-instance Example.instToValueEnvelope : ToValue Example.Envelope := sorry
-
-instance Example.instFromValueEnvelope : FromValue Example.Envelope := sorry
-
-instance Example.instToValueOutline : ToValue Example.Outline := sorry
-
-instance Example.instFromValueOutline : FromValue Example.Outline := sorry
-
-instance Example.instToValueThread : ToValue Example.Thread := sorry
-
-instance Example.instFromValueThread : FromValue Example.Thread := sorry
-
-instance instToValueString : ToValue String := sorry
-
-instance instFromValueString : FromValue String := sorry
-
-instance instToValueBool : ToValue Bool := sorry
-
-instance instFromValueBool : FromValue Bool := sorry
-
-instance instToValueInt : ToValue Int := sorry
-
-instance instFromValueInt : FromValue Int := sorry
-
-instance instToValueNat : ToValue Nat := sorry
-
-instance instFromValueNat : FromValue Nat := sorry
-
-instance instToValueUInt8 : ToValue UInt8 := sorry
-
-instance instFromValueUInt8 : FromValue UInt8 := sorry
-
-instance instToValueUInt16 : ToValue UInt16 := sorry
-
-instance instFromValueUInt16 : FromValue UInt16 := sorry
-
-instance instToValueUInt32 : ToValue UInt32 := sorry
-
-instance instFromValueUInt32 : FromValue UInt32 := sorry
-
-instance instToValueUInt64 : ToValue UInt64 := sorry
-
-instance instFromValueUInt64 : FromValue UInt64 := sorry
-
-instance instToValueInt8 : ToValue Int8 := sorry
-
-instance instFromValueInt8 : FromValue Int8 := sorry
-
-instance instToValueInt16 : ToValue Int16 := sorry
-
-instance instFromValueInt16 : FromValue Int16 := sorry
-
-instance instToValueInt32 : ToValue Int32 := sorry
-
-instance instFromValueInt32 : FromValue Int32 := sorry
-
-instance instToValueInt64 : ToValue Int64 := sorry
-
-instance instFromValueInt64 : FromValue Int64 := sorry
-
-instance instToValueDecimal : ToValue Decimal := sorry
-
-instance instFromValueDecimal : FromValue Decimal := sorry
-
-instance instToValueChar : ToValue Char := sorry
-
-instance instFromValueChar : FromValue Char := sorry
-
-instance instToValueFiniteFloat : ToValue FiniteFloat := sorry
-
-instance instFromValueFiniteFloat : FromValue FiniteFloat := sorry
-
-instance instToValueArray {α : Type u} [ToValue α] : ToValue (Array α) := sorry
-
-instance instFromValueArray {α : Type u} [FromValue α] : FromValue (Array α) := sorry
-
-instance instToValueList {α : Type u} [ToValue α] : ToValue (List α) := sorry
-
-instance instFromValueList {α : Type u} [FromValue α] : FromValue (List α) := sorry
-
-instance instToValueProd {α β : Type u} [ToValue α] [ToValue β] : ToValue (α × β) := sorry
-
-instance instFromValueProd {α β : Type u} [FromValue α] [FromValue β] : FromValue (α × β) := sorry
-
-instance instToValueOptionOfNotNull {α : Type u} [ToValue α] [NotNull α] : ToValue (Option α) := sorry
-
-instance instFromValueOptionOfNotNull {α : Type u} [ToValue α] [FromValue α] [NotNull α] : FromValue (Option α) := sorry
-
-instance instToValueExtTreeMapString {α : Type u} [ToValue α] : ToValue (Std.ExtTreeMap String α) := sorry
-
-instance instFromValueExtTreeMapString {α : Type u} [FromValue α] : FromValue (Std.ExtTreeMap String α) := sorry
-
-theorem read_text (maxDepth : Nat) (b : ByteArray) (v : Value) :
-    (Value.reader maxDepth).run b = .ok v ↔ Holds b v ∧ v.depth ≤ maxDepth := by
+/-- `render` writes the canonical text that `write` spells out. -/
+theorem render_eq (v : Value) : v.render = write v := by
   sorry
 
-theorem read_canonical (maxDepth : Nat) (b : ByteArray) :
-    (∃ v, (Value.reader maxDepth).run b = .ok v ∧ (Value.render v).toUTF8 = b) ↔
-      ∃ v, v.depth ≤ maxDepth ∧ b = (write v).toUTF8 := by
+/-- The reader reads what `readSpec` says: the value of a JSON text within the bound, or where and why no such text
+goes on. -/
+theorem reader_run (maxDepth : Nat) (b : ByteArray) : (Value.reader maxDepth).run b = readSpec maxDepth b := by
   sorry
 
+/-- The reader takes the bytes that a JSON text within the bound begins with, and refuses the first byte that none goes
+on with, as it arrives. -/
 theorem read_begins (maxDepth : Nat) (p : ByteArray) :
     (∃ s, p.data.toList.foldlM (Value.reader maxDepth).step (Value.reader maxDepth).start = .ok s) ↔
       Begins maxDepth p := by
   sorry
 
-theorem read_refuses (maxDepth : Nat) (b : ByteArray) (e : ReadError) (h : (Value.reader maxDepth).run b = .error e) :
-    e.offset ≤ b.size ∧ Begins maxDepth (b.extract 0 e.offset) ∧
-      (e.offset < b.size → ¬ Begins maxDepth (b.extract 0 (e.offset + 1))) := by
-  sorry
-
-theorem render_text (v w : Value) :
-    (∃ a b c t, v.render.toList = a ++ b ++ c ∧ Rfc8259.Ws a ∧ Rfc8259.Node b t ∧ Rfc8259.Ws c ∧ Rfc8259.Faithful t w) ↔
-      w = v := by
-  sorry
-
-theorem render_no_control (v : Value) : ∀ c ∈ v.render.toList, mustEscape c = false := by
-  sorry
-
-theorem render_composes (v : Value) : v.render = write v := by
-  sorry
-
-theorem codec_string : ExactCodec Value.string := by
-  sorry
-
-theorem codec_bool : ExactCodec Value.boolean := by
-  sorry
-
-theorem codec_int : ExactCodec Value.integer := by
-  sorry
-
-theorem codec_nat : ExactCodec (fun n : Nat => Value.integer n) := by
-  sorry
-
-theorem codec_uInt8 : ExactCodec (fun n : UInt8 => Value.integer n.toNat) := by
-  sorry
-
-theorem codec_uInt16 : ExactCodec (fun n : UInt16 => Value.integer n.toNat) := by
-  sorry
-
-theorem codec_uInt32 : ExactCodec (fun n : UInt32 => Value.integer n.toNat) := by
-  sorry
-
-theorem codec_uInt64 : ExactCodec (fun n : UInt64 => Value.integer n.toNat) := by
-  sorry
-
-theorem codec_int8 : ExactCodec (fun n : Int8 => Value.integer n.toInt) := by
-  sorry
-
-theorem codec_int16 : ExactCodec (fun n : Int16 => Value.integer n.toInt) := by
-  sorry
-
-theorem codec_int32 : ExactCodec (fun n : Int32 => Value.integer n.toInt) := by
-  sorry
-
-theorem codec_int64 : ExactCodec (fun n : Int64 => Value.integer n.toInt) := by
-  sorry
-
-theorem codec_decimal : ExactCodec Value.decimal := by
-  sorry
-
-theorem codec_char : ExactCodec (fun c : Char => Value.string (String.singleton c)) := by
-  sorry
-
-theorem codec_finiteFloat (x : FiniteFloat) :
-    (∃ d : Decimal, toValue x = .decimal d ∧ d.IsShortest x.val) ∧ (∀ w : Value, fromValue? w = .ok x ↔ w = toValue x) ∧
-      ∀ w : Value, FromValue.view (α := FiniteFloat) w = w := by
-  sorry
-
-theorem codec_array {α : Type u} [ToValue α] [FromValue α] (xs : Array α) :
-    toValue xs = .array (xs.map toValue) ∧
-      (∀ w : Value, fromValue? w = .ok xs ↔ ∃ vs : Array Value, w = .array vs ∧ vs.toList.mapM fromValue? = .ok xs.toList) ∧
-      ∀ w : Value, FromValue.view (α := Array α) w =
-        match w with
-        | .array vs => .array (vs.map (FromValue.view (α := α)))
-        | w => w := by
-  sorry
-
-theorem codec_list {α : Type u} [ToValue α] [FromValue α] (xs : List α) :
-    toValue xs = .array (xs.map toValue).toArray ∧
-      (∀ w : Value, fromValue? w = .ok xs ↔ ∃ vs : Array Value, w = .array vs ∧ vs.toList.mapM fromValue? = .ok xs) ∧
-      ∀ w : Value, FromValue.view (α := List α) w =
-        match w with
-        | .array vs => .array (vs.map (FromValue.view (α := α)))
-        | w => w := by
-  sorry
-
-theorem codec_prod {α β : Type u} [ToValue α] [ToValue β] [FromValue α] [FromValue β] (a : α) (b : β) :
-    toValue (a, b) = .array #[toValue a, toValue b] ∧
-      (∀ w : Value, fromValue? w = .ok (a, b) ↔
-        ∃ va vb : Value, w = .array #[va, vb] ∧ fromValue? va = .ok a ∧ fromValue? vb = .ok b) ∧
-      ∀ w : Value, FromValue.view (α := α × β) w =
-        match w with
-        | .array #[va, vb] => .array #[FromValue.view (α := α) va, FromValue.view (α := β) vb]
-        | w => w := by
-  sorry
-
-theorem codec_option {α : Type u} [ToValue α] [FromValue α] [NotNull α] (o : Option α) :
-    toValue o = (match o with | none => .null | some a => toValue a) ∧
-      (∀ w : Value, fromValue? w = .ok o ↔
-        (match o with | none => w = .null | some a => w ≠ .null ∧ fromValue? w = .ok a)) ∧
-      ∀ w : Value, FromValue.view (α := Option α) w = FromValue.view (α := α) w := by
-  sorry
-
-theorem codec_extTreeMap {α : Type u} [ToValue α] [FromValue α] (m : Std.ExtTreeMap String α) :
-    toValue m = Value.tableOf (m.toList.map fun (k, a) => (k, toValue a)) ∧
-      (∀ w : Value, fromValue? w = .ok m ↔
-        ∃ ms : Members none, w = .table ms ∧ ms.toList.mapM (fun (k, v) => (k, ·) <$> fromValue? v) = .ok m.toList) ∧
-      ∀ w : Value, FromValue.view (α := Std.ExtTreeMap String α) w =
-        match w with
-        | .table ms => .table (ms.map (FromValue.view (α := α)))
-        | w => w := by
-  sorry
-
+/-- The reader of JSON Lines reads each line as `r` does, as `readEachLine` cuts them. -/
 theorem lines_stream {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (b : ByteArray) :
     r.lines.run b = readEachLine r.run b := by
   sorry
 
+/-- After a line feed, the reader of JSON Lines is as at its start. -/
 theorem lines_reset {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (p : List UInt8) :
     (FramedReader.outputs r.lines.step r.lines.start (p ++ [10])).1 = r.lines.start := by
   sorry
 
+/-- The reader of a JSON text sequence reads each element as `r` does, as `readEachElement` cuts them. -/
 theorem seq_stream {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (b : ByteArray) :
     r.seq.run b = readEachElement r.run b := by
   sorry
 
+/-- After a record separator, the reader of a JSON text sequence is as after the first. -/
 theorem seq_reset {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (p : List UInt8) :
-    (FramedReader.outputs r.seq.step r.seq.start (p ++ [30])).1 = (FramedReader.outputs r.seq.step r.seq.start [30]).1 := by
+    (FramedReader.outputs r.seq.step r.seq.start (p ++ [30])).1 =
+      (FramedReader.outputs r.seq.step r.seq.start [30]).1 := by
   sorry
 
-theorem dateTime_parse (s : String) (d : DateTime) : DateTime.parse? s = some d ↔ d.text = s := by
-  sorry
+theorem render_eq_rejects_null : kill render_eq (Value.render := fun _ => "null") := by
+  intro h
+  have := h (.boolean true)
+  simp [write] at this
 
-theorem dateTime_read (s : String) (d : DateTime) :
-    DateTime.parse? s = some d → DateTime.read? s.toList = some (d, []) := by
-  sorry
-
-theorem codec_localDate : ExactCodec (fun d : LocalDate => Value.string d.text) := by
-  sorry
-
-theorem codec_localTime : ExactCodec (fun t : LocalTime => Value.string t.text) := by
-  sorry
-
-theorem codec_localDateTime : ExactCodec (fun dt : LocalDateTime => Value.string dt.text) := by
-  sorry
-
-theorem codec_offsetDateTime : ExactCodec (fun dt : OffsetDateTime => Value.string dt.text) := by
-  sorry
-
-theorem codec_dateTime : ExactCodec (fun d : DateTime => Value.string d.text) := by
-  sorry
-
-theorem codec_point (p : Example.Point) :
-    toValue p = Value.tableOf ((match p.label? with | none => [] | some l => [("label", toValue l)]) ++
-      [("x", toValue p.x), ("y", toValue p.y)]) := by
-  sorry
-
-theorem codec_shape (s : Example.Shape) :
-    toValue s = (match s with
-      | .dot => Value.tableOf [("dot", Value.tableOf [])]
-      | .circle r => Value.tableOf [("circle", Value.tableOf [("radius", toValue r)])]
-      | .rect w h => Value.tableOf [("rect", Value.tableOf [("height", toValue h), ("width", toValue w)])]
-      | .scaled f inner =>
-        Value.tableOf [("scaled", Value.tableOf [("factor", toValue f), ("inner", toValue inner)])]) := by
-  sorry
-
-theorem codec_envelope (e : Example.Envelope) :
-    toValue e = Value.tableOf ([("id", toValue e.id)] ++
-      (match e.note? with | none => [] | some none => [("note", .null)] | some (some n) => [("note", toValue n)]) ++
-      [("shape", toValue e.shape)]) := by
-  sorry
-
-theorem codec_outline (o : Example.Outline) :
-    toValue o = (match o with
-      | .item t => Value.tableOf [("item", Value.tableOf [("title", toValue t)])]
-      | .part t cs => Value.tableOf [("part", Value.tableOf [("children", toValue cs), ("title", toValue t)])]) := by
-  sorry
-
-theorem codec_thread (t : Example.Thread) :
-    toValue t = Value.tableOf ((match t.reply? with | none => [] | some r => [("reply", toValue r)]) ++
-      [("text", toValue t.text)]) := by
-  sorry
-
-theorem lawful_point :
-    (∀ (a : Example.Point) (w : Value), fromValue? w = .ok a ↔ FromValue.view (α := Example.Point) w = toValue a) ∧
-      (∀ a : Example.Point, FromValue.view (α := Example.Point) (toValue a) = toValue a) ∧
-      (∀ w : Value, (FromValue.view (α := Example.Point) w).Part w) ∧
-      (∀ (b : Example.Point) (w : Value),
-          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Point) w)) := by
-  sorry
-
-theorem lawful_shape :
-    (∀ (a : Example.Shape) (w : Value), fromValue? w = .ok a ↔ FromValue.view (α := Example.Shape) w = toValue a) ∧
-      (∀ a : Example.Shape, FromValue.view (α := Example.Shape) (toValue a) = toValue a) ∧
-      (∀ w : Value, (FromValue.view (α := Example.Shape) w).Part w) ∧
-      (∀ (b : Example.Shape) (w : Value),
-          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Shape) w)) := by
-  sorry
-
-theorem lawful_envelope :
-    (∀ (a : Example.Envelope) (w : Value),
-        fromValue? w = .ok a ↔ FromValue.view (α := Example.Envelope) w = toValue a) ∧
-      (∀ a : Example.Envelope, FromValue.view (α := Example.Envelope) (toValue a) = toValue a) ∧
-      (∀ w : Value, (FromValue.view (α := Example.Envelope) w).Part w) ∧
-      (∀ (b : Example.Envelope) (w : Value),
-          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Envelope) w)) := by
-  sorry
-
-theorem lawful_outline :
-    (∀ (a : Example.Outline) (w : Value), fromValue? w = .ok a ↔ FromValue.view (α := Example.Outline) w = toValue a) ∧
-      (∀ a : Example.Outline, FromValue.view (α := Example.Outline) (toValue a) = toValue a) ∧
-      (∀ w : Value, (FromValue.view (α := Example.Outline) w).Part w) ∧
-      (∀ (b : Example.Outline) (w : Value),
-          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Outline) w)) := by
-  sorry
-
-theorem lawful_thread :
-    (∀ (a : Example.Thread) (w : Value), fromValue? w = .ok a ↔ FromValue.view (α := Example.Thread) w = toValue a) ∧
-      (∀ a : Example.Thread, FromValue.view (α := Example.Thread) (toValue a) = toValue a) ∧
-      (∀ w : Value, (FromValue.view (α := Example.Thread) w).Part w) ∧
-      (∀ (b : Example.Thread) (w : Value),
-          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Example.Thread) w)) := by
-  sorry
-
-theorem view_point (w : Value) :
-    FromValue.view (α := Example.Point) w = Value.keepWith [("label", id), ("x", id), ("y", id)] w := by
-  sorry
-
-theorem view_shape (w : Value) :
-    FromValue.view (α := Example.Shape) w = Value.keepWith [("circle", Value.keepWith [("radius", id)]),
-      ("dot", Value.keepWith []), ("rect", Value.keepWith [("height", id), ("width", id)]),
-      ("scaled", Value.keepWith [("factor", id), ("inner", FromValue.view (α := Example.Shape))])] w := by
-  sorry
-
-theorem view_envelope (w : Value) :
-    FromValue.view (α := Example.Envelope) w =
-      Value.keepWith [("id", id), ("note", id), ("shape", FromValue.view (α := Example.Shape))] w := by
-  sorry
-
-theorem view_outline (w : Value) :
-    FromValue.view (α := Example.Outline) w = Value.keepWith [("item", Value.keepWith [("title", id)]),
-      ("part", Value.keepWith [("children", FromValue.view (α := Array Example.Outline)), ("title", id)])] w := by
-  sorry
-
-theorem view_thread (w : Value) :
-    FromValue.view (α := Example.Thread) w =
-      Value.keepWith [("reply", FromValue.view (α := Example.Thread)), ("text", id)] w := by
-  sorry
-
-theorem read_text_rejects_null :
-    kill read_text (Value.reader := fun _ =>
-      { State := Unit, start := (), step := fun r _ => .ok r, finish := fun _ => .ok .null }) := by
-  sorry
-
-theorem read_canonical_rejects_null :
-    kill read_canonical (Value.reader := fun _ =>
-      { State := Unit, start := (), step := fun r _ => .ok r, finish := fun _ => .ok .null }) := by
-  sorry
-
-theorem read_begins_rejects_constant :
-    kill read_begins (Value.reader := fun _ =>
-      { State := Unit, start := (), step := fun r _ => .ok r, finish := fun _ => .ok .null }) := by
-  sorry
-
-theorem read_refuses_rejects_start :
-    kill read_refuses (Value.reader := fun _ =>
+theorem reader_run_rejects_failure :
+    kill reader_run (Value.reader := fun _ =>
       { State := Unit, start := (), step := fun _ _ => .error ⟨0, ""⟩, finish := fun _ => .error ⟨0, ""⟩ }) := by
-  sorry
+  intro h
+  have := (h 0 ⟨#[49]⟩).trans (readSpec_one 0)
+  cases this
+
+theorem read_begins_rejects_failure :
+    kill read_begins (Value.reader := fun _ =>
+      { State := Unit, start := (), step := fun _ _ => .error ⟨0, ""⟩, finish := fun _ => .error ⟨0, ""⟩ }) := by
+  intro h
+  obtain ⟨_, hs⟩ := (h 0 ⟨#[49]⟩).mpr (begins_one 0)
+  cases hs
 
 theorem lines_stream_rejects_silent :
     kill lines_stream (ByteReader.lines := fun _ =>
       { State := PUnit, start := ⟨⟩, step := fun s _ => (s, none), finish := fun _ => none }) := by
-  sorry
-
-theorem lines_stream_rejects_at_end :
-    kill lines_stream (ByteReader.lines := fun r =>
-      { State := r.lines.State, start := r.lines.start, step := fun s x => ((r.lines.step s x).1, none),
-        finish := r.lines.finish }) := by
-  sorry
-
-theorem lines_stream_rejects_unrestarted :
-    kill lines_stream (ByteReader.lines := fun r =>
-      { State := r.State, start := r.start,
-        step := fun s x => if x = 10 then (s, some ((r.finish s).mapError .refused))
-          else ((r.step s x).toOption.getD s, none),
-        finish := fun _ => none }) := by
-  sorry
-
-theorem lines_stream_rejects_silent_end :
-    kill lines_stream (ByteReader.lines := fun r =>
-      { State := r.lines.State, start := r.lines.start, step := r.lines.step, finish := fun _ => none }) := by
-  sorry
+  intro h
+  have := congrArg Array.size ((h unitReader ⟨#[10]⟩).trans (eachLine_one _))
+  revert this
+  decide
 
 theorem lines_reset_rejects_counting :
     kill lines_reset (ByteReader.lines := fun _ =>
       { State := ULift Nat, start := ⟨0⟩,
         step := fun n x => if x = 10 then (⟨n.down + 1⟩, none) else (n, none), finish := fun _ => none }) := by
-  sorry
-
-theorem lines_reset_rejects_keeping_bytes :
-    kill lines_reset (ByteReader.lines := fun _ =>
-      { State := ULift (List UInt8), start := ⟨[]⟩, step := fun bs x => (⟨bs.down ++ [x]⟩, none),
-        finish := fun _ => none }) := by
-  sorry
-
-theorem lines_reset_rejects_unrestarted :
-    kill lines_reset (ByteReader.lines := fun r =>
-      { State := r.State, start := r.start,
-        step := fun s x => if x = 10 then (s, some ((r.finish s).mapError .refused))
-          else ((r.step s x).toOption.getD s, none),
-        finish := fun _ => none }) := by
-  sorry
-
-theorem render_text_rejects_null : kill render_text (Value.render := fun _ => "null") := by
-  sorry
-
-theorem render_no_control_rejects_newline : kill render_no_control (Value.render := fun _ => "\n") := by
-  sorry
-
-theorem render_composes_rejects_null : kill render_composes (Value.render := fun _ => "null") := by
-  sorry
-
-theorem codec_string_rejects_null : kill codec_string (instToValueString := ⟨fun _ => .null⟩) := by
-  sorry
-
-theorem codec_string_rejects_failure : kill codec_string (instFromValueString := ⟨fun _ => .error "", id⟩) := by
-  sorry
-
-theorem codec_bool_rejects_null : kill codec_bool (instToValueBool := ⟨fun _ => .null⟩) := by
-  sorry
-
-theorem codec_bool_rejects_failure : kill codec_bool (instFromValueBool := ⟨fun _ => .error "", id⟩) := by
-  sorry
-
-theorem codec_int_rejects_null : kill codec_int (instToValueInt := ⟨fun _ => .null⟩) := by
-  sorry
-
-theorem codec_int_rejects_failure : kill codec_int (instFromValueInt := ⟨fun _ => .error "", id⟩) := by
-  sorry
-
-theorem codec_nat_rejects_null : kill codec_nat (instToValueNat := ⟨fun _ => .null⟩) := by
-  sorry
-
-theorem codec_nat_rejects_failure : kill codec_nat (instFromValueNat := ⟨fun _ => .error "", id⟩) := by
-  sorry
-
-theorem codec_uInt8_rejects_null : kill codec_uInt8 (instToValueUInt8 := ⟨fun _ => .null⟩) := by
-  sorry
-
-theorem codec_uInt8_rejects_failure : kill codec_uInt8 (instFromValueUInt8 := ⟨fun _ => .error "", id⟩) := by
-  sorry
-
-theorem codec_uInt16_rejects_null : kill codec_uInt16 (instToValueUInt16 := ⟨fun _ => .null⟩) := by
-  sorry
-
-theorem codec_uInt16_rejects_failure : kill codec_uInt16 (instFromValueUInt16 := ⟨fun _ => .error "", id⟩) := by
-  sorry
-
-theorem codec_uInt32_rejects_null : kill codec_uInt32 (instToValueUInt32 := ⟨fun _ => .null⟩) := by
-  sorry
-
-theorem codec_uInt32_rejects_failure : kill codec_uInt32 (instFromValueUInt32 := ⟨fun _ => .error "", id⟩) := by
-  sorry
-
-theorem codec_uInt64_rejects_null : kill codec_uInt64 (instToValueUInt64 := ⟨fun _ => .null⟩) := by
-  sorry
-
-theorem codec_uInt64_rejects_failure : kill codec_uInt64 (instFromValueUInt64 := ⟨fun _ => .error "", id⟩) := by
-  sorry
-
-theorem codec_int8_rejects_null : kill codec_int8 (instToValueInt8 := ⟨fun _ => .null⟩) := by
-  sorry
-
-theorem codec_int8_rejects_failure : kill codec_int8 (instFromValueInt8 := ⟨fun _ => .error "", id⟩) := by
-  sorry
-
-theorem codec_int16_rejects_null : kill codec_int16 (instToValueInt16 := ⟨fun _ => .null⟩) := by
-  sorry
-
-theorem codec_int16_rejects_failure : kill codec_int16 (instFromValueInt16 := ⟨fun _ => .error "", id⟩) := by
-  sorry
-
-theorem codec_int32_rejects_null : kill codec_int32 (instToValueInt32 := ⟨fun _ => .null⟩) := by
-  sorry
-
-theorem codec_int32_rejects_failure : kill codec_int32 (instFromValueInt32 := ⟨fun _ => .error "", id⟩) := by
-  sorry
-
-theorem codec_int64_rejects_null : kill codec_int64 (instToValueInt64 := ⟨fun _ => .null⟩) := by
-  sorry
-
-theorem codec_int64_rejects_failure : kill codec_int64 (instFromValueInt64 := ⟨fun _ => .error "", id⟩) := by
-  sorry
-
-theorem codec_decimal_rejects_null : kill codec_decimal (instToValueDecimal := ⟨fun _ => .null⟩) := by
-  sorry
-
-theorem codec_decimal_rejects_failure : kill codec_decimal (instFromValueDecimal := ⟨fun _ => .error "", id⟩) := by
-  sorry
-
-theorem codec_char_rejects_null : kill codec_char (instToValueChar := ⟨fun _ => .null⟩) := by
-  sorry
-
-theorem codec_char_rejects_failure : kill codec_char (instFromValueChar := ⟨fun _ => .error "", id⟩) := by
-  sorry
-
-theorem codec_finiteFloat_rejects_null : kill codec_finiteFloat (instToValueFiniteFloat := ⟨fun _ => .null⟩) := by
-  sorry
-
-theorem codec_finiteFloat_rejects_failure :
-    kill codec_finiteFloat (instFromValueFiniteFloat := ⟨fun _ => .error "", id⟩) := by
-  sorry
-
-theorem codec_array_rejects_null : kill codec_array (instToValueArray := ⟨fun _ => .null⟩) := by
-  sorry
-
-theorem codec_array_rejects_failure : kill codec_array (instFromValueArray := ⟨fun _ => .error "", id⟩) := by
-  sorry
-
-theorem codec_array_rejects_whole_view :
-    kill codec_array (instFromValueArray := ⟨fun | .array vs => vs.mapM fromValue? | _ => .error "", id⟩) := by
-  sorry
-
-theorem codec_list_rejects_null : kill codec_list (instToValueList := ⟨fun _ => .null⟩) := by
-  sorry
-
-theorem codec_list_rejects_failure : kill codec_list (instFromValueList := ⟨fun _ => .error "", id⟩) := by
-  sorry
-
-theorem codec_prod_rejects_null : kill codec_prod (instToValueProd := ⟨fun _ => .null⟩) := by
-  sorry
-
-theorem codec_prod_rejects_failure : kill codec_prod (instFromValueProd := ⟨fun _ => .error "", id⟩) := by
-  sorry
-
-theorem codec_option_rejects_null : kill codec_option (instToValueOptionOfNotNull := ⟨fun _ => .null⟩) := by
-  sorry
-
-theorem codec_option_rejects_constant :
-    kill codec_option (instFromValueOptionOfNotNull := ⟨fun _ => .ok none, id⟩) := by
-  sorry
-
-theorem codec_extTreeMap_rejects_null : kill codec_extTreeMap (instToValueExtTreeMapString := ⟨fun _ => .null⟩) := by
-  sorry
-
-theorem codec_extTreeMap_rejects_failure :
-    kill codec_extTreeMap (instFromValueExtTreeMapString := ⟨fun _ => .error "", id⟩) := by
-  sorry
+  intro h
+  have := congrArg ULift.down (h unitReader [])
+  revert this
+  decide
 
 theorem seq_stream_rejects_silent :
     kill seq_stream (ByteReader.seq := fun _ =>
       { State := PUnit, start := ⟨⟩, step := fun s _ => (s, none), finish := fun _ => none }) := by
-  sorry
+  intro h
+  have := congrArg Array.size ((h unitReader ⟨#[0]⟩).trans (eachElement_unstarted _ (by decide)))
+  revert this
+  decide
 
 theorem seq_reset_rejects_counting :
     kill seq_reset (ByteReader.seq := fun _ =>
       { State := ULift Nat, start := ⟨0⟩,
         step := fun n x => if x = 30 then (⟨n.down + 1⟩, none) else (n, none), finish := fun _ => none }) := by
+  intro h
+  have := congrArg ULift.down (h unitReader [30])
+  revert this
+  decide
+
+end ExactJSON
+
+/-! ## YAML -/
+
+namespace ExactJSON.YAML
+
+/-- The reader of one YAML text, of a value nested at most `maxDepth` deep. -/
+def read : Nat → ByteArray → Except ReadError Value := sorry
+
+/-- The reader reads a text exactly when, by the relations of `ExactJSON/YAML/Grammar.lean`, it holds a value within
+the bound, and reads it as that value. -/
+theorem read_text (maxDepth : Nat) (b : ByteArray) (v : Value) :
+    read maxDepth b = .ok v ↔ Holds b v ∧ v.depth ≤ maxDepth := by
   sorry
 
-theorem dateTime_parse_rejects_none : kill dateTime_parse (DateTime.parse? := fun _ => none) := by
+/-- The reader reads every JSON text as ExactJSON's reader of JSON does. -/
+theorem read_json (maxDepth : Nat) (b : ByteArray) (v : Value) (h : readSpec maxDepth b = .ok v) :
+    read maxDepth b = .ok v := by
   sorry
 
-theorem dateTime_read_rejects_constant : kill dateTime_read (DateTime.parse? := fun _ => some default) := by
+theorem read_text_rejects_empty : kill read_text (read := fun _ _ => .ok (.table .nil)) := by
+  intro h
+  exact absurd ((h 0 ByteArray.empty (.table .nil)).mp rfl).2 (by decide)
+
+theorem read_json_rejects_failure : kill read_json (read := fun _ _ => .error ⟨0, ""⟩) := by
+  intro h
+  nomatch h 0 ⟨#[49]⟩ (.integer 1) (readSpec_one 0)
+
+end ExactJSON.YAML
+
+/-! ## TOML -/
+
+namespace ExactJSON.TOML
+
+/-- The reader of one TOML 1.1.0 text, of a table nested at most `maxDepth` deep. -/
+def read : Nat → ByteArray → Except ReadError Value := sorry
+
+/-- The reader reads a text exactly when, by the relations of `ExactJSON/TOML/Grammar.lean`, it holds a value within
+the bound, and reads it as that value. -/
+theorem read_text (maxDepth : Nat) (b : ByteArray) (v : Value) :
+    read maxDepth b = .ok v ↔ Holds b v ∧ v.depth ≤ maxDepth := by
   sorry
 
-theorem codec_localDate_rejects_null : kill codec_localDate (instToValueLocalDate := ⟨fun _ => .null⟩) := by
+/-- The values that TOML texts hold within the bound are exactly the tables with no null in them. -/
+theorem read_values (maxDepth : Nat) (v : Value) :
+    (∃ b, read maxDepth b = .ok v) ↔ (∃ ms, v = .table ms) ∧ noNull v = true ∧ v.depth ≤ maxDepth := by
   sorry
 
-theorem codec_localDate_rejects_failure :
-    kill codec_localDate (instFromValueLocalDate := ⟨fun _ => .error "", id⟩) := by
+theorem read_text_rejects_empty : kill read_text (read := fun _ _ => .ok (.table .nil)) := by
+  intro h
+  exact absurd ((h 0 ByteArray.empty (.table .nil)).mp rfl).2 (by decide)
+
+theorem read_values_rejects_empty : kill read_values (read := fun _ _ => .ok (.table .nil)) := by
+  intro h
+  exact absurd ((h 0 (.table .nil)).mp ⟨ByteArray.empty, rfl⟩).2.2 (by decide)
+
+end ExactJSON.TOML
+
+/-! ## JSON-RPC 2.0 -/
+
+namespace ExactJSON.RPC
+
+/-- A server of JSON-RPC 2.0 over JSON Lines, which calls `handle` on each call that reads as an `α`. -/
+def serveLines {m : Type → Type} [Monad m] {α : Type} [FromValue α] (handle : α → m (Except Error Value))
+    (maxDepth : Nat) : LineServer m := sorry
+
+/-- The server answers each line that its chunks end, in turn, with the text of `respond`'s response to what the line
+reads as, if any. -/
+theorem serveLines_run {m : Type → Type} [Monad m] [LawfulMonad m] {α : Type} [FromValue α]
+    (handle : α → m (Except Error Value)) (maxDepth : Nat) (chunks : List ByteArray) :
+    (serveLines handle maxDepth).run chunks =
+      (fun rs => rs.toArray) <$> ((chunks.flatMap (·.data.toList)).splitOn 10).dropLast.filterMapM
+        fun l => (fun r => r.map write) <$> respond handle (readSpec maxDepth ⟨l.toArray⟩) := by
   sorry
 
-theorem codec_localTime_rejects_null : kill codec_localTime (instToValueLocalTime := ⟨fun _ => .null⟩) := by
+theorem serveLines_run_rejects_silent :
+    kill serveLines_run
+      (serveLines := fun _ _ => { State := Unit, start := (), feed := fun s _ => pure (s, #[]) }) := by
+  intro h
+  have := congrArg Array.size (@h Id _ _ Nat _ nullHandle 0 [⟨#[49, 10]⟩])
+  revert this
+  rw [show ((([⟨#[49, 10]⟩] : List ByteArray).flatMap (·.data.toList)).splitOn 10).dropLast = [[49]] by
+    simp [List.splitOn_cons_eq_ite_modifyHead]]
+  simp [LineServer.run, readSpec_one, respond, respondTo, request?, Value.get?]
+
+end ExactJSON.RPC
+
+/-! ## The program -/
+
+namespace ExactJSON.CLI
+
+/-- What `exactjson` reads its input by: the framing rule, each part read and written as it arrives. -/
+def normalizer : FramedReader.{0} (FrameError ReadError) String := sorry
+
+/-- `exactjson` writes what the framing rule says, reading by `readSpec` and writing by `write`. -/
+theorem normalizer_run (b : ByteArray) : normalizer.run b = output (readSpec maxDepth) write b := by
   sorry
 
-theorem codec_localTime_rejects_failure :
-    kill codec_localTime (instFromValueLocalTime := ⟨fun _ => .error "", id⟩) := by
+theorem normalizer_run_rejects_silent :
+    kill normalizer_run (normalizer :=
+      { State := Unit, start := (), step := fun s _ => (s, none), finish := fun _ => none }) := by
+  intro h
+  have h1 := congrArg Array.size (h ⟨#[49]⟩)
+  rw [output_one] at h1
+  exact absurd h1 (by decide)
+
+end ExactJSON.CLI
+
+/-! ## JSON Pointer, JSON Patch -/
+
+namespace ExactJSON
+
+/-- The pointer that a text of JSON Pointer (RFC 6901) is. -/
+def Pointer.parse? : String → Option Pointer := sorry
+
+/-- How an operation of JSON Patch (RFC 6902) is read from a value. -/
+instance instFromValueOperation : FromValue Operation := sorry
+
+/-- The patch that makes one value another. -/
+def Value.diff : Value → Value → Array Operation := sorry
+
+/-- A text parses as the pointer it is the text of. -/
+theorem pointer_parse (s : String) (p : Pointer) : Pointer.parse? s = some p ↔ p.text = s := by
   sorry
 
-theorem codec_localDateTime_rejects_null : kill codec_localDateTime (instToValueLocalDateTime := ⟨fun _ => .null⟩) := by
+/-- An operation reads from the members that its `op` takes, ignoring the others, by a lawful instance. -/
+theorem lawful_operation :
+    (∀ (a : Operation) (w : Value), fromValue? w = .ok a ↔ FromValue.view (α := Operation) w = toValue a) ∧
+      (∀ a : Operation, FromValue.view (α := Operation) (toValue a) = toValue a) ∧
+      (∀ w : Value, (FromValue.view (α := Operation) w).Part w) ∧
+      (∀ (b : Operation) (w : Value),
+          (toValue b).Part w ↔ (toValue b).Part (FromValue.view (α := Operation) w)) := by
   sorry
 
-theorem codec_localDateTime_rejects_failure :
-    kill codec_localDateTime (instFromValueLocalDateTime := ⟨fun _ => .error "", id⟩) := by
+/-- What an operation's reader sees of a value is `Operation.view` of it. -/
+theorem view_operation (w : Value) : FromValue.view (α := Operation) w = Operation.view w := by
   sorry
 
-theorem codec_offsetDateTime_rejects_null :
-    kill codec_offsetDateTime (instToValueOffsetDateTime := ⟨fun _ => .null⟩) := by
+/-- The diff patches the first value into the second. -/
+theorem diff_patch (a b : Value) : a.patch (a.diff b) = some b := by
   sorry
 
-theorem codec_offsetDateTime_rejects_failure :
-    kill codec_offsetDateTime (instFromValueOffsetDateTime := ⟨fun _ => .error "", id⟩) := by
+/-- The diff of a value and itself is empty. -/
+theorem diff_self (a : Value) : a.diff a = #[] := by
   sorry
 
-theorem codec_dateTime_rejects_null : kill codec_dateTime (instToValueDateTime := ⟨fun _ => .null⟩) := by
+/-- The diff is the canonical diff that `diffSpec` spells out. -/
+theorem diff_eq (a b : Value) : a.diff b = a.diffSpec b := by
   sorry
 
-theorem codec_dateTime_rejects_failure : kill codec_dateTime (instFromValueDateTime := ⟨fun _ => .error "", id⟩) := by
+/-- Values that differ in one place have the diff of that place, below it. -/
+theorem diff_local (a b x y : Value) (p : Pointer) (hx : a.at? p = some x) (hb : a.replace? p y = some b) :
+    a.diff b = (x.diff y).map (·.under p) := by
   sorry
 
-theorem codec_point_rejects_null : kill codec_point (Example.instToValuePoint := ⟨fun _ => .null⟩) := by
-  sorry
+theorem pointer_parse_rejects_none : kill pointer_parse (Pointer.parse? := fun _ => none) := by
+  intro h
+  cases (h "" ⟨[]⟩).mpr (by simp [Pointer.text])
 
-theorem codec_shape_rejects_null : kill codec_shape (Example.instToValueShape := ⟨fun _ => .null⟩) := by
-  sorry
+theorem lawful_operation_rejects_failure :
+    kill lawful_operation (instFromValueOperation := ⟨fun _ => .error "", id⟩) := by
+  intro ⟨h, _⟩
+  cases (h (.remove ⟨[]⟩) (toValue (Operation.remove ⟨[]⟩))).mpr rfl
 
-theorem codec_envelope_rejects_null : kill codec_envelope (Example.instToValueEnvelope := ⟨fun _ => .null⟩) := by
-  sorry
+theorem view_operation_rejects_whole : kill view_operation (instFromValueOperation := ⟨fun _ => .error "", id⟩) := by
+  intro h
+  exact absurd (h (.table (.cons "z" rfl .null .nil))) (by decide)
 
-theorem codec_outline_rejects_null : kill codec_outline (Example.instToValueOutline := ⟨fun _ => .null⟩) := by
-  sorry
+theorem diff_patch_rejects_empty : kill diff_patch (Value.diff := fun _ _ => #[]) := by
+  intro h
+  have := h .null (.boolean true)
+  cases this
 
-theorem codec_thread_rejects_null : kill codec_thread (Example.instToValueThread := ⟨fun _ => .null⟩) := by
-  sorry
+theorem diff_self_rejects_root : kill diff_self (Value.diff := fun _ b => #[.replace ⟨[]⟩ b]) := by
+  intro h
+  have := h .null
+  cases this
 
-theorem lawful_point_rejects_failure : kill lawful_point (Example.instFromValuePoint := ⟨fun _ => .error "", id⟩) := by
-  sorry
+theorem diff_eq_rejects_root : kill diff_eq (Value.diff := fun _ b => #[.replace ⟨[]⟩ b]) := by
+  intro h
+  have := h .null .null
+  cases this
 
-theorem lawful_shape_rejects_failure : kill lawful_shape (Example.instFromValueShape := ⟨fun _ => .error "", id⟩) := by
-  sorry
-
-theorem lawful_envelope_rejects_failure :
-    kill lawful_envelope (Example.instFromValueEnvelope := ⟨fun _ => .error "", id⟩) := by
-  sorry
-
-theorem lawful_outline_rejects_failure :
-    kill lawful_outline (Example.instFromValueOutline := ⟨fun _ => .error "", id⟩) := by
-  sorry
-
-theorem lawful_thread_rejects_failure :
-    kill lawful_thread (Example.instFromValueThread := ⟨fun _ => .error "", id⟩) := by
-  sorry
-
-theorem view_point_rejects_strict : kill view_point (Example.instFromValuePoint := ⟨fun _ => .error "", id⟩) := by
-  sorry
-
-theorem view_point_rejects_dropped :
-    kill view_point (Example.instFromValuePoint := ⟨fun _ => .error "", Value.keepWith [("x", id), ("y", id)]⟩) := by
-  sorry
-
-theorem view_shape_rejects_strict : kill view_shape (Example.instFromValueShape := ⟨fun _ => .error "", id⟩) := by
-  sorry
-
-theorem view_shape_rejects_dropped :
-    kill view_shape (Example.instFromValueShape := ⟨fun _ => .error "", Value.keepWith [("circle", id)]⟩) := by
-  sorry
-
-theorem view_shape_rejects_unfiltered :
-    kill view_shape (Example.instFromValueShape := ⟨fun _ => .error "", Value.keepWith [("circle",
-      Value.keepWith [("radius", id)]), ("dot", id), ("rect", Value.keepWith [("height", id), ("width", id)]),
-      ("scaled", Value.keepWith [("factor", id), ("inner", id)])]⟩) := by
-  sorry
-
-theorem view_envelope_rejects_strict :
-    kill view_envelope (Example.instFromValueEnvelope := ⟨fun _ => .error "", id⟩) := by
-  sorry
-
-theorem view_envelope_rejects_dropped :
-    kill view_envelope (Example.instFromValueEnvelope :=
-      ⟨fun _ => .error "", Value.keepWith [("id", id), ("shape", FromValue.view (α := Example.Shape))]⟩) := by
-  sorry
-
-theorem view_outline_rejects_strict :
-    kill view_outline (Example.instFromValueOutline := ⟨fun _ => .error "", id⟩) := by
-  sorry
-
-theorem view_outline_rejects_dropped :
-    kill view_outline (Example.instFromValueOutline := ⟨fun _ => .error "", Value.keepWith [("item", id)]⟩) := by
-  sorry
-
-theorem view_thread_rejects_strict : kill view_thread (Example.instFromValueThread := ⟨fun _ => .error "", id⟩) := by
-  sorry
-
-theorem view_thread_rejects_dropped :
-    kill view_thread (Example.instFromValueThread := ⟨fun _ => .error "", Value.keepWith [("text", id)]⟩) := by
-  sorry
-
-theorem read_refuses_applies : witness read_refuses := by
-  sorry
-
-theorem render_no_control_applies : witness render_no_control := by
-  sorry
-
-theorem dateTime_read_applies : witness dateTime_read := by
-  sorry
+theorem diff_local_rejects_root :
+    kill diff_local (Value.diff := fun a b => if a = b then #[] else #[.replace ⟨[]⟩ b]) := by
+  intro h
+  have := h (.array ⟨[.null]⟩) (.array ⟨[.boolean true]⟩) .null (.boolean true) ⟨["0"]⟩ (by decide) (by decide)
+  dsimp only at this
+  rw [ite_eq_right (by decide), ite_eq_right (by decide), List.map_toArray] at this
+  cases this
 
 end ExactJSON

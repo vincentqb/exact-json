@@ -1,8 +1,0 @@
-{"theorem_names":
- ["ExactJSON.CLI.normalizer_run",
-  "ExactJSON.CLI.normalizer_run_rejects_silent",
-  "ExactJSON.CLI.normalizer_run_rejects_lines"],
- "solution_module": "ExactJSONCLI.Solution",
- "permitted_axioms": ["propext", "Classical.choice", "Quot.sound"],
- "definition_names": ["ExactJSON.CLI.normalizer"],
- "challenge_module": "CLI.Challenge"}

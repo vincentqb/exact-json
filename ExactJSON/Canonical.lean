@@ -123,6 +123,9 @@ structure ReadError where
   message : String
   deriving DecidableEq, Repr
 
+/-- The text of an error: the offset of the byte where reading stopped, and why. -/
+def ReadError.text (e : ReadError) : String := s!"at byte {e.offset}: {e.message}"
+
 inductive DecodeError where
   | read (error : ReadError)
   | value (message : String)
@@ -162,6 +165,12 @@ inductive FrameError (ε : Type) where
   /-- Bytes come before the first record separator of a JSON text sequence. -/
   | unstarted
   deriving DecidableEq, Repr
+
+/-- The text of why a part reads as nothing, with `text` that of the part reader's errors. -/
+def FrameError.text {ε : Type} (text : ε → String) : FrameError ε → String
+  | .refused e => text e
+  | .unended => "no line feed at its end"
+  | .unstarted => "bytes come before the first record separator"
 
 universe u in
 /-- Each line of `b` read by `f`: the bytes before each line feed; then, when bytes follow the last one, `unended`, as

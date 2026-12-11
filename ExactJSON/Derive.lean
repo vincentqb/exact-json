@@ -20,14 +20,14 @@ def record (schema : List (String × Bool)) (es : List (Option Value)) : Value :
 
 def slots (name : String) : List (String × Bool) → List (String × Value) → Except String (List (Option Value))
   | [], [] => .ok []
-  | [], (k, _) :: _ => .error s!"{name} has no field {pushString "" k}"
+  | [], (k, _) :: _ => .error s!"{name} has no field {stringText k}"
   | (key, optional) :: schema, (k, v) :: rest =>
     if k == key then (some v :: ·) <$> slots name schema rest
     else if optional then (none :: ·) <$> slots name schema ((k, v) :: rest)
-    else if k < key then .error s!"{name} has no field {pushString "" k}"
-    else .error s!"missing key {pushString "" key}"
+    else if k < key then .error s!"{name} has no field {stringText k}"
+    else .error s!"missing key {stringText key}"
   | (key, optional) :: schema, [] =>
-    if optional then (none :: ·) <$> slots name schema [] else .error s!"missing key {pushString "" key}"
+    if optional then (none :: ·) <$> slots name schema [] else .error s!"missing key {stringText key}"
 
 /-- The members of a table whose keys are among `keys`, in key order; none for a value that is not a table. -/
 def only (keys : List String) : Value → Option (List (String × Value))
@@ -908,7 +908,7 @@ theorem decodeFields_of_fields {β : Type u} {name : String} {schema : List (Str
 
 def dispatch {α : Type u} (tag : String) (p : Value) :
     List (String × (Value → Except String α)) → Except String α
-  | [] => .error s!"unknown constructor {pushString "" tag}"
+  | [] => .error s!"unknown constructor {stringText tag}"
   | (k, alt) :: rest => if k == tag then withContext tag (alt p) else dispatch tag p rest
 
 /-- Reads the constructor whose name is the one key of what the constructors see of `v`, from the table it holds. -/
@@ -916,7 +916,7 @@ def decodeTagged {α : Type u} (alts : List (String × (Value → Except String 
   match only (alts.map (·.1)) v with
   | some [(tag, p)] => dispatch tag p alts
   | _ => match tag? v with
-    | some (k, _) => .error s!"unknown constructor {pushString "" k}"
+    | some (k, _) => .error s!"unknown constructor {stringText k}"
     | none => typeMismatch "a table of one key, a constructor's name" v
 
 theorem dispatch_of_mem {α : Type u} {tag : String} {p : Value} :

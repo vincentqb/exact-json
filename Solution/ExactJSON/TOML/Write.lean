@@ -1,0 +1,616 @@
+module
+
+public import Solution.ExactJSON.TOML.ReadLaws
+public import ExactJSON.DecimalText
+
+/-!
+A writer of TOML, for the tables that TOML texts hold: a line `"key" = value` for each member, each value an inline
+table `{"key" = value, ...}`, an array `[value, ...]`, a basic string, a boolean, or a number as ExactJSON writes it,
+an integer in decimal and a decimal by `Decimal.text`, which TOML reads as the same number. A basic string escapes `"`
+and `\` with a backslash, and the control characters but tab, and U+007F, as `\u00XX`.
+
+The text of a table with no null in it holds the table (`holds_write`). So the values that bytes read as, within the
+bound, are exactly the tables with no null in them, no deeper than the bound (`read_values`).
+-/
+
+@[expose] public section
+
+namespace ExactJSON.TOML
+
+/-! ### The writer -/
+
+/-- A character as a basic string writes it: `"` and `\` after a backslash, a control character but tab, and U+007F,
+as `\u00XX`, and any other as itself. -/
+def escapeChar (c : Char) : List Char :=
+  if c = '"' then ['\\', '"']
+  else if c = '\\' then ['\\', '\\']
+  else if basicUnescaped c then [c]
+  else ['\\', 'u', '0', '0', hexChar (c.toNat / 16), hexChar (c.toNat % 16)]
+
+/-- The basic string of `s`, between quotation marks. -/
+def basicText (s : String) : List Char := '"' :: (s.toList.flatMap escapeChar ++ ['"'])
+
+mutual
+
+/-- The TOML text of a value. A null, which TOML has none of, as `null`, which no TOML text reads. -/
+def valueText : Value → List Char
+  | .null => ['n', 'u', 'l', 'l']
+  | .boolean true => ['t', 'r', 'u', 'e']
+  | .boolean false => ['f', 'a', 'l', 's', 'e']
+  | .integer n => (toString n).toList
+  | .decimal d => d.text.toList
+  | .string s => basicText s
+  | .array ⟨items⟩ => '[' :: itemsText items
+  | .table members => '{' :: membersText members
+
+/-- The items of an array, with `, ` between them, and the `]` after them. -/
+def itemsText : List Value → List Char
+  | [] => [']']
+  | [v] => valueText v ++ [']']
+  | v :: rest => valueText v ++ (',' :: ' ' :: itemsText rest)
+
+/-- The key/value pairs of an inline table, with `, ` between them, and the `}` after them. -/
+def membersText {lo : Option String} : Members lo → List Char
+  | .nil => ['}']
+  | .cons k _ v .nil => basicText k ++ (' ' :: '=' :: ' ' :: (valueText v ++ ['}']))
+  | .cons k _ v rest => basicText k ++ (' ' :: '=' :: ' ' :: (valueText v ++ (',' :: ' ' :: membersText rest)))
+
+end
+
+/-- The lines of a table's members, each `"key" = value`. -/
+def tableText : List (String × Value) → List Char
+  | [] => []
+  | (k, v) :: rest => basicText k ++ (' ' :: '=' :: ' ' :: (valueText v ++ ('\n' :: tableText rest)))
+
+/-- The TOML text of the table with members `ms`. -/
+def write (ms : Members none) : String := String.ofList (tableText ms.toList)
+
+/-! ### Strings -/
+
+theorem hexValue?_hexChar : ∀ n, n < 16 → Rfc8259.hexValue? (hexChar n) = some n := by decide
+
+theorem basicString?_cons {c : Char} (h1 : c ≠ '"') (h2 : c ≠ '\\') (r : List Char) :
+    basicString? (c :: r) = if basicUnescaped c then consText c (basicString? r) else none := by
+  rw [basicString?.eq_def]
+  split <;> simp_all
+
+theorem codePoint?_control {c : Char} (h : c.toNat < 0x80) :
+    codePoint? ['0', '0', hexChar (c.toNat / 16), hexChar (c.toNat % 16)] = some c := by
+  have hhi := hexValue?_hexChar (c.toNat / 16) (by omega)
+  have hlo := hexValue?_hexChar (c.toNat % 16) (by omega)
+  have h0 : Rfc8259.hexValue? '0' = some 0 := by decide
+  simp only [codePoint?, List.foldlM_cons, List.foldlM_nil, h0, hhi, hlo, Option.map_some, Option.bind_eq_bind,
+    Option.bind_some]
+  have hc : ((0 * 16 + 0) * 16 + c.toNat / 16) * 16 + c.toNat % 16 = c.toNat := by omega
+  simp only [pure, hc, Option.bind_some]
+  rw [ite_eq_left (Or.inl (by omega)), Char.ofNat_toNat]
+
+theorem basicString?_escape (rest : List Char) :
+    ∀ cs : List Char, basicString? (cs.flatMap escapeChar ++ '"' :: rest) = some (cs, rest)
+  | [] => by simp [basicString?]
+  | c :: cs => by
+    have ih := basicString?_escape rest cs
+    rw [List.flatMap_cons, List.append_assoc]
+    unfold escapeChar
+    by_cases hq : c = '"'
+    · subst hq
+      rw [ite_eq_left rfl]
+      show basicString? ('\\' :: '"' :: (cs.flatMap escapeChar ++ '"' :: rest)) = _
+      rw [show basicString? ('\\' :: '"' :: (cs.flatMap escapeChar ++ '"' :: rest)) =
+        consText '"' (basicString? (cs.flatMap escapeChar ++ '"' :: rest)) from rfl, ih]
+      rfl
+    · rw [ite_eq_right hq]
+      by_cases hb : c = '\\'
+      · subst hb
+        rw [ite_eq_left rfl]
+        show basicString? ('\\' :: '\\' :: (cs.flatMap escapeChar ++ '"' :: rest)) = _
+        rw [show basicString? ('\\' :: '\\' :: (cs.flatMap escapeChar ++ '"' :: rest)) =
+          consText '\\' (basicString? (cs.flatMap escapeChar ++ '"' :: rest)) from rfl, ih]
+        rfl
+      · rw [ite_eq_right hb]
+        by_cases hu : basicUnescaped c = true
+        · rw [ite_eq_left hu]
+          show basicString? (c :: (cs.flatMap escapeChar ++ '"' :: rest)) = _
+          rw [basicString?_cons hq hb, ite_eq_left hu, ih]
+          rfl
+        · rw [ite_eq_right hu]
+          have hlt : c.toNat < 0x80 := by
+            rcases Nat.lt_or_ge c.toNat 0x80 with h | h
+            · exact h
+            · refine absurd ?_ hu
+              simp only [basicUnescaped, Bool.or_eq_true, decide_eq_true_eq]
+              exact Or.inr h
+          show basicString? ('\\' :: 'u' :: '0' :: '0' :: hexChar (c.toNat / 16) :: hexChar (c.toNat % 16) ::
+            (cs.flatMap escapeChar ++ '"' :: rest)) = _
+          rw [show basicString? ('\\' :: 'u' :: '0' :: '0' :: hexChar (c.toNat / 16) :: hexChar (c.toNat % 16) ::
+            (cs.flatMap escapeChar ++ '"' :: rest)) =
+            (match codePoint? ['0', '0', hexChar (c.toNat / 16), hexChar (c.toNat % 16)] with
+              | some x => consText x (basicString? (cs.flatMap escapeChar ++ '"' :: rest))
+              | none => none) from rfl, codePoint?_control hlt, ih]
+          rfl
+
+theorem string?_basic {X : List Char} (h : ∀ r, X ≠ '"' :: '"' :: r) : string? ('"' :: X) = basicString? X := by
+  rw [string?.eq_def]
+  split <;> simp_all
+
+theorem escapeChar_head (c : Char) : ∃ x t, escapeChar c = x :: t ∧ x ≠ '"' := by
+  unfold escapeChar
+  split
+  · exact ⟨_, _, rfl, by decide⟩
+  · split
+    · exact ⟨_, _, rfl, by decide⟩
+    · split
+      · rename_i h1 _ _
+        exact ⟨_, _, rfl, h1⟩
+      · exact ⟨_, _, rfl, by decide⟩
+
+/-- What may follow a value that the writer writes: a newline, a comma, or the end of an array or an inline table. -/
+def Follows (s : List Char) : Prop := ∃ c t, s = c :: t ∧ (c = '\n' ∨ c = ',' ∨ c = ']' ∨ c = '}')
+
+theorem Follows.ne_quote {s : List Char} (h : Follows s) : ∀ r, s ≠ '"' :: r := by
+  obtain ⟨c, t, rfl, hc⟩ := h
+  intro r he
+  cases he
+  rcases hc with h | h | h | h <;> exact absurd h (by decide)
+
+theorem scalar?_string (s : String) {rest : List Char} (hr : Follows rest) :
+    scalar? (basicText s ++ rest) = some (.string s, rest) := by
+  have hs : string? (basicText s ++ rest) = some (s.toList, rest) := by
+    show string? ('"' :: (s.toList.flatMap escapeChar ++ ['"'] ++ rest)) = _
+    rw [List.append_assoc, List.singleton_append, string?_basic, basicString?_escape]
+    intro r he
+    cases hcs : s.toList with
+    | nil =>
+      rw [hcs] at he
+      simp only [List.flatMap_nil, List.nil_append, List.cons.injEq, true_and] at he
+      exact hr.ne_quote r he
+    | cons c cs =>
+      rw [hcs, List.flatMap_cons] at he
+      obtain ⟨x, t, hx, hne⟩ := escapeChar_head c
+      rw [hx] at he
+      simp only [List.cons_append, List.cons.injEq] at he
+      exact hne he.1
+  unfold scalar?
+  rw [hs]
+  simp only [String.ofList_toList]
+
+/-! ### Numbers -/
+
+theorem moreDigits_cons {ok : Char → Bool} {c : Char} (hc : c ≠ '_') (r : List Char) :
+    moreDigits ok (c :: r) = if ok c then (c :: (moreDigits ok r).1, (moreDigits ok r).2) else ([], c :: r) := by
+  rw [moreDigits.eq_def]
+  split <;> simp_all
+
+/-- A character that ends the digits of a number that the writer writes: a point, an `e` or an `E` after them, or what
+follows the number. -/
+def EndsDigits (c : Char) : Prop := c = '\n' ∨ c = ',' ∨ c = ']' ∨ c = '}' ∨ c = '.' ∨ c = 'e' ∨ c = 'E'
+
+theorem EndsDigits.not_digit {c : Char} (h : EndsDigits c) : c.isDigit = false := by
+  rcases h with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+
+theorem EndsDigits.of_follows {c : Char} (hc : c = '\n' ∨ c = ',' ∨ c = ']' ∨ c = '}') : EndsDigits c := by
+  rcases hc with h | h | h | h <;> simp [EndsDigits, h]
+
+theorem EndsDigits.ne_underscore {c : Char} (h : EndsDigits c) : c ≠ '_' := by
+  rcases h with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+
+theorem EndsDigits.ne {c : Char} (h : EndsDigits c) {x : Char}
+    (hx : x = '-' ∨ x = ':' ∨ x = 'x' ∨ x = 'o' ∨ x = 'b') : c ≠ x := by
+  rcases h with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rcases hx with rfl | rfl | rfl | rfl | rfl <;> decide
+
+theorem moreDigits_digits {c : Char} (hc : EndsDigits c) (t : List Char) :
+    ∀ ds : List Char, (∀ x ∈ ds, x.isDigit = true) → moreDigits Char.isDigit (ds ++ c :: t) = (ds, c :: t)
+  | [], _ => by
+    rw [List.nil_append, moreDigits_cons hc.ne_underscore, hc.not_digit]
+    rfl
+  | x :: ds, h => by
+    have hx := h x List.mem_cons_self
+    have hx' : x ≠ '_' := by
+      rintro rfl
+      exact absurd hx (by decide)
+    rw [List.cons_append, moreDigits_cons hx', hx,
+      moreDigits_digits hc t ds fun y hy => h y (List.mem_cons_of_mem _ hy)]
+    rfl
+
+theorem digits?_digits {c : Char} (hc : EndsDigits c) (t : List Char) {ds : List Char} (hd : Rfc8259.Digits ds) :
+    digits? Char.isDigit (ds ++ c :: t) = some (ds, c :: t) := by
+  obtain ⟨x, xs, rfl⟩ := List.exists_cons_of_ne_nil hd.1
+  rw [List.cons_append, digits?, ite_eq_left (hd.2 x List.mem_cons_self),
+    moreDigits_digits hc t xs fun y hy => hd.2 y (List.mem_cons_of_mem _ hy)]
+
+theorem unsignedDec?_cons {c : Char} (hc : c ≠ '0') (r : List Char) :
+    unsignedDec? (c :: r) =
+      if '1' ≤ c && c ≤ '9' then some (c :: (moreDigits Char.isDigit r).1, (moreDigits Char.isDigit r).2)
+      else none := by
+  rw [unsignedDec?.eq_def]
+  split <;> simp_all
+
+theorem unsignedDec?_whole {c : Char} (hc : EndsDigits c) (t : List Char) {ws : List Char} (hw : Rfc8259.Whole ws) :
+    unsignedDec? (ws ++ c :: t) = some (ws, c :: t) := by
+  obtain ⟨x, xs, rfl⟩ := List.exists_cons_of_ne_nil hw.1.1
+  by_cases hx0 : x = '0'
+  · subst hx0
+    rw [hw.2 rfl]
+    rfl
+  · have hxd : x.isDigit = true := hw.1.2 x List.mem_cons_self
+    have h19 : ('1' ≤ x && x ≤ '9') = true := by
+      have hn : x.toNat ≠ ('0' : Char).toNat := fun e => hx0 (Char.toNat_inj.mp e)
+      have hr := Char.isDigit_iff_toNat.mp hxd
+      have e0 : ('0' : Char).toNat = 48 := rfl
+      have e1 : ('1' : Char).toNat = 49 := rfl
+      have e9 : ('9' : Char).toNat = 57 := rfl
+      simp only [Bool.and_eq_true, decide_eq_true_eq, Char.le_def, UInt32.le_iff_toNat_le, Char.toNat_val]
+      constructor <;> omega
+    rw [List.cons_append, unsignedDec?_cons hx0, ite_eq_left h19,
+      moreDigits_digits hc t xs fun y hy => hw.1.2 y (List.mem_cons_of_mem _ hy)]
+
+theorem sign_digits {ds : List Char} (hd : Rfc8259.Digits ds) (r : List Char) : sign (ds ++ r) = (false, ds ++ r) := by
+  obtain ⟨x, xs, rfl⟩ := List.exists_cons_of_ne_nil hd.1
+  have hx : x.isDigit = true := hd.2 x List.mem_cons_self
+  rw [List.cons_append, sign.eq_def]
+  split
+  · rename_i r' heq
+    rw [(List.cons.inj heq).1] at hx
+    exact absurd hx (by decide)
+  · rename_i r' heq
+    rw [(List.cons.inj heq).1] at hx
+    exact absurd hx (by decide)
+  · rfl
+
+theorem sign_number (neg : Bool) {ds : List Char} (hd : Rfc8259.Digits ds) (r : List Char) :
+    sign ((if neg then ['-'] else []) ++ (ds ++ r)) = (neg, ds ++ r) := by
+  cases neg
+  · exact sign_digits hd r
+  · rfl
+
+/-- What comes after the whole part of a number of RFC 8259's grammar, before a newline, a comma, `]` or `}`, starts
+with a character that ends digits. -/
+theorem after_whole {f e : List Char} {fr : Option (List Char)} {ex : Option Int} (hf : Rfc8259.Fraction f fr)
+    (he : Rfc8259.Exponent e ex) {c : Char} (hc : c = '\n' ∨ c = ',' ∨ c = ']' ∨ c = '}') (t : List Char) :
+    ∃ x w, f ++ (e ++ c :: t) = x :: w ∧ EndsDigits x := by
+  cases hf with
+  | some _ => exact ⟨'.', _, rfl, by unfold EndsDigits; decide⟩
+  | none =>
+    cases he with
+    | none => exact ⟨c, t, rfl, .of_follows hc⟩
+    | plain hx _ | plus hx _ | minus hx _ =>
+      exact ⟨_, _, rfl, by rcases hx with rfl | rfl <;> (unfold EndsDigits; decide)⟩
+
+/-- A number of RFC 8259's grammar is a TOML number of the same value, before a newline, a comma, `]` or `}`. -/
+theorem decimal?_number {cs : List Char} {v : Value} (h : Rfc8259.Number cs v) {c : Char}
+    (hc : c = '\n' ∨ c = ',' ∨ c = ']' ∨ c = '}') (t : List Char) : decimal? (cs ++ c :: t) = some (v, c :: t) := by
+  obtain ⟨neg, whole, f, e, fr, ex, rfl, hw, hf, he, rfl⟩ := h
+  obtain ⟨x, w, hxw, hx⟩ := after_whole hf he hc t
+  have hwhole := unsignedDec?_whole hx w hw
+  rw [← hxw] at hwhole
+  unfold decimal?
+  simp only [List.append_assoc]
+  rw [sign_number neg hw.1, hwhole]
+  clear hwhole hxw hx
+  have hce : EndsDigits c := .of_follows hc
+  have he₁ : EndsDigits 'e' := by unfold EndsDigits; decide
+  have he₂ : EndsDigits 'E' := by unfold EndsDigits; decide
+  rcases hc with rfl | rfl | rfl | rfl <;> cases hf <;> cases he <;>
+    (try (rename_i hx hd; rcases hx with rfl | rfl)) <;> simp [*, digits?_digits, sign_digits, sign.eq_1, sign.eq_2]
+
+theorem prefixed?_whole {x : Char} (t : List Char) (h1 : x ≠ 'x') (h2 : x ≠ 'o') (h3 : x ≠ 'b') {ws : List Char}
+    (hw : Rfc8259.Whole ws) : prefixed? (ws ++ x :: t) = none := by
+  obtain ⟨y, ys, rfl⟩ := List.exists_cons_of_ne_nil hw.1.1
+  by_cases hy : y = '0'
+  · subst hy
+    rw [hw.2 rfl, List.singleton_append, prefixed?.eq_def]
+    split <;> simp_all
+  · rw [List.cons_append, prefixed?.eq_def]
+    split <;> simp_all
+
+theorem string?_cons {c : Char} (h1 : c ≠ '"') (h2 : c ≠ '\'') (r : List Char) : string? (c :: r) = none := by
+  rw [string?.eq_def]
+  split <;> simp_all
+
+/-- Digits that start no date, time, or hexadecimal, octal or binary integer start a number. -/
+theorem scalar?_digit {y : Char} {r : List Char} (hy : y.isDigit = true) (hd : DateTime.read? (y :: r) = none)
+    (hp : prefixed? (y :: r) = none) : scalar? (y :: r) = decimal? (y :: r) := by
+  have hne : ∀ x : Char, x.isDigit = false → y ≠ x := fun x hx e => by rw [e, hx] at hy; cases hy
+  have ht := hne 't' (by decide)
+  have hf := hne 'f' (by decide)
+  rw [scalar?.eq_def, string?_cons (hne _ (by decide)) (hne _ (by decide))]
+  clear hne
+  split <;> simp_all
+
+theorem scalar?_minusSign (t : List Char) : scalar? ('-' :: t) = decimal? ('-' :: t) := by
+  simp [scalar?, string?, DateTime.read?_none (c := '-') (by decide), prefixed?]
+
+/-- A number of RFC 8259's grammar is a TOML number, not a date, a time, or a hexadecimal, octal or binary integer,
+before a newline, a comma, `]` or `}`. -/
+theorem scalar?_number {cs : List Char} {v : Value} (h : Rfc8259.Number cs v) {rest : List Char}
+    (hr : Follows rest) : scalar? (cs ++ rest) = some (v, rest) := by
+  obtain ⟨c, t, rfl, hc⟩ := hr
+  rw [← decimal?_number h hc t]
+  obtain ⟨neg, whole, f, e, fr, ex, rfl, hw, hf, he, -⟩ := h
+  cases neg
+  · obtain ⟨x, w, hxw, hx⟩ := after_whole hf he hc t
+    simp only [Bool.false_eq_true, ite_false, List.nil_append, List.append_assoc]
+    rw [hxw]
+    have hdt := DateTime.read?_digits w hx.not_digit (hx.ne (Or.inl rfl)) (hx.ne (Or.inr (Or.inl rfl))) _ hw.1.2
+    have hpr := prefixed?_whole w (hx.ne (Or.inr (Or.inr (Or.inl rfl))))
+      (hx.ne (Or.inr (Or.inr (Or.inr (Or.inl rfl))))) (hx.ne (Or.inr (Or.inr (Or.inr (Or.inr rfl))))) hw
+    obtain ⟨z, zs, rfl⟩ := List.exists_cons_of_ne_nil hw.1.1
+    rw [List.cons_append] at hdt hpr ⊢
+    exact scalar?_digit (hw.1.2 z List.mem_cons_self) hdt hpr
+  · exact scalar?_minusSign _
+
+/-! ### Values -/
+
+theorem and_true_split {a b : Bool} (h : (a && b) = true) : a = true ∧ b = true := by
+  simpa using h
+
+theorem wscn_cons {c : Char} (t : List Char) (h1 : wschar c = false) (h2 : c ≠ '\n') (h3 : c ≠ '\r')
+    (h4 : c ≠ '#') : wscn (c :: t) = c :: t := by
+  rw [wscn.eq_2, ite_eq_right (by simp [h1])]
+  split
+  · rename_i r hr
+    rw [newline?_cons t h2 h3] at hr
+    cases hr
+  · split
+    · rename_i r hr
+      rw [comment?_cons t h4] at hr
+      cases hr
+    · rfl
+
+theorem wscn_space (t : List Char) : wscn (' ' :: t) = wscn t := by
+  rw [wscn.eq_2]
+  rfl
+
+theorem ws_space (t : List Char) : ws (' ' :: t) = ws t := rfl
+
+/-- A character that starts a value's text, or that ends an array or an inline table or separates its parts: none
+is white space, a newline, or `#`. -/
+def Starts (c : Char) : Prop :=
+  c.isDigit = true ∨ c = 'n' ∨ c = 't' ∨ c = 'f' ∨ c = '-' ∨ c = '"' ∨ c = '[' ∨ c = '{' ∨ c = ']' ∨ c = '}' ∨
+    c = ','
+
+theorem digit_not_ws {c : Char} (hc : c.isDigit = true) : wschar c = false ∧ c ≠ '\n' ∧ c ≠ '\r' ∧ c ≠ '#' := by
+  have hne : ∀ x : Char, x.isDigit = false → c ≠ x := fun x hx e => by rw [e, hx] at hc; cases hc
+  have h1 := hne ' ' (by decide)
+  have h2 := hne '\t' (by decide)
+  exact ⟨by simp [wschar, h1, h2], hne _ (by decide), hne _ (by decide), hne _ (by decide)⟩
+
+theorem Starts.not_ws {c : Char} (hc : Starts c) : wschar c = false ∧ c ≠ '\n' ∧ c ≠ '\r' ∧ c ≠ '#' := by
+  rcases hc with hc | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact digit_not_ws hc
+  all_goals decide
+
+theorem wscn_starts {c : Char} (hc : Starts c) (t : List Char) : wscn (c :: t) = c :: t :=
+  wscn_cons t hc.not_ws.1 hc.not_ws.2.1 hc.not_ws.2.2.1 hc.not_ws.2.2.2
+
+theorem ws_starts {c : Char} (hc : Starts c) (t : List Char) : ws (c :: t) = c :: t := ws_cons t hc.not_ws.1
+
+theorem number_starts {cs : List Char} {v : Value} (h : Rfc8259.Number cs v) : ∃ c t, cs = c :: t ∧ Starts c := by
+  obtain ⟨c, t, rfl, hc⟩ := Rfc8259.number_head h
+  exact ⟨c, t, rfl, hc.elim (fun h => Or.inr (Or.inr (Or.inr (Or.inr (Or.inl h))))) Or.inl⟩
+
+theorem valueText_head : (v : Value) → ∃ c t, valueText v = c :: t ∧ Starts c
+  | .null => ⟨_, _, rfl, by unfold Starts; decide⟩
+  | .boolean true => ⟨_, _, rfl, by unfold Starts; decide⟩
+  | .boolean false => ⟨_, _, rfl, by unfold Starts; decide⟩
+  | .integer n => number_starts (integer_number n)
+  | .decimal d => number_starts (decimal_number d)
+  | .string _ => ⟨_, _, rfl, by unfold Starts; decide⟩
+  | .array ⟨_⟩ => ⟨_, _, rfl, by unfold Starts; decide⟩
+  | .table _ => ⟨_, _, rfl, by unfold Starts; decide⟩
+
+theorem itemsText_head : (items : List Value) → ∃ c t, itemsText items = c :: t ∧ Starts c
+  | [] => ⟨_, _, rfl, by unfold Starts; decide⟩
+  | [v] => by
+    obtain ⟨c, t, h, hc⟩ := valueText_head v
+    exact ⟨c, t ++ [']'], by rw [itemsText, h, List.cons_append], hc⟩
+  | v :: w :: more => by
+    obtain ⟨c, t, h, hc⟩ := valueText_head v
+    refine ⟨c, t ++ (',' :: ' ' :: itemsText (w :: more)), ?_, hc⟩
+    show valueText v ++ (',' :: ' ' :: itemsText (w :: more)) = _
+    rw [h, List.cons_append]
+
+theorem membersText_head {lo : Option String} :
+    (members : Members lo) → ∃ c t, membersText members = c :: t ∧ Starts c
+  | .nil => ⟨_, _, rfl, by unfold Starts; decide⟩
+  | .cons _ _ _ .nil => ⟨_, _, rfl, by unfold Starts; decide⟩
+  | .cons _ _ _ (.cons _ _ _ _) => ⟨_, _, rfl, by unfold Starts; decide⟩
+
+theorem wscn_head {s : List Char} (h : ∃ c t, s = c :: t ∧ Starts c) (rest : List Char) :
+    wscn (s ++ rest) = s ++ rest := by
+  obtain ⟨c, t, rfl, hc⟩ := h
+  exact wscn_starts hc _
+
+theorem ws_head {s : List Char} (h : ∃ c t, s = c :: t ∧ Starts c) (rest : List Char) :
+    ws (s ++ rest) = s ++ rest := by
+  obtain ⟨c, t, rfl, hc⟩ := h
+  exact ws_starts hc _
+
+theorem scalar?_true (rest : List Char) : scalar? ('t' :: 'r' :: 'u' :: 'e' :: rest) = some (.boolean true, rest) := by
+  simp [scalar?, string?]
+
+theorem scalar?_false (rest : List Char) :
+    scalar? ('f' :: 'a' :: 'l' :: 's' :: 'e' :: rest) = some (.boolean false, rest) := by
+  simp [scalar?, string?]
+
+theorem simpleKey?_basic (k : String) (r : List Char) : simpleKey? (basicText k ++ r) = some (k, r) := by
+  unfold basicText
+  rw [List.cons_append, List.append_assoc, List.singleton_append]
+  show (basicString? (k.toList.flatMap escapeChar ++ '"' :: r)).map (fun p => (String.ofList p.1, p.2)) = _
+  rw [basicString?_escape]
+  simp [String.ofList_toList]
+
+/-- A key/value pair as the writer writes it: the key as a basic string, ` = `, and the value. -/
+theorem keyVal_pair {k : String} {v : Value} {rest : List Char} (hV : Val (valueText v ++ rest) v rest) :
+    KeyVal (basicText k ++ (' ' :: '=' :: ' ' :: (valueText v ++ rest))) ([k], v) rest := by
+  refine .mk (t := ' ' :: '=' :: ' ' :: (valueText v ++ rest)) (u := ' ' :: (valueText v ++ rest))
+    (.simple (simpleKey?_basic k _) (by rw [ws_space]; simp [ws, wschar])) (by rw [ws_space]; rfl) ?_
+  rw [ws_space, ws_head (valueText_head v)]
+  exact hV
+
+theorem follows_close (rest : List Char) : Follows (']' :: rest) := ⟨_, _, rfl, Or.inr (Or.inr (Or.inl rfl))⟩
+
+theorem follows_brace (rest : List Char) : Follows ('}' :: rest) := ⟨_, _, rfl, Or.inr (Or.inr (Or.inr rfl))⟩
+
+theorem follows_comma (rest : List Char) : Follows (',' :: rest) := ⟨_, _, rfl, Or.inr (Or.inl rfl)⟩
+
+theorem follows_newline (rest : List Char) : Follows ('\n' :: rest) := ⟨_, _, rfl, Or.inl rfl⟩
+
+theorem lookup_none_of_nodup {β : Type} {acc : List (String × Node)} {k : String} {v : β} {rest : List (String × β)}
+    (hd : (acc.map (·.1) ++ ((k, v) :: rest).map (·.1)).Nodup) : acc.lookup k = none :=
+  lookup_eq_none_iff.mpr fun p hp hpk =>
+    (List.nodup_append.mp hd).2.2 p.1 (List.mem_map_of_mem hp) k (by simp) hpk
+
+theorem nodup_step {β : Type} {acc : List (String × Node)} {k : String} {v : β} {n : Node}
+    {rest : List (String × β)} (hd : (acc.map (·.1) ++ ((k, v) :: rest).map (·.1)).Nodup) :
+    ((acc ++ [(k, n)]).map (·.1) ++ rest.map (·.1)).Nodup := by
+  have e : (acc ++ [(k, n)]).map (·.1) ++ rest.map (·.1) = acc.map (·.1) ++ ((k, v) :: rest).map (·.1) := by simp
+  rw [e]
+  exact hd
+
+theorem foldlM_put_singles (n : Nat) : ∀ (l : List (String × Value)) (acc : List (String × Node)),
+    (acc.map (·.1) ++ l.map (·.1)).Nodup →
+    (l.map fun p => ([p.1], p.2)).foldlM (fun ms kv => put n ms kv.1 kv.2) acc =
+      some (acc ++ l.map fun p => (p.1, Node.value p.2))
+  | [], acc, _ => by simp
+  | (k, v) :: rest, acc, hd => by
+    have hput : put n acc [k] v = some (acc ++ [(k, Node.value v)]) := by
+      simp [put, lookup_none_of_nodup hd]
+    simp only [List.map_cons, List.foldlM_cons, hput, Option.bind_eq_bind, Option.bind_some]
+    rw [foldlM_put_singles n rest _ (nodup_step hd)]
+    simp
+
+theorem membersValue_singles : ∀ l : List (String × Value),
+    Node.membersValue (l.map fun p => (p.1, Node.value p.2)) = l
+  | [] => rfl
+  | (k, v) :: rest => congrArg ((k, v) :: ·) (membersValue_singles rest)
+
+theorem inlineTable_members (t : Members none) :
+    inlineTable (t.toList.map fun p => ([p.1], p.2)) = some (.table t) := by
+  unfold inlineTable
+  rw [foldlM_put_singles 0 t.toList [] (by simpa using Members.toList_nodup t)]
+  simp only [List.nil_append, Option.map_some]
+  rw [Node.toValue, membersValue_singles, Value.tableOf_toList]
+
+mutual
+
+/-- The text of a value with no null in it holds the value, before a newline, a comma, `]` or `}`. -/
+theorem val_valueText : (v : Value) → noNull v = true → ∀ rest, Follows rest → Val (valueText v ++ rest) v rest
+  | .null, hn, _, _ => absurd hn (by decide)
+  | .boolean true, _, rest, _ => .scalar (scalar?_true rest)
+  | .boolean false, _, rest, _ => .scalar (scalar?_false rest)
+  | .integer n, _, _, hr => .scalar (scalar?_number (integer_number n) hr)
+  | .decimal d, _, _, hr => .scalar (scalar?_number (decimal_number d) hr)
+  | .string s, _, _, hr => .scalar (scalar?_string s hr)
+  | .array ⟨items⟩, hn, rest, _ => by
+    refine Val.array (s := itemsText items ++ rest) (xs := items) ?_
+    rw [wscn_head (itemsText_head items)]
+    exact values_itemsText items hn rest
+  | .table members, hn, rest, _ => by
+    refine Val.inlineTable (s := membersText members ++ rest) ?_ (inlineTable_members members)
+    rw [wscn_head (membersText_head members)]
+    exact keyVals_membersText members hn rest
+
+/-- The text of an array's items holds them, and `]` after them. -/
+theorem values_itemsText : (items : List Value) → itemsNoNull items = true → ∀ rest,
+    Values (itemsText items ++ rest) items rest
+  | [], _, _ => .nil
+  | [v], hn, rest => by
+    have hn' := and_true_split hn
+    show Values ((valueText v ++ [']']) ++ rest) [v] rest
+    rw [List.append_assoc, List.singleton_append]
+    exact .last (val_valueText v hn'.1 _ (follows_close rest)) (wscn_starts (by unfold Starts; decide) rest)
+  | v :: w :: more, hn, rest => by
+    have hn' := and_true_split hn
+    show Values ((valueText v ++ (',' :: ' ' :: itemsText (w :: more))) ++ rest) (v :: w :: more) rest
+    rw [List.append_assoc, List.cons_append, List.cons_append]
+    refine .cons (val_valueText v hn'.1 _ (follows_comma _)) (wscn_starts (by unfold Starts; decide) _) ?_
+    rw [wscn_space, wscn_head (itemsText_head (w :: more))]
+    exact values_itemsText (w :: more) hn'.2 rest
+
+/-- The text of an inline table's members holds them, each a key/value pair of one key, and `}` after them. -/
+theorem keyVals_membersText {lo : Option String} : (members : Members lo) →
+    membersNoNull members = true → ∀ rest,
+    KeyVals (membersText members ++ rest) (members.toList.map fun p => ([p.1], p.2)) rest
+  | .nil, _, _ => .nil
+  | .cons k _ v .nil, hn, rest => by
+    have hn' := and_true_split hn
+    show KeyVals ((basicText k ++ (' ' :: '=' :: ' ' :: (valueText v ++ ['}']))) ++ rest) [([k], v)] rest
+    rw [List.append_assoc, List.cons_append, List.cons_append, List.cons_append, List.append_assoc,
+      List.singleton_append]
+    exact .last (keyVal_pair (val_valueText v hn'.1 _ (follows_brace rest)))
+      (wscn_starts (by unfold Starts; decide) rest)
+  | .cons k _ v (.cons k' h' v' more), hn, rest => by
+    have hn' := and_true_split hn
+    show KeyVals ((basicText k ++ (' ' :: '=' :: ' ' :: (valueText v ++ (',' :: ' ' ::
+      membersText (.cons k' h' v' more))))) ++ rest)
+      (([k], v) :: (Members.cons k' h' v' more).toList.map fun p => ([p.1], p.2)) rest
+    rw [List.append_assoc, List.cons_append, List.cons_append, List.cons_append, List.append_assoc,
+      List.cons_append, List.cons_append]
+    refine .cons (keyVal_pair (val_valueText v hn'.1 _ (follows_comma _)))
+      (wscn_starts (by unfold Starts; decide) _) ?_
+    rw [wscn_space, wscn_head (membersText_head (.cons k' h' v' more))]
+    exact keyVals_membersText (.cons k' h' v' more) hn'.2 rest
+
+end
+
+/-! ### Tables -/
+
+theorem expressions_tableText : ∀ (l : List (String × Value)), (∀ p ∈ l, noNull p.2 = true) →
+    Expressions (tableText l) (l.map fun p => .keyval [p.1] p.2)
+  | [], _ => .nil
+  | (k, v) :: rest, hn => by
+    have hk := keyVal_pair (k := k) (val_valueText v (hn _ List.mem_cons_self) _ (follows_newline (tableText rest)))
+    have hw : ws (tableText ((k, v) :: rest)) = tableText ((k, v) :: rest) :=
+      ws_starts (c := '"') (by unfold Starts; decide) _
+    refine Expressions.keyval (t := '\n' :: tableText rest) ?_ rfl
+      (expressions_tableText rest fun p hp => hn p (List.mem_cons_of_mem _ hp))
+    rw [hw]
+    exact hk
+
+theorem foldlM_step_singles : ∀ (l : List (String × Value)) (root : List (String × Node)),
+    (root.map (·.1) ++ l.map (·.1)).Nodup →
+    (l.map fun p => Expression.keyval [p.1] p.2).foldlM State.step ⟨root, [], 0⟩ =
+      some ⟨root ++ l.map fun p => (p.1, Node.value p.2), [], 0⟩
+  | [], root, _ => by simp
+  | (k, v) :: rest, root, hd => by
+    have hstep : State.step ⟨root, [], 0⟩ (.keyval [k] v) = some ⟨root ++ [(k, Node.value v)], [], 0⟩ := by
+      simp [State.step, within, put, lookup_none_of_nodup hd]
+    simp only [List.map_cons, List.foldlM_cons, hstep, Option.bind_eq_bind, Option.bind_some]
+    rw [foldlM_step_singles rest _ (nodup_step hd)]
+    simp
+
+/-- The lines of a table with no null in it hold the table. -/
+theorem text_tableText {t : Members none} (hn : noNull (.table t) = true) :
+    Text (tableText t.toList) (.table t) := by
+  refine ⟨_, expressions_tableText t.toList ((membersNoNull_iff t).mp hn), ?_⟩
+  unfold build
+  rw [foldlM_step_singles t.toList [] (by simpa using Members.toList_nodup t)]
+  simp only [List.nil_append, Option.map_some]
+  rw [Node.toValue, membersValue_singles, Value.tableOf_toList]
+
+/-- The text that the writer writes for a table with no null in it holds the table. -/
+theorem holds_write (ms : Members none) (hn : noNull (.table ms) = true) :
+    Holds (write ms).toUTF8 (.table ms) := by
+  refine ⟨write ms, Utf8.fromUTF8?_eq_some_iff.mpr (Utf8.toList_toUTF8 _), ?_⟩
+  unfold write
+  rw [String.toList_ofList]
+  exact text_tableText hn
+
+/-! ### The values that bytes read as -/
+
+theorem read_values (maxDepth : Nat) (v : Value) :
+    (∃ b, read maxDepth b = .ok v) ↔ (∃ ms, v = .table ms) ∧ noNull v = true ∧ v.depth ≤ maxDepth := by
+  constructor
+  · rintro ⟨b, hb⟩
+    obtain ⟨⟨s, -, ht⟩, hd⟩ := (read_text maxDepth b v).mp hb
+    obtain ⟨hms, hn⟩ := ht.clean
+    exact ⟨hms, hn, hd⟩
+  · rintro ⟨⟨ms, rfl⟩, hn, hd⟩
+    exact ⟨(write ms).toUTF8, (read_text maxDepth _ _).mpr ⟨holds_write ms hn, hd⟩⟩
+
+/-! ### Kills of read_values -/
+
+end ExactJSON.TOML
+
+end

@@ -1,7 +1,6 @@
 module
 
 public import ExactJSON.ShapesDerived
-meta import ExactJSON.Kill
 
 public section
 
@@ -128,103 +127,5 @@ theorem view_thread (w : Value) :
       Value.keepWith [("reply", FromValue.view (α := Example.Thread)), ("text", id)] w := by
   rw [Example.exactJSON.ExactJSON.Example.Thread.view_eq]
   exact Derive.keepWith_agree (.cons (fun _ _ => rfl) (.cons (fun _ _ => rfl) .nil))
-
-theorem codec_point_rejects_null : kill% codec_point (Example.instToValuePoint := ⟨fun _ => .null⟩) := by
-  intro h
-  cases h ⟨0, 0, none⟩
-
-theorem codec_shape_rejects_null : kill% codec_shape (Example.instToValueShape := ⟨fun _ => .null⟩) := by
-  intro h
-  cases h .dot
-
-theorem codec_envelope_rejects_null : kill% codec_envelope (Example.instToValueEnvelope := ⟨fun _ => .null⟩) := by
-  intro h
-  cases h ⟨0, none, .dot⟩
-
-theorem codec_outline_rejects_null : kill% codec_outline (Example.instToValueOutline := ⟨fun _ => .null⟩) := by
-  intro h
-  cases h (.item "")
-
-theorem codec_thread_rejects_null : kill% codec_thread (Example.instToValueThread := ⟨fun _ => .null⟩) := by
-  intro h
-  cases h ⟨"", none⟩
-
-theorem lawful_point_rejects_failure : kill% lawful_point (Example.instFromValuePoint := ⟨fun _ => .error "", id⟩) := by
-  intro ⟨h, _⟩
-  cases (h ⟨0, 0, none⟩ (toValue (⟨0, 0, none⟩ : Example.Point))).mpr rfl
-
-theorem lawful_shape_rejects_failure : kill% lawful_shape (Example.instFromValueShape := ⟨fun _ => .error "", id⟩) := by
-  intro ⟨h, _⟩
-  cases (h .dot (toValue (.dot : Example.Shape))).mpr rfl
-
-theorem lawful_envelope_rejects_failure :
-    kill% lawful_envelope (Example.instFromValueEnvelope := ⟨fun _ => .error "", id⟩) := by
-  intro ⟨h, _⟩
-  cases (h ⟨0, none, .dot⟩ (toValue (⟨0, none, .dot⟩ : Example.Envelope))).mpr rfl
-
-theorem lawful_outline_rejects_failure :
-    kill% lawful_outline (Example.instFromValueOutline := ⟨fun _ => .error "", id⟩) := by
-  intro ⟨h, _⟩
-  cases (h (.item "") (toValue (.item "" : Example.Outline))).mpr rfl
-
-theorem lawful_thread_rejects_failure :
-    kill% lawful_thread (Example.instFromValueThread := ⟨fun _ => .error "", id⟩) := by
-  intro ⟨h, _⟩
-  cases (h ⟨"", none⟩ (toValue (⟨"", none⟩ : Example.Thread))).mpr rfl
-
-theorem view_point_rejects_strict : kill% view_point (Example.instFromValuePoint := ⟨fun _ => .error "", id⟩) := by
-  intro h
-  exact absurd (h (.table (.cons "z" rfl .null .nil))) (by decide)
-
-theorem view_point_rejects_dropped :
-    kill% view_point (Example.instFromValuePoint := ⟨fun _ => .error "", Value.keepWith [("x", id), ("y", id)]⟩) := by
-  intro h
-  exact absurd (h (.table (.cons "label" rfl .null .nil))) (by decide)
-
-theorem view_shape_rejects_strict : kill% view_shape (Example.instFromValueShape := ⟨fun _ => .error "", id⟩) := by
-  intro h
-  exact absurd (h (.table (.cons "z" rfl .null .nil))) (by decide)
-
-theorem view_shape_rejects_dropped :
-    kill% view_shape (Example.instFromValueShape := ⟨fun _ => .error "", Value.keepWith [("circle", id)]⟩) := by
-  intro h
-  exact absurd (h (.table (.cons "dot" rfl .null .nil))) (by decide)
-
-theorem view_shape_rejects_unfiltered :
-    kill% view_shape (Example.instFromValueShape := ⟨fun _ => .error "", Value.keepWith [("circle",
-      Value.keepWith [("radius", id)]), ("dot", id), ("rect", Value.keepWith [("height", id), ("width", id)]),
-      ("scaled", Value.keepWith [("factor", id), ("inner", id)])]⟩) := by
-  intro h
-  exact absurd (h (.table (.cons "dot" rfl (.table (.cons "z" rfl .null .nil)) .nil))) (by decide)
-
-theorem view_envelope_rejects_strict :
-    kill% view_envelope (Example.instFromValueEnvelope := ⟨fun _ => .error "", id⟩) := by
-  intro h
-  exact absurd (h (.table (.cons "z" rfl .null .nil))) (by decide)
-
-theorem view_envelope_rejects_dropped :
-    kill% view_envelope (Example.instFromValueEnvelope :=
-      ⟨fun _ => .error "", Value.keepWith [("id", id), ("shape", FromValue.view (α := Example.Shape))]⟩) := by
-  intro h
-  exact absurd (h (.table (.cons "note" rfl .null .nil))) (by decide)
-
-theorem view_outline_rejects_strict :
-    kill% view_outline (Example.instFromValueOutline := ⟨fun _ => .error "", id⟩) := by
-  intro h
-  exact absurd (h (.table (.cons "z" rfl .null .nil))) (by decide)
-
-theorem view_outline_rejects_dropped :
-    kill% view_outline (Example.instFromValueOutline := ⟨fun _ => .error "", Value.keepWith [("item", id)]⟩) := by
-  intro h
-  exact absurd (h (.table (.cons "part" rfl .null .nil))) (by decide)
-
-theorem view_thread_rejects_strict : kill% view_thread (Example.instFromValueThread := ⟨fun _ => .error "", id⟩) := by
-  intro h
-  exact absurd (h (.table (.cons "z" rfl .null .nil))) (by decide)
-
-theorem view_thread_rejects_dropped :
-    kill% view_thread (Example.instFromValueThread := ⟨fun _ => .error "", Value.keepWith [("text", id)]⟩) := by
-  intro h
-  exact absurd (h (.table (.cons "reply" rfl .null .nil))) (by decide)
 
 end ExactJSON

@@ -1,6 +1,6 @@
 module
 
-public import ExactJSON.Render
+public import ExactJSON.Text
 
 public section
 
@@ -33,14 +33,6 @@ private theorem printable_string_append {s t : String} (hs : Printable s.toList)
   rw [String.toList_append]
   exact printable_append hs ht
 
-private theorem printable_push {s : String} {c : Char} (hs : Printable s.toList) (hc : CleanChar c) :
-    Printable (s.push c).toList := by
-  rw [String.toList_push]
-  refine printable_append hs fun x hx => ?_
-  rw [List.mem_singleton] at hx
-  subst hx
-  exact hc
-
 private theorem printable_of_isDigit {c : Char} (h : c.isDigit = true) : CleanChar c := by
   simp only [Char.isDigit, Bool.and_eq_true, decide_eq_true_eq] at h
   have low := UInt32.le_iff_toNat_le.mp h.1
@@ -64,39 +56,36 @@ private theorem printable_intToString (n : Int) : Printable (toString n).toList 
 
 private theorem printable_hexChar : ∀ n, n < 16 → CleanChar (hexChar n) := by decide
 
-private theorem printable_pushChar {out : String} (c : Char) (h : Printable out.toList) :
-    Printable (pushChar out c).toList := by
-  unfold pushChar
+private theorem printable_escapeChar (c : Char) : Printable (escapeChar c).toList := by
+  unfold escapeChar
   split
-  · exact printable_string_append h (by decide)
+  · decide
   split
-  · exact printable_string_append h (by decide)
+  · decide
   split
+  · decide
+  split
+  · decide
+  split
+  · decide
+  split
+  · decide
+  split
+  · decide
+  split
+  · simp only [String.toList_append, Char.toString, String.toList_singleton]
+    refine printable_append (printable_append (printable_append (printable_append (by decide) ?_) ?_) ?_) ?_ <;>
+      exact List.forall_mem_singleton.mpr (printable_hexChar _ (Nat.mod_lt _ (by decide)))
   · rename_i raw
-    exact printable_push h (cleanChar_of_mustEscape (by simpa using raw))
-  split
-  · exact printable_string_append h (by decide)
-  split
-  · exact printable_string_append h (by decide)
-  split
-  · exact printable_string_append h (by decide)
-  split
-  · exact printable_string_append h (by decide)
-  split
-  · exact printable_string_append h (by decide)
-  · refine printable_push (printable_push (printable_push (printable_push (printable_string_append h (by decide))
-      ?_) ?_) ?_) ?_ <;> exact printable_hexChar _ (Nat.mod_lt _ (by decide))
+    simp only [Char.toString, String.toList_singleton]
+    exact List.forall_mem_singleton.mpr (cleanChar_of_mustEscape (by simpa using raw))
 
-private theorem printable_foldl_pushChar : ∀ (cs : List Char) {out : String}, Printable out.toList →
-    Printable (cs.foldl pushChar out).toList
-  | [], _, h => h
-  | c :: rest, _, h => printable_foldl_pushChar rest (printable_pushChar c h)
-
-private theorem printable_pushString {out : String} (s : String) (h : Printable out.toList) :
-    Printable (pushString out s).toList := by
-  unfold pushString
-  rw [String.foldl_eq_foldl_toList]
-  exact printable_push (printable_foldl_pushChar _ (printable_push h (by decide))) (by decide)
+private theorem printable_stringText (s : String) : Printable (stringText s).toList := by
+  rw [stringText_toList]
+  refine List.forall_mem_cons.mpr ⟨by decide, printable_append ?_ (by decide)⟩
+  intro c hc
+  obtain ⟨d, -, hd⟩ := List.mem_flatMap.mp hc
+  exact printable_escapeChar d c hd
 
 private theorem printable_decimalText (d : Decimal) : Printable d.text.toList := by
   have digits := printable_toDigits d.digits
@@ -116,35 +105,53 @@ private theorem printable_decimalText (d : Decimal) : Printable d.text.toList :=
 
 mutual
 
-private theorem printable_renderTo {out : String} (h : Printable out.toList) :
-    (v : Value) → Printable (Value.renderTo out v).toList
-  | .null => printable_string_append h (by decide)
-  | .string s => printable_pushString s h
-  | .integer n => printable_string_append h (intText_eq n ▸ printable_intToString n)
-  | .decimal d => printable_string_append h (decimalText_eq d ▸ printable_decimalText d)
-  | .boolean b => printable_string_append h (by cases b <;> decide)
-  | .array ⟨items⟩ => printable_push (printable_renderItems (printable_push h (by decide)) items) (by decide)
-  | .table members =>
-    printable_push (printable_renderMembers (printable_push h (by decide)) members) (by decide)
+private theorem printable_write : (v : Value) → Printable (write v).toList
+  | .null => by decide
+  | .boolean b => by cases b <;> decide
+  | .integer n => by
+    simp only [write]
+    exact printable_intToString n
+  | .decimal d => by
+    simp only [write]
+    exact printable_decimalText d
+  | .string s => by
+    simp only [write]
+    exact printable_stringText s
+  | .array ⟨items⟩ => by
+    simp only [write]
+    exact printable_string_append (printable_string_append (by decide) (printable_writeItems items)) (by decide)
+  | .table members => by
+    simp only [write]
+    exact printable_string_append (printable_string_append (by decide) (printable_writeMembers members)) (by decide)
 
-private theorem printable_renderItems {out : String} (h : Printable out.toList) :
-    (items : List Value) → Printable (Value.renderItems out items).toList
-  | [] => h
-  | [v] => printable_renderTo h v
-  | v :: w :: rest => printable_renderItems (printable_push (printable_renderTo h v) (by decide)) (w :: rest)
+private theorem printable_writeItems : (items : List Value) → Printable (writeItems items).toList
+  | [] => by decide
+  | [v] => by
+    simp only [writeItems]
+    exact printable_write v
+  | v :: w :: rest => by
+    simp only [writeItems]
+    exact printable_string_append (printable_string_append (printable_write v) (by decide))
+      (printable_writeItems (w :: rest))
 
-private theorem printable_renderMembers {out : String} (h : Printable out.toList) {lo : Option String} :
-    (members : Members lo) → Printable (Value.renderMembers out members).toList
-  | .nil => h
-  | .cons k _ v .nil => printable_renderTo (printable_push (printable_pushString k h) (by decide)) v
-  | .cons k _ v (.cons k' h' v' rest) =>
-    printable_renderMembers
-      (printable_push (printable_renderTo (printable_push (printable_pushString k h) (by decide)) v) (by decide))
-      (.cons k' h' v' rest)
+private theorem printable_writeMembers {lo : Option String} : (members : Members lo) →
+    Printable (writeMembers members).toList
+  | .nil => by
+    simp only [writeMembers]
+    decide
+  | .cons k _ v .nil => by
+    simp only [writeMembers]
+    exact printable_string_append (printable_string_append (printable_stringText k) (by decide)) (printable_write v)
+  | .cons k _ v (.cons k' h' v' rest) => by
+    simp only [writeMembers]
+    exact printable_string_append (printable_string_append (printable_string_append
+      (printable_string_append (printable_stringText k) (by decide)) (printable_write v)) (by decide))
+      (printable_writeMembers (.cons k' h' v' rest))
 
 end
 
-theorem printable_render (v : Value) : ∀ c ∈ v.render.toList, mustEscape c = false :=
-  fun c hc => mustEscape_eq_false (printable_renderTo (by decide) v c hc)
+/-- `write` escapes each character that `mustEscape` picks out, so none is in the text it writes. -/
+theorem write_no_control (v : Value) : ∀ c ∈ (write v).toList, mustEscape c = false :=
+  fun c hc => mustEscape_eq_false (printable_write v c hc)
 
 end ExactJSON
