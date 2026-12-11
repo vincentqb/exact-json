@@ -52,7 +52,7 @@ def sessionLines : List String := (session.splitOn "\n").dropLast
 #guard (streamBytes [session.toUTF8]).1.map (·.map Value.render) ==
   [.ok "{\"id\":1,\"jsonrpc\":\"2.0\",\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\"}}",
     .ok "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
-    .error (.refused ⟨34, "no JSON text within the depth limit goes on with this character"⟩),
+    .error (.refused ⟨34, "no JSON text goes on with this byte"⟩),
     .error (.refused ⟨0, "the text ends early"⟩),
     .ok "{\"id\":3,\"jsonrpc\":\"2.0\",\"method\":\"tools/call\",\"params\":{\"arguments\":{\"text\":\"héllo\"}}}"]
 
@@ -67,8 +67,8 @@ def small : ByteArray := "1\n[2,\"é\"]\n{}x\n\n".toUTF8
   (List.range (small.size + 1 - i)).all fun j =>
     streamBytes (cutAt small [i, j]) == streamBytes [small]
 
-#guard streamBytes [small] == ([alone "1", alone "[2,\"é\"]",
-  refused 2 "no JSON text within the depth limit goes on with this character", refused 0 "the text ends early"], none)
+#guard streamBytes [small] == ([alone "1", alone "[2,\"é\"]", refused 2 "no JSON text goes on with this byte",
+  refused 0 "the text ends early"], none)
 
 -- The bytes after the last line feed may have been cut short, so they read as unended, whole text or not.
 #guard streamBytes ["{\"a\":1}\n{\"b\":".toUTF8] == ([alone "{\"a\":1}"], some (.error .unended))
@@ -113,7 +113,7 @@ def seqSession : String :=
 
 #guard streamSeq [seqSession.toUTF8] ==
   ([alone "{\"b\":1,\"a\":[1, 2]}", alone "[1,\n2]", .error .unended, alone "\"é\"",
-    refused 2 "no JSON text within the depth limit goes on with this character", refused 5 "the text ends early",
+    refused 2 "no JSON text goes on with this byte", refused 5 "the text ends early",
     alone "3"], some (.error .unended))
 
 #guard (List.range (seqSession.utf8ByteSize + 1)).all fun i =>

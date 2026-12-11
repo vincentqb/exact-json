@@ -261,44 +261,86 @@ private theorem holds_iff (b : ByteArray) (v : Value) :
   · rintro ⟨cs, hs, ht⟩
     exact ⟨_, hs, by simpa using ht⟩
 
+/-- Bytes that decode to the characters `cs`, then to the decoder's state `u`, begin a UTF-8 text whose characters
+`P` holds of exactly when some characters after `cs` make one, the first of which the bytes of `u` begin. -/
+private theorem beginsAs_iff {P : List Char → Prop} {p : ByteArray} {cs : List Char} {u : Utf8.State}
+    (h : Utf8.decode p.data.toList = some (cs, u)) :
+    BeginsAs P p ↔
+      ∃ more, P (cs ++ more) ∧ ((more = [] ∧ u = .idle) ∨ ∃ c more', more = c :: more' ∧ u.Allows c) := by
+  constructor
+  · rintro ⟨rest, s, hs, hp⟩
+    have e₂ := Utf8.fromUTF8?_eq_some_iff.mp hs
+    rw [ByteArray.data_append, Array.toList_append, Utf8.decode_eq h, List.append_assoc] at e₂
+    obtain ⟨more, hmore, -⟩ := Utf8.encode_append_inj e₂
+    refine ⟨more, hmore ▸ hp, (Utf8.decode_extend_fromUTF8 h more).mp ⟨rest, ?_⟩⟩
+    rw [← hmore, String.ofList_toList]
+    exact hs
+  · rintro ⟨more, hp, hm⟩
+    obtain ⟨rest, hrest⟩ := (Utf8.decode_extend_fromUTF8 h more).mpr hm
+    exact ⟨rest, _, hrest, by rwa [String.toList_ofList]⟩
+
+/-- Bytes that decode to the characters `cs`, outside a character, begin a UTF-8 text whose characters `P` holds of
+exactly when some characters after `cs` make one. -/
+theorem beginsAs_idle {P : List Char → Prop} {p : ByteArray} {cs : List Char}
+    (h : Utf8.decode p.data.toList = some (cs, .idle)) : BeginsAs P p ↔ ∃ more, P (cs ++ more) := by
+  rw [beginsAs_iff h]
+  constructor
+  · rintro ⟨more, hp, -⟩
+    exact ⟨more, hp⟩
+  · rintro ⟨more, hp⟩
+    refine ⟨more, hp, ?_⟩
+    cases more with
+    | nil => exact .inl ⟨rfl, rfl⟩
+    | cons c more' => exact .inr ⟨c, more', rfl, List.nil_prefix⟩
+
+/-- Bytes that decode to the characters `cs`, then to the first bytes of a character, begin a UTF-8 text whose
+characters `P` holds of exactly when a character whose bytes those begin, and some characters after it, make one after
+`cs`. -/
+theorem beginsAs_pending {P : List Char → Prop} {p : ByteArray} {cs : List Char} {u : Utf8.State}
+    (h : Utf8.decode p.data.toList = some (cs, u)) (hu : u ≠ .idle) :
+    BeginsAs P p ↔ ∃ c, u.Allows c ∧ ∃ more, P (cs ++ c :: more) := by
+  rw [beginsAs_iff h]
+  constructor
+  · rintro ⟨more, hp, ⟨-, h'⟩ | ⟨c, more', rfl, hc⟩⟩
+    · exact absurd h' hu
+    · exact ⟨c, hc, more', hp⟩
+  · rintro ⟨c, hc, more, hp⟩
+    exact ⟨c :: more, hp, .inr ⟨c, more, rfl, hc⟩⟩
+
 private theorem begins_iff (d : Nat) (p : ByteArray) :
     Begins d p ↔
       ∃ cs u s, Utf8.decode p.data.toList = some (cs, u) ∧ Scan.run (Scan.start d) cs = some s ∧
         s.allows u = true := by
-  simp only [Begins, holds_iff]
+  have hb : Begins d p ↔ BeginsAs (fun cs => ∃ v, Rfc8259.Strict cs v ∧ v.depth ≤ d) p := by
+    simp only [Begins, BeginsAs, Holds, Rfc8259.text_iff_strict]
+    exact ⟨fun ⟨rest, v, ⟨s, hs, ht⟩, hd⟩ => ⟨rest, s, hs, v, ht, hd⟩,
+      fun ⟨rest, s, hs, v, ht, hd⟩ => ⟨rest, v, ⟨s, hs, ht⟩, hd⟩⟩
+  rw [hb]
   constructor
-  · rintro ⟨rest, v, ⟨cs', hstr, htext⟩, hdepth⟩
+  · intro h
+    obtain ⟨rest, s, hs, -⟩ := id h
     obtain ⟨⟨cs, u⟩, hdec⟩ : ∃ t, Utf8.decode p.data.toList = some t :=
-      Option.isSome_iff_exists.mp ((Utf8.decode_isSome_iff_fromUTF8 p).mpr ⟨rest, _, hstr⟩)
-    have e₂ := Utf8.fromUTF8?_eq_some_iff.mp hstr
-    rw [String.toList_ofList, ByteArray.data_append, Array.toList_append, Utf8.decode_eq hdec, List.append_assoc] at e₂
-    obtain ⟨more, rfl, -⟩ := Utf8.encode_append_inj e₂
-    have hext := (Utf8.decode_extend_fromUTF8 hdec more).mp ⟨rest, hstr⟩
-    obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp ((Scan.alive_run d cs).mpr ⟨more, v, htext, hdepth⟩)
-    refine ⟨cs, u, s, hdec, hs, ?_⟩
-    by_cases hu : u = .idle
-    · subst hu; rfl
-    · rcases hext with ⟨-, h⟩ | ⟨c, more', rfl, hc⟩
-      · exact absurd h hu
-      · have halive := (Scan.alive_run d (cs ++ [c])).mpr ⟨more', v, by simpa using htext, hdepth⟩
-        rw [run_append_char, hs, Option.bind_some] at halive
-        exact (state_allows hdec hu s).mpr ⟨c, hc, halive⟩
-  · rintro ⟨cs, u, s, hdec, hs, hw⟩
+      Option.isSome_iff_exists.mp ((Utf8.decode_isSome_iff_fromUTF8 p).mpr ⟨rest, s, hs⟩)
     by_cases hu : u = .idle
     · subst hu
-      obtain ⟨more, v, htext, hdepth⟩ := (Scan.alive_run d cs).mp (by rw [hs]; rfl)
-      obtain ⟨rest, hrest⟩ := (Utf8.decode_extend_fromUTF8 hdec more).mpr (by
-        cases more with
-        | nil => exact .inl ⟨rfl, rfl⟩
-        | cons c more' => exact .inr ⟨c, more', rfl, List.nil_prefix⟩)
-      exact ⟨rest, v, ⟨_, hrest, htext⟩, hdepth⟩
-    · obtain ⟨c, hc, hstep⟩ := (state_allows hdec hu s).mp hw
-      obtain ⟨s', hs'⟩ := Option.isSome_iff_exists.mp hstep
-      have hrun : Scan.run (Scan.start d) (cs ++ [c]) = some s' := by
-        rw [run_append_char, hs, Option.bind_some, hs']
-      obtain ⟨more, v, htext, hdepth⟩ := (Scan.alive_run d (cs ++ [c])).mp (by rw [hrun]; rfl)
-      obtain ⟨rest, hrest⟩ := (Utf8.decode_extend_fromUTF8 hdec (c :: more)).mpr (.inr ⟨c, more, rfl, hc⟩)
-      exact ⟨rest, v, ⟨_, hrest, by simpa using htext⟩, hdepth⟩
+      obtain ⟨more, v, ht, hd⟩ := (beginsAs_idle hdec).mp h
+      obtain ⟨st, hst⟩ := Option.isSome_iff_exists.mp ((Scan.alive_run d cs).mpr ⟨more, v, ht, hd⟩)
+      exact ⟨cs, .idle, st, hdec, hst, rfl⟩
+    · obtain ⟨c, hc, more, v, ht, hd⟩ := (beginsAs_pending hdec hu).mp h
+      obtain ⟨st, hst⟩ := Option.isSome_iff_exists.mp ((Scan.alive_run d cs).mpr ⟨c :: more, v, ht, hd⟩)
+      have halive := (Scan.alive_run d (cs ++ [c])).mpr ⟨more, v, by simpa using ht, hd⟩
+      rw [run_append_char, hst, Option.bind_some] at halive
+      exact ⟨cs, u, st, hdec, hst, (state_allows hdec hu st).mpr ⟨c, hc, halive⟩⟩
+  · rintro ⟨cs, u, st, hdec, hst, hw⟩
+    by_cases hu : u = .idle
+    · subst hu
+      exact (beginsAs_idle hdec).mpr ((Scan.alive_run d cs).mp (by rw [hst]; rfl))
+    · obtain ⟨c, hc, hstep⟩ := (state_allows hdec hu st).mp hw
+      obtain ⟨st', hst'⟩ := Option.isSome_iff_exists.mp hstep
+      have hrun : Scan.run (Scan.start d) (cs ++ [c]) = some st' := by
+        rw [run_append_char, hst, Option.bind_some, hst']
+      obtain ⟨more, v, ht, hd⟩ := (Scan.alive_run d (cs ++ [c])).mp (by rw [hrun]; rfl)
+      exact (beginsAs_pending hdec hu).mpr ⟨c, hc, more, v, by simpa using ht, hd⟩
 
 theorem read_begins (maxDepth : Nat) (p : ByteArray) :
     (∃ s, p.data.toList.foldlM (Value.reader maxDepth).step (Value.reader maxDepth).start = .ok s) ↔
@@ -349,54 +391,81 @@ private theorem fold_error (d : Nat) (p : List UInt8) (e : ReadError)
         rw [h'] at hr
         cases hr
 
-private theorem Reader.step_message {offset : Nat} {u : Utf8.State} {s : Scan.State} {x : UInt8} {e : ReadError}
-    (h : Reader.step ⟨offset, u, s⟩ x = .error e) :
-    e.message = if (Utf8.step u x).isSome then "no JSON text within the depth limit goes on with this character"
-      else "not UTF-8" := by
+/-- Why the reader refuses a byte: for the decoder's reason, when the decoder refuses it; else for the scanner's, for
+the characters past ASCII that the decoder may go on to make, when the byte begins or goes on with one; else for the
+character that the byte ends. -/
+private theorem Reader.step_refusal {n : Nat} {u : Utf8.State} {s : Scan.State} {x : UInt8} {e : ReadError}
+    (h : Reader.step ⟨n, u, s⟩ x = .error e) :
+    (Utf8.step u x = none ∧ e.message = u.refusal.message) ∨
+      (∃ bytes lo hi r, Utf8.step u x = some (.pending bytes lo hi r, none) ∧ Scan.stepRange s lo hi = false ∧
+        e.message = (Scan.refusalRange s).message) ∨
+      ∃ c, Utf8.step u x = some (.idle, some c) ∧ Scan.step s c = none ∧ e.message = (Scan.refusal s c).message := by
   unfold Reader.step at h
   dsimp only at h
   split at h
-  · next hu => cases h; rw [hu]; rfl
   · next hu =>
+    cases h
+    exact .inl ⟨hu, rfl⟩
+  · next u' hu =>
     split at h
     · cases h
-    · cases h; rw [hu]; rfl
-  · next hu =>
-    split at h
-    · cases h
-    · cases h; rw [hu]; rfl
-
-/-- The steps refuse a byte as not UTF-8 when the decoder refuses the bytes through it, and else as no JSON text
-going on with it. -/
-theorem fold_error_message (d : Nat) (p : List UInt8) (e : ReadError)
-    (h : p.foldlM Reader.step (Reader.start d) = .error e) :
-    e.message = if (Utf8.decode (p.take (e.offset + 1))).isSome then
-      "no JSON text within the depth limit goes on with this character" else "not UTF-8" := by
-  suffices ∀ l : List UInt8, l.reverse.foldlM Reader.step (Reader.start d) = .error e →
-      e.message = if (Utf8.decode (l.reverse.take (e.offset + 1))).isSome then
-        "no JSON text within the depth limit goes on with this character" else "not UTF-8" by
-    have := this p.reverse (by rw [List.reverse_reverse]; exact h)
-    rwa [List.reverse_reverse] at this
-  intro l
-  induction l with
-  | nil => intro h; cases h
-  | cons x l ih =>
-    intro h
-    rw [List.reverse_cons, foldlM_snoc] at h
-    cases hq : l.reverse.foldlM Reader.step (Reader.start d) with
-    | error e' =>
-      rw [hq] at h
+    · next hw =>
       cases h
-      obtain ⟨hlt, -, -⟩ := fold_error _ _ _ hq
-      rw [ih hq, List.reverse_cons, List.take_append_of_le_length (by omega)]
-    | ok r₀ =>
-      rw [hq] at h
-      have h' : Reader.step r₀ x = .error e := h
-      have he := Reader.step_error h'
-      obtain ⟨cs, u, s, hd, -, -, rfl⟩ := (fold_covers d _ r₀).mp hq
-      simp only at he
-      rw [Reader.step_message h', List.reverse_cons, he, List.take_of_length_le (by simp), Utf8.decode_append, hd]
-      simp only [Utf8.push, Option.isSome_map]
+      cases u' with
+      | idle => exact absurd rfl (utf8_step_pending hu)
+      | pending bytes lo hi r => exact .inr (.inl ⟨bytes, lo, hi, r, hu, by simpa [Scan.State.allows] using hw, rfl⟩)
+  · next u' c hu =>
+    split at h
+    · cases h
+    · next hs =>
+      cases h
+      obtain rfl := utf8_step_char hu
+      exact .inr (.inr ⟨c, hu, hs, rfl⟩)
+
+/-- Where and why the steps refuse bytes: at a byte after the bytes before it, which decode to characters that the
+scanner takes, and to the decoder's state; for the decoder's reason, when the decoder refuses the byte; else for the
+scanner's, for the characters past ASCII that the decoder may go on to make, when the byte begins or goes on with one;
+else for the character that the byte ends. -/
+theorem fold_refusal (d : Nat) (p : List UInt8) (e : ReadError)
+    (h : p.foldlM Reader.step (Reader.start d) = .error e) :
+    e.offset < p.length ∧ ∃ x cs u s, p.take (e.offset + 1) = p.take e.offset ++ [x] ∧
+      Utf8.decode (p.take e.offset) = some (cs, u) ∧ Scan.run (Scan.start d) cs = some s ∧
+      ((Utf8.step u x = none ∧ e.message = u.refusal.message) ∨
+        (∃ bytes lo hi r, Utf8.step u x = some (.pending bytes lo hi r, none) ∧ Scan.stepRange s lo hi = false ∧
+          e.message = (Scan.refusalRange s).message) ∨
+        ∃ c, Utf8.step u x = some (.idle, some c) ∧ Scan.step s c = none ∧
+          e.message = (Scan.refusal s c).message) := by
+  obtain ⟨hlt, ⟨r, hr⟩, hno⟩ := fold_error d p e h
+  obtain ⟨cs, u, s, hd, hs, -, rfl⟩ := (fold_covers d _ r).mp hr
+  have htake : p.take (e.offset + 1) = p.take e.offset ++ [p[e.offset]] := List.take_succ_eq_append_getElem hlt
+  refine ⟨hlt, p[e.offset], cs, u, s, htake, hd, hs, ?_⟩
+  have hfold : p.foldlM Reader.step (Reader.start d) =
+      Reader.step ⟨(p.take e.offset).length, u, s⟩ p[e.offset] >>= (p.drop (e.offset + 1)).foldlM Reader.step := by
+    conv => lhs; rw [← List.take_append_drop (e.offset + 1) p]
+    rw [List.foldlM_append, htake, foldlM_snoc, hr]
+    rfl
+  cases hstep : Reader.step ⟨(p.take e.offset).length, u, s⟩ p[e.offset] with
+  | ok r' => exact absurd ⟨r', by rw [htake, foldlM_snoc, hr]; exact hstep⟩ hno
+  | error e' =>
+    rw [hfold, hstep] at h
+    cases h
+    exact Reader.step_refusal hstep
+
+/-- Why the reader refuses at the end of the bytes, after its steps on all of them: as the text ending early when the
+decoder ends them outside a character, else as ending inside one. -/
+theorem finish_refusal (d : Nat) (p : List UInt8) (r : Reader) (e : ReadError)
+    (hf : p.foldlM Reader.step (Reader.start d) = .ok r) (h : Reader.finish r = .error e) :
+    e.offset = p.length ∧ ∃ cs u, Utf8.decode p = some (cs, u) ∧
+      ((u = .idle ∧ e.message = Refusal.early.message) ∨ (u ≠ .idle ∧ e.message = Refusal.inside.message)) := by
+  obtain ⟨cs, u, s, hd, -, -, rfl⟩ := (fold_covers d p r).mp hf
+  unfold Reader.finish at h
+  dsimp only at h
+  split at h
+  · cases h
+  · cases h
+    exact ⟨rfl, cs, .idle, hd, .inl ⟨rfl, rfl⟩⟩
+  · cases h
+    exact ⟨rfl, cs, _, hd, .inr ⟨nofun, rfl⟩⟩
 
 private theorem take_extract (b : ByteArray) (k : Nat) : (b.extract 0 k).data.toList = b.data.toList.take k := by
   simp [ByteArray.data_extract, List.extract_eq_take_drop]
@@ -447,7 +516,9 @@ private theorem read_ok (d : Nat) (b : ByteArray) (v : Value) :
       rw [hs, Option.bind_some] at hfin
       exact ⟨rfl, hfin⟩
 
-private theorem decode_idle_iff (b : ByteArray) (cs : List Char) :
+/-- The decoder ends bytes outside a character, with the characters `cs`, exactly when the bytes are the UTF-8 text
+of `cs`. -/
+theorem decode_idle_iff (b : ByteArray) (cs : List Char) :
     Utf8.decode b.data.toList = some (cs, .idle) ↔ String.fromUTF8? b = some (String.ofList cs) := by
   constructor
   · intro h
@@ -500,19 +571,6 @@ private theorem not_begins_close (d : Nat) : ¬ Begins d ⟨#[93]⟩ := by
 private theorem not_holds_close (v : Value) : ¬ Holds ⟨#[93]⟩ v := fun h =>
   not_begins_close v.depth ⟨.empty, v, by simpa using h, Nat.le_refl _⟩
 
-private theorem holds_one : Holds ⟨#[49]⟩ (.integer 1) := by
-  refine ⟨"1", by decide, ?_⟩
-  refine Rfc8259.text_iff_strict.mpr ⟨[], ['1'], [], rfl, by simp [Rfc8259.Ws], .number ?_, by simp [Rfc8259.Ws]⟩
-  refine ⟨false, ['1'], [], [], none, none, rfl, ⟨⟨by simp, by decide⟩, by simp⟩, .none, .none, ?_⟩
-  simp [Rfc8259.numberOf, Rfc8259.digitsValue_eq, Nat.ofDigitChars_cons, Nat.ofDigitChars_nil]
-
-private theorem begins_one (d : Nat) : Begins d ⟨#[49]⟩ :=
-  ⟨.empty, .integer 1, by simpa using holds_one, by simp [Value.depth]⟩
-
-/-- The text `1` reads as the integer 1 under any bound, an example for the kills of what reads it. -/
-theorem read_one (d : Nat) : (Value.reader d).run ⟨#[49]⟩ = .ok (.integer 1) :=
-  (read_text d _ _).mpr ⟨holds_one, by simp [Value.depth]⟩
-
 /-- A reader that takes every byte and reads any bytes as null. -/
 private def constant : ByteReader.{0} ReadError Value :=
   { State := Unit, start := (), step := fun r _ => .ok r, finish := fun _ => .ok .null }
@@ -551,6 +609,8 @@ theorem read_refuses (maxDepth : Nat) (b : ByteArray) (e : ReadError) (h : (Valu
       simp only at h'
       split at h'
       · cases h'
+      · cases h'
+        exact hsize.symm
       · cases h'
         exact hsize.symm
     refine ⟨by omega, ?_, fun hlt => absurd hlt (by omega)⟩

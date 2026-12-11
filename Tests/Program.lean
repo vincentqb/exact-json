@@ -56,18 +56,17 @@ def doubled (s : String) : Nat → String
   | 0 => s
   | k + 1 => let t := doubled s k; t ++ t
 
-/-- Why `exactjson` refuses a character that no JSON text goes on with, at `offset`. -/
-def refusedAt (offset : Nat) : String :=
-  s!"at byte {offset}: no JSON text within the depth limit goes on with this character"
+/-- Why `exactjson` refuses a byte that no JSON text goes on with, at `offset`. -/
+def refusedAt (offset : Nat) : String := s!"at byte {offset}: no JSON text goes on with this byte"
 
 /-- The depth of the value of a JSON text that `exactjson` wrote. -/
 def depthOf (text : String) : Option Nat := ((Value.reader 100000).run text.toUTF8).toOption.map Value.depth
 
 /-! ## JSON -/
 
-/-- `exactjson` numbers the parts that have no value, by their place among all parts, and returns 1 when there is
-one; it returns 0 when every part has a value, an empty input among them; with arguments that name no mode, it writes
-its usage and returns 2. -/
+/-- `exactjson` numbers the parts that have no value, by their place among all parts, says why each has none, and
+returns 1 when there is one; it returns 0 when every part has a value, an empty input among them; with arguments
+that name no mode, it writes its usage and returns 2. -/
 def partsNumbered (exe : String) : IO Unit := do
   let r ← run exe [] "1\nx\n3\n[\n4".toUTF8
   expect (r.out == "1\n3\n") s!"lines: written {r.out}"
@@ -80,6 +79,13 @@ def partsNumbered (exe : String) : IO Unit := do
   let r ← run exe [] "{\n  \"a\": [1,\n}\n".toUTF8
   expect (r.out == "" && r.err == s!"exactjson: part 1: {refusedAt 13}\n" && r.code == 1)
     s!"text: written {r.out}, reported {r.err}, returned {r.code}"
+  let r ← run exe [] ("1\n{\"a\": 1, \"a\": 2}\n" ++ copies 1001 "[" ++ copies 1001 "]" ++ "\n").toUTF8
+  expect (r.out == "1\n" && r.err == "exactjson: part 2: at byte 11: the table already has this name\n\
+    exactjson: part 3: at byte 1000: values nested deeper than 1000 are refused\n" && r.code == 1)
+    s!"a name repeated, and a value 1001 deep: written {r.out}, reported {r.err}, returned {r.code}"
+  let r ← run exe [] ⟨#[0x31, 0x0a, 0x22, 0xc3, 0x0a]⟩
+  expect (r.out == "1\n" && r.err == "exactjson: part 2: at byte 2: not UTF-8: the text ends inside a character\n" &&
+    r.code == 1) s!"a line that ends inside a character: written {r.out}, reported {r.err}, returned {r.code}"
   let r ← run exe [] "{\n  \"b\": 1,\n  \"a\": 2\n}\n".toUTF8
   expect (r.out == "{\"a\":2,\"b\":1}\n" && r.err == "" && r.code == 0)
     s!"text: written {r.out}, reported {r.err}, returned {r.code}"

@@ -13,12 +13,12 @@ namespace Scan
 open Rfc8259 (Ws Digits Whole Fraction Exponent Chars Str Number Val Elements Pairs Strict hexValue? hex4? unescape?
   digitsValue numberOf)
 
-@[simp] private theorem run_nil (st : State) : run st [] = some st := rfl
+@[simp] theorem run_nil (st : State) : run st [] = some st := rfl
 
-private theorem run_cons (st : State) (c : Char) (cs : List Char) : run st (c :: cs) = (step st c).bind (run · cs) := by
+theorem run_cons (st : State) (c : Char) (cs : List Char) : run st (c :: cs) = (step st c).bind (run · cs) := by
   simp [run, List.foldlM_cons]
 
-private theorem run_append (st : State) (xs ys : List Char) : run st (xs ++ ys) = (run st xs).bind (run · ys) := by
+theorem run_append (st : State) (xs ys : List Char) : run st (xs ++ ys) = (run st xs).bind (run · ys) := by
   simp [run, List.foldlM_append]
 
 @[simp] private theorem deliver_mode (st : State) (m : Mode) (v : Value) :
@@ -34,7 +34,7 @@ private theorem run_append (st : State) (xs ys : List Char) : run st (xs ++ ys) 
   | nil => rfl
   | cons f fs => cases f <;> rfl
 
-@[simp] private theorem mode_deliver (st : State) (v : Value) : (deliver st v).mode = .after := by
+@[simp] theorem mode_deliver (st : State) (v : Value) : (deliver st v).mode = .after := by
   rcases st with ⟨b, fs, r, m⟩
   cases fs with
   | nil => rfl
@@ -49,13 +49,13 @@ private theorem run_append (st : State) (xs ys : List Char) : run st (xs ++ ys) 
 private theorem gap_ws {c : Char} : gap c = true ↔ c = ' ' ∨ c = '\t' ∨ c = '\n' ∨ c = '\r' := by
   simp [gap, or_assoc]
 
-@[simp] private theorem gap_eq_false {c : Char} (h : (c == ' ' || c == '\t' || c == '\n' || c == '\r') = false) :
+@[simp] theorem gap_eq_false {c : Char} (h : (c == ' ' || c == '\t' || c == '\n' || c == '\r') = false) :
     gap c = false := h
 
-private theorem gap_iff {w : List Char} : Ws w ↔ ∀ c ∈ w, gap c = true := by
+theorem gap_iff {w : List Char} : Ws w ↔ ∀ c ∈ w, gap c = true := by
   simp only [Ws, gap_ws]
 
-private theorem gap_nil : Ws [] := gap_iff.mpr (by simp)
+theorem gap_nil : Ws [] := gap_iff.mpr (by simp)
 
 private theorem gap_append {a b : List Char} (ha : Ws a) (hb : Ws b) : Ws (a ++ b) :=
   gap_iff.mpr fun c hc => (List.mem_append.mp hc).elim (gap_iff.mp ha c) (gap_iff.mp hb c)
@@ -63,7 +63,7 @@ private theorem gap_append {a b : List Char} (ha : Ws a) (hb : Ws b) : Ws (a ++ 
 private theorem gap_snoc {a : List Char} (ha : Ws a) {c : Char} (hc : gap c = true) : Ws (a ++ [c]) :=
   gap_append ha (gap_iff.mpr (by simpa using hc))
 
-private theorem gap_number {c : Char} (h : gap c = true) : isNumberChar c = false := by
+theorem gap_number {c : Char} (h : gap c = true) : isNumberChar c = false := by
   rcases gap_ws.mp h with rfl | rfl | rfl | rfl <;> rfl
 
 private theorem step_gap {st : State} {c : Char} (hc : gap c = true)
@@ -99,11 +99,11 @@ private theorem flush_sep {st₁ st₂ : State} (h : flush st₁ = some st₂) {
   | nil => exact run_flush h hc
   | cons x a => exact run_flush h (gap_number ((gap_iff.mp ha) x List.mem_cons_self))
 
-private theorem run_word (st : State) (hm : st.mode = .value) (w : Word) :
+theorem run_word (st : State) (hm : st.mode = .value) (w : Word) :
     run st w.chars = some (deliver st w.value) := by
   cases w <;> simp [Word.chars, run_cons, step, hm, stepValue, startValue, stepLiteral, Word.value]
 
-private def KeyMem (keys : Std.TreeSet String compare) (ks : List String) : Prop :=
+@[expose] def KeyMem (keys : Std.TreeSet String compare) (ks : List String) : Prop :=
   ∀ k, keys.contains k = true ↔ k ∈ ks
 
 private theorem keyMem_empty : KeyMem {} [] := by
@@ -137,7 +137,7 @@ private theorem hexValue_lt {c : Char} {h : Nat} (hh : hexValue? c = some h) : h
         omega
       · cases hh
 
-private theorem hex4_some {a b c d : Char} {u : Nat} (h : hex4? a b c d = some u) :
+theorem hex4_some {a b c d : Char} {u : Nat} (h : hex4? a b c d = some u) :
     ∃ ha hb hc hd, hexValue? a = some ha ∧ hexValue? b = some hb ∧ hexValue? c = some hc ∧ hexValue? d = some hd ∧
       u = ha * 4096 + hb * 256 + hc * 16 + hd := by
   unfold hex4? at h
@@ -201,7 +201,7 @@ private theorem push_ofList (acc : String) (c : Char) (l : List Char) :
     acc.push c ++ String.ofList l = acc ++ String.ofList (c :: l) :=
   String.toList_inj.mp (by simp)
 
-private theorem chars_run : ∀ {t held : List Char}, Chars t held → ∀ (st : State) (key : Bool) (acc : String),
+theorem chars_run : ∀ {t held : List Char}, Chars t held → ∀ (st : State) (key : Bool) (acc : String),
     run { st with mode := .string key acc .none } t =
       some { st with mode := .string key (acc ++ String.ofList held) .none }
   | _, _, .nil, st, key, acc => by
@@ -278,7 +278,7 @@ private theorem digit_ne {c d : Char} (hc : c.isDigit = true) (hd : d.isDigit = 
 
 /-- The scanner's number on lists, the model that its proofs are about: `Num` with the digits read so far as lists,
 the last first. -/
-private structure NumL where
+structure NumL where
   negative : Bool
   whole : List Char
   fraction : Option (List Char)
@@ -319,7 +319,7 @@ private def NumL.value (n : NumL) : Value :=
     (n.power.map fun ds => if n.minus then -(digitsValue ds.reverse : Int) else (digitsValue ds.reverse : Int))
 
 /-- The scanner's number that `n` stands for: its digits pushed. -/
-private def NumL.acc (n : NumL) : Num :=
+@[expose] def NumL.acc (n : NumL) : Num :=
   ⟨n.negative, DigitAcc.ofDigits (n.whole.reverse ++ (n.fraction.map List.reverse).getD []),
     n.fraction.map List.length, n.minus, n.power.map fun ds => DigitAcc.ofDigits ds.reverse, n.phase⟩
 
@@ -506,7 +506,7 @@ private theorem run_exponent (st : State) {negative : Bool} {wr : List Char} {fr
     simp only [Option.bind_some]
     exact run_power st true hds
 
-private theorem num_run {st : State} {cs : List Char} {v : Value} (h : Number cs v) (hm : st.mode = .value) :
+theorem num_run {st : State} {cs : List Char} {v : Value} (h : Number cs v) (hm : st.mode = .value) :
     ∃ st₁, run st cs = some st₁ ∧ flush st₁ = some (deliver st v) := by
   obtain ⟨negative, w, f, e, fr, ex, rfl, hw, hf, he, rfl⟩ := h
   obtain ⟨p, hp, h1⟩ := run_whole st hm negative hw
@@ -822,7 +822,7 @@ private theorem pairs_run : ∀ {cs : List Char} {ms : List (String × Value)}, 
 
 end
 
-private theorem text_run {d : Nat} {cs : List Char} {v : Value} (h : Strict cs v) (hd : v.depth ≤ d) :
+theorem text_run {d : Nat} {cs : List Char} {v : Value} (h : Strict cs v) (hd : v.depth ≤ d) :
     (run (start d) cs).bind finish = some v := by
   obtain ⟨a, b, c, rfl, ha, hb, hc⟩ := h
   rw [run_append, run_append, run_gap (Or.inl rfl) ha]
@@ -845,9 +845,9 @@ private theorem chars_append : ∀ {t held : List Char}, Chars t held → ∀ {t
   | _, _, .unicode hu hr ht, _, _, h => .unicode hu hr (chars_append ht h)
   | _, _, .surrogates hh h1 h2 hl h3 h4 ht, _, _, h => .surrogates hh h1 h2 hl h3 h4 (chars_append ht h)
 
-private def hexOf (ds : List Char) : Option Nat := ds.foldlM (fun acc c => (hexValue? c).map (acc * 16 + ·)) 0
+@[expose] def hexOf (ds : List Char) : Option Nat := ds.foldlM (fun acc c => (hexValue? c).map (acc * 16 + ·)) 0
 
-private def StrPre (tok : List Char) (held : String) : Escape → Prop
+@[expose] def StrPre (tok : List Char) (held : String) : Escape → Prop
   | .none => Chars tok held.toList
   | .backslash => ∃ t, tok = t ++ ['\\'] ∧ Chars t held.toList
   | .unicode n code => ∃ t ds, tok = t ++ '\\' :: 'u' :: ds ∧ Chars t held.toList ∧ hexOf ds = some code ∧
@@ -860,15 +860,15 @@ private def StrPre (tok : List Char) (held : String) : Escape → Prop
       hexOf ds = some h ∧ ds.length = 4 ∧ 0xD800 ≤ h ∧ h < 0xDC00 ∧ hexOf ds' = some code ∧ ds'.length = n ∧ n < 4 ∧
       (n = 1 → code = 0xD) ∧ (n = 2 → 0xDC ≤ code ∧ code ≤ 0xDF) ∧ (n = 3 → 0xDC ≤ code / 16 ∧ code / 16 ≤ 0xDF)
 
-private def fracText : Option (List Char) → List Char
+@[expose] def fracText : Option (List Char) → List Char
   | none => []
   | some f => '.' :: f.reverse
 
-private def FracOk : Option (List Char) → Prop
+@[expose] def FracOk : Option (List Char) → Prop
   | none => True
   | some f => Digits f.reverse
 
-private def NumPreL (tok : List Char) (n : NumL) : Prop :=
+@[expose] def NumPreL (tok : List Char) (n : NumL) : Prop :=
   ∃ body, tok = (if n.negative then ['-'] else []) ++ body ∧
     match n.phase with
     | .minus => body = [] ∧ n.negative = true ∧ n.fraction = none ∧ n.power = none ∧ n.minus = false
@@ -891,7 +891,7 @@ private def NumPreL (tok : List Char) (n : NumL) : Prop :=
 
 /-- What the scanner's number `n` holds after the characters `tok` of a number: what one on lists that it stands for
 holds. -/
-private def NumPre (tok : List Char) (n : Num) : Prop := ∃ nl : NumL, nl.acc = n ∧ NumPreL tok nl
+@[expose] def NumPre (tok : List Char) (n : Num) : Prop := ∃ nl : NumL, nl.acc = n ∧ NumPreL tok nl
 
 private theorem numPreL_ok {tok : List Char} {n : NumL} (h : NumPreL tok n) : n.Ok := by
   obtain ⟨body, -, hph⟩ := h
@@ -904,7 +904,7 @@ private theorem numPreL_ok {tok : List Char} {n : NumL} (h : NumPreL tok n) : n.
   · obtain ⟨f, hf, -⟩ := hph
     simp [hf]
 
-private theorem hexOf_snoc (ds : List Char) (c : Char) :
+theorem hexOf_snoc (ds : List Char) (c : Char) :
     hexOf (ds ++ [c]) = (hexOf ds).bind fun acc => (hexValue? c).map (acc * 16 + ·) := by
   simp only [hexOf, List.foldlM_append, List.foldlM_cons, List.foldlM_nil]
   cases List.foldlM (fun acc c => (hexValue? c).map (acc * 16 + ·)) 0 ds with
@@ -938,11 +938,11 @@ private theorem hexOf_lt {ds : List Char} {code : Nat} (h : hexOf ds = some code
   have := foldl_hex_lt ds 0 code h
   simpa using this
 
-private theorem four_of_length {ds : List Char} (h : ds.length = 4) : ∃ a b c d, ds = [a, b, c, d] := by
+theorem four_of_length {ds : List Char} (h : ds.length = 4) : ∃ a b c d, ds = [a, b, c, d] := by
   match ds, h with
   | [a, b, c, d], _ => exact ⟨a, b, c, d, rfl⟩
 
-private theorem hex4_of_hexOf {a b c d : Char} {u : Nat} (h : hexOf
+theorem hex4_of_hexOf {a b c d : Char} {u : Nat} (h : hexOf
     [a, b, c, d] = some u) : hex4? a b c d = some u := by
   simp only [hexOf, List.foldlM_cons, List.foldlM_nil] at h
   unfold hex4?
@@ -1327,39 +1327,39 @@ private theorem depth_number {cs : List Char} {v : Value} (h : Number cs v) : v.
   obtain ⟨_, _, _, _, fraction, exponent, -, -, -, -, rfl⟩ := h
   cases fraction <;> cases exponent <;> rfl
 
-private def ItemPos (items : List Value) (t : List Char) : Prop :=
+@[expose] def ItemPos (items : List Value) (t : List Char) : Prop :=
   (items = [] ∧ ∃ a, t = '[' :: a ∧ Ws a) ∨
     ∃ a es b c, t = '[' :: a ++ es ++ b ++ ',' :: c ∧ Ws a ∧ Elements es items.reverse ∧ Ws b ∧ Ws c
 
-private def ItemsAfter (items : List Value) (t : List Char) : Prop :=
+@[expose] def ItemsAfter (items : List Value) (t : List Char) : Prop :=
   ∃ a es b, t = '[' :: a ++ es ++ b ∧ Ws a ∧ Elements es items.reverse ∧ Ws b
 
-private def KeyPos (ms : List (String × Value)) (t : List Char) : Prop :=
+@[expose] def KeyPos (ms : List (String × Value)) (t : List Char) : Prop :=
   (ms = [] ∧ ∃ a, t = '{' :: a ∧ Ws a) ∨
     ∃ a mt b c, t = '{' :: a ++ mt ++ b ++ ',' :: c ∧ Ws a ∧ Pairs mt ms.reverse ∧ Ws b ∧ Ws c
 
-private def ColonPos (ms : List (String × Value)) (key : String) (t : List Char) : Prop :=
+@[expose] def ColonPos (ms : List (String × Value)) (key : String) (t : List Char) : Prop :=
   ∃ t₀ k b, t = t₀ ++ k ++ b ∧ KeyPos ms t₀ ∧ Str k key ∧ Ws b
 
-private def MemberPos (ms : List (String × Value)) (key : String) (t : List Char) : Prop :=
+@[expose] def MemberPos (ms : List (String × Value)) (key : String) (t : List Char) : Prop :=
   ∃ t₀ c, t = t₀ ++ ':' :: c ∧ ColonPos ms key t₀ ∧ Ws c
 
-private def PairsAfter (ms : List (String × Value)) (t : List Char) : Prop :=
+@[expose] def PairsAfter (ms : List (String × Value)) (t : List Char) : Prop :=
   ∃ a mt b, t = '{' :: a ++ mt ++ b ∧ Ws a ∧ Pairs mt ms.reverse ∧ Ws b
 
-private def ItemsOk (budget n : Nat) (items : List Value) : Prop := ∀ x ∈ items, x.depth + n + 1 ≤ budget
+@[expose] def ItemsOk (budget n : Nat) (items : List Value) : Prop := ∀ x ∈ items, x.depth + n + 1 ≤ budget
 
-private def MembersOk (budget n : Nat) (ms : List (String × Value)) : Prop :=
+@[expose] def MembersOk (budget n : Nat) (ms : List (String × Value)) : Prop :=
   (∀ x ∈ ms, x.2.depth + n + 1 ≤ budget) ∧ (ms.reverse.map (·.1)).Nodup
 
-private def Outer (budget : Nat) : List Frame → Option Value → List Char → Prop
+@[expose] def Outer (budget : Nat) : List Frame → Option Value → List Char → Prop
   | [], r, t => r = none ∧ Ws t
   | .array items :: fs, r, t => ∃ t₁ t₂, t = t₁ ++ t₂ ∧ Outer budget fs r t₁ ∧ ItemsOk budget fs.length items ∧
       ItemPos items t₂
   | .table ms keys key :: fs, r, t => ∃ t₁ t₂, t = t₁ ++ t₂ ∧ Outer budget fs r t₁ ∧
       MembersOk budget fs.length ms ∧ key ∉ ms.map (·.1) ∧ KeyMem keys (key :: ms.map (·.1)) ∧ MemberPos ms key t₂
 
-private def Inv (cs : List Char) (st : State) : Prop :=
+@[expose] def Inv (cs : List Char) (st : State) : Prop :=
   match st.mode, st.frames with
   | .value, fs => Outer (st.budget + fs.length) fs st.result cs
   | .literal w k, fs => ∃ pre, cs = pre ++ w.chars.take k ∧ 0 < k ∧ k < w.chars.length ∧
@@ -1836,7 +1836,7 @@ private theorem step_inv {cs : List Char} {st st' : State} {c : Char} (h : Inv c
   | number n => exact number_inv h hs
   | string key held e => exact string_inv h hs
 
-private theorem run_inv : ∀ {cs pre : List Char} {st st' : State}, Inv pre st → run st cs = some st' →
+theorem run_inv : ∀ {cs pre : List Char} {st st' : State}, Inv pre st → run st cs = some st' →
     Inv (pre ++ cs) st'
   | [], pre, st, st', h, hr => by
     simp at hr
@@ -1851,7 +1851,7 @@ private theorem run_inv : ∀ {cs pre : List Char} {st st' : State}, Inv pre st 
       have := run_inv (step_inv h hs) hr
       simpa using this
 
-private def Bound (st : State) : Nat := st.budget + st.frames.length
+@[expose] def Bound (st : State) : Nat := st.budget + st.frames.length
 
 private theorem bound_closeArray {st st' : State} (h : closeArray st = some st') : Bound st' = Bound st := by
   unfold closeArray at h
@@ -1989,7 +1989,7 @@ private theorem step_bound {st st' : State} {c : Char} (hs : step st c = some st
   · exact bound_stepNumber hs
   · exact bound_stepString hs
 
-private theorem run_bound : ∀ {cs : List Char} {st st' : State}, run st cs = some st' → Bound st' = Bound st
+theorem run_bound : ∀ {cs : List Char} {st st' : State}, run st cs = some st' → Bound st' = Bound st
   | [], st, st', h => by
     simp at h
     subst h
@@ -2046,7 +2046,7 @@ private theorem finish_inv {cs : List Char} {st : State} {v : Value} (h : Inv cs
       | cons f fs => cases f <;> simp [done, deliver] at hf
   | _ => simp [finish, flush, done] at hf
 
-private theorem inv_start (d : Nat) : Inv [] (start d) := ⟨rfl, gap_nil⟩
+theorem inv_start (d : Nat) : Inv [] (start d) := ⟨rfl, gap_nil⟩
 
 theorem finish_run (d : Nat) (cs : List Char) (v : Value) :
     ((run (start d) cs).bind finish) = some v ↔ Strict cs v ∧ v.depth ≤ d := by
@@ -2217,7 +2217,7 @@ private theorem num_complete {b : Nat} {fs : List Frame} {r : Option Value} (n :
     rw [run_cons, step_number (n' := n') rfl hn', Option.bind_some]
     rfl
 
-private def closer : Frame → Char
+@[expose] def closer : Frame → Char
   | .array _ => ']'
   | .table _ _ _ => '}'
 
@@ -2393,7 +2393,7 @@ theorem alive_run (d : Nat) (cs : List Char) :
     | none => simp [hr] at this
     | some st => rfl
 
-private theorem ne_wide {c d : Char} (hc : 0x80 ≤ c.toNat) (hd : d.toNat < 0x80) : c ≠ d := by
+theorem ne_wide {c d : Char} (hc : 0x80 ≤ c.toNat) (hd : d.toNat < 0x80) : c ≠ d := by
   rintro rfl
   omega
 
@@ -2405,7 +2405,7 @@ private theorem isDigit_wide {c : Char} (hc : 0x80 ≤ c.toNat) : c.isDigit = fa
     have : c.toNat ≤ 57 := h.2
     omega
 
-private theorem hexValue_wide {c : Char} (hc : 0x80 ≤ c.toNat) : hexValue? c = none := by
+theorem hexValue_wide {c : Char} (hc : 0x80 ≤ c.toNat) : hexValue? c = none := by
   unfold hexValue?
   have h1 : ¬(c ≤ '9') := fun h => by
     have : c.toNat ≤ 57 := h
@@ -2418,7 +2418,7 @@ private theorem hexValue_wide {c : Char} (hc : 0x80 ≤ c.toNat) : hexValue? c =
     omega
   simp [h1, h2, h3]
 
-private theorem unescape_wide {c : Char} (hc : 0x80 ≤ c.toNat) : unescape? c = none := by
+theorem unescape_wide {c : Char} (hc : 0x80 ≤ c.toNat) : unescape? c = none := by
   cases h : unescape? c with
   | none => rfl
   | some d =>

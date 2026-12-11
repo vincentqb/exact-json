@@ -3,16 +3,19 @@ module
 public import ExactJSON.TextLaws
 
 /-!
-What reading one JSON text gives, from RFC 8259's grammar: the value the bytes hold, or where and why no JSON text
-goes on with them. `reader_run` states that `Value.reader` reads so.
+What reading one JSON text gives, from RFC 8259's grammar: the value the bytes hold, or where reading stops and why.
+`reader_run` states that `Value.reader` reads so.
 -/
 
 @[expose] public section
 
 namespace ExactJSON
 
-/-- The bytes `p` begin a UTF-8 text: some bytes after them make one. -/
-def Utf8Begins (p : ByteArray) : Prop := ∃ rest s, String.fromUTF8? (p ++ rest) = some s
+/-- The bytes `p` begin a UTF-8 text whose characters `P` holds of: some bytes after them make one. -/
+def BeginsAs (P : List Char → Prop) (p : ByteArray) : Prop := ∃ rest s, String.fromUTF8? (p ++ rest) = some s ∧ P s.toList
+
+/-- The bytes `p` begin a UTF-8 text. -/
+abbrev Utf8Begins (p : ByteArray) : Prop := BeginsAs (fun _ => True) p
 
 open Classical in
 /-- How many of the bytes of `b` a JSON text of a value nested at most `maxDepth` deep may begin with: the bytes up
@@ -25,19 +28,62 @@ where
   termination_by b.size - n
   decreasing_by exact Nat.sub_lt_sub_left h.1 (Nat.lt_succ_self n)
 
+/-- Why reading stops where it does. -/
+inductive Refusal where
+  /-- The bytes end, as UTF-8, before a JSON text does. -/
+  | early
+  /-- The bytes end inside the UTF-8 bytes of a character. -/
+  | inside
+  /-- No character's UTF-8 bytes begin with this byte. -/
+  | lead
+  /-- This byte does not go on with the UTF-8 bytes of the character before it. -/
+  | continuation
+  /-- No JSON text, by RFC 8259's grammar, goes on with this byte as UTF-8. -/
+  | grammar
+  /-- JSON texts go on with this byte as UTF-8, but none whose value is nested at most `maxDepth` deep. -/
+  | depth (maxDepth : Nat)
+  /-- This byte ends a name that its object already has. -/
+  | name
+  /-- A surrogate in the string of this byte goes unpaired. -/
+  | surrogate
+  deriving DecidableEq, Repr
+
+/-- What a reader says of why it stops. -/
+def Refusal.message : Refusal → String
+  | .early => "the text ends early"
+  | .inside => "not UTF-8: the text ends inside a character"
+  | .lead => "not UTF-8: no character begins with this byte"
+  | .continuation => "not UTF-8: this byte does not go on with the character before it"
+  | .grammar => "no JSON text goes on with this byte"
+  | .depth maxDepth => s!"values nested deeper than {maxDepth} are refused"
+  | .name => "the table already has this name"
+  | .surrogate => "the string holds an unpaired surrogate"
+
+open Classical in
+/-- Why reading `b` as one JSON text of a value nested at most `maxDepth` deep stops after its first `n` bytes, when a
+JSON text of such a value begins with them and with no more of `b`. At the end of `b`: `early` when `b` is UTF-8, else
+`inside`. Else by the first of these that the byte after them breaks, `p` being the bytes through it:
+- UTF-8: `lead` when the `n` bytes are UTF-8, else `continuation`, when no UTF-8 text begins with `p`;
+- RFC 8259's grammar: `grammar` when no JSON text begins with `p`;
+- the bound: `depth` when a JSON text of a value begins with `p`;
+- names: `name` when a JSON text whose strings pair begins with `p`, so that each such text repeats a name;
+- `surrogate` else: each JSON text that begins with `p` has a string with an unpaired surrogate. -/
+noncomputable def refusal (maxDepth : Nat) (b : ByteArray) (n : Nat) : Refusal :=
+  let p := b.extract 0 (n + 1)
+  if n = b.size then (if (String.fromUTF8? b).isSome then .early else .inside)
+  else if ¬ Utf8Begins p then (if (String.fromUTF8? (b.extract 0 n)).isSome then .lead else .continuation)
+  else if ¬ BeginsAs (fun cs => ∃ t, Rfc8259.Plain cs t) p then .grammar
+  else if BeginsAs (fun cs => ∃ v, Rfc8259.Text cs v) p then .depth maxDepth
+  else if BeginsAs (fun cs => ∃ t, Rfc8259.Plain cs t ∧ Rfc8259.Paired t) p then .name
+  else .surrogate
+
 open Classical in
 /-- What reading `b` as one JSON text of a value nested at most `maxDepth` deep gives: the value that `b` holds, if it
 holds one within the bound; else an error at the end of the longest prefix of `b` that such a text begins with
-(`viable`), which says why: `the text ends early` when that prefix is all of `b`; `not UTF-8` when no UTF-8 text
-begins with that prefix and the byte after it; and else that no such JSON text goes on with the character that the
-byte after it begins or goes on with. -/
+(`viable`), with the message of why reading stops there (`refusal`). -/
 noncomputable def readSpec (maxDepth : Nat) (b : ByteArray) : Except ReadError Value :=
   if h : ∃ v, Holds b v ∧ v.depth ≤ maxDepth then .ok h.choose
-  else
-    let n := viable maxDepth b
-    .error ⟨n, if n = b.size then "the text ends early"
-      else if Utf8Begins (b.extract 0 (n + 1)) then "no JSON text within the depth limit goes on with this character"
-      else "not UTF-8"⟩
+  else .error ⟨viable maxDepth b, (refusal maxDepth b (viable maxDepth b)).message⟩
 
 /-- Bytes hold one value at most. -/
 theorem Holds.unique {b : ByteArray} {v w : Value} (hv : Holds b v) (hw : Holds b w) : v = w := by

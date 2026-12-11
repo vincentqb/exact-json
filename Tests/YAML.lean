@@ -230,9 +230,10 @@ def outside (d : Nat) : String :=
   some s!"at byte 0: {outside 1000}"
 #guard (match read 1 "[[1]]".toUTF8 with | .error e => e.text | .ok _ => "") ==
   s!"at byte 0: {outside 1}"
-#guard why ⟨#[97, 58, 32, 0xFF, 10]⟩ == some "at byte 3: not UTF-8"
-#guard why ⟨#[97, 58, 32, 0xE2, 0x82, 10]⟩ == some "at byte 5: not UTF-8"
-#guard why ⟨#[97, 58, 32, 0xE2, 0x82]⟩ == some "at byte 5: not UTF-8"
+#guard why ⟨#[97, 58, 32, 0xFF, 10]⟩ == some "at byte 3: not UTF-8: no character begins with this byte"
+#guard why ⟨#[97, 58, 32, 0xE2, 0x82, 10]⟩ ==
+  some "at byte 5: not UTF-8: this byte does not go on with the character before it"
+#guard why ⟨#[97, 58, 32, 0xE2, 0x82]⟩ == some "at byte 5: not UTF-8: the text ends inside a character"
 
 -- Cases of the YAML test suite (https://github.com/yaml/yaml-test-suite), by id: FQ7F, 6JQW, A6F9 and AZ63 are
 -- read as their in.json; 236B, 4HVU, 9KBC, 6JTT, CML9, 2G84/00, 55WF and 9MMA are errors.

@@ -150,6 +150,29 @@ end
 
 def Text (cs : List Char) (v : Value) : Prop := ∃ t, Plain cs t ∧ Faithful t v
 
+mutual
+
+/-- The strings of a tree, the names of its members included, are UTF-16 whose surrogates pair: `decodeUtf16` decodes
+each. -/
+inductive Paired : Tree → Prop
+  | null : Paired .null
+  | boolean (b : Bool) : Paired (.boolean b)
+  | number (v : Value) : Paired (.number v)
+  | string {us : List Nat} : (decodeUtf16 us).isSome → Paired (.string us)
+  | array {xs : List Tree} : PairedItems xs → Paired (.array xs)
+  | object {fs : List (List Nat × Tree)} : PairedFields fs → Paired (.object fs)
+
+inductive PairedItems : List Tree → Prop
+  | nil : PairedItems []
+  | cons {x : Tree} {xs : List Tree} : Paired x → PairedItems xs → PairedItems (x :: xs)
+
+inductive PairedFields : List (List Nat × Tree) → Prop
+  | nil : PairedFields []
+  | cons {us : List Nat} {x : Tree} {fs : List (List Nat × Tree)} : (decodeUtf16 us).isSome → Paired x →
+      PairedFields fs → PairedFields ((us, x) :: fs)
+
+end
+
 end Rfc8259
 
 end ExactJSON

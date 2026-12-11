@@ -42,9 +42,20 @@ Each of these readers also takes its bytes as they arrive, a chunk at a time: `f
 
 The headlines say what each does against a spec: `render_eq`, that `render` writes the text that `write` spells out;
 `reader_run`, that the reader reads what `readSpec` says: the value that the bytes hold by RFC 8259's grammar, or
-the first byte that no JSON text of a value within the bound goes on with, and why (a text whose table repeats a
-name, or whose string holds an unpaired surrogate, holds no value); `read_begins`, that it refuses that byte as it
-arrives; and `lines_stream`, `seq_stream`, `lines_reset` and `seq_reset`, how the framed readers cut their parts.
+the first byte that no JSON text of a value within the bound goes on with, and why; `read_begins`, that it refuses
+that byte as it arrives; and `lines_stream`, `seq_stream`, `lines_reset` and `seq_reset`, how the framed readers cut
+their parts. Why is the first of these rules that the byte breaks (`refusal`), as `at byte B: why`:
+
+- UTF-8: `not UTF-8: no character begins with this byte`, or `not UTF-8: this byte does not go on with the character
+  before it`;
+- RFC 8259's grammar: `no JSON text goes on with this byte`;
+- the bound: `values nested deeper than N are refused`;
+- names: `the table already has this name`, since a table holds each name once, while RFC 8259 only asks that names
+  be unique;
+- surrogates: `the string holds an unpaired surrogate`, since a string holds characters, while RFC 8259's grammar
+  allows a lone surrogate.
+
+At the end of the bytes, it is `the text ends early`, or `not UTF-8: the text ends inside a character`.
 
 ## The program
 
@@ -78,8 +89,9 @@ that waits for each answer needs.
 
 With no argument and in `exactjson patch`, a part that has no output is reported on standard error by its number, as
 `exactjson: part N: why` (or `exactjson patch: part N: why`), and the program exits 1; `exactjson yaml` and
-`exactjson toml` report why they refuse a text, as `exactjson yaml: at byte B: why`, and exit 1; otherwise the program
-exits 0. With arguments that name no mode, it writes its usage and exits 2.
+`exactjson toml` report why they refuse a text, as `exactjson yaml: at byte B: why` (bytes that are not UTF-8 with the
+reasons above), and exit 1; otherwise the program exits 0. With arguments that name no mode, it writes its usage and
+exits 2.
 [`ExactJSON/CLI/Program.lean`](ExactJSON/CLI/Program.lean) is what it runs. `lake exe exactjson < in > out` runs it;
 `python3 python/crosscheck.py` compares it with CPython's `json` module, and `python3 python/bench.py` times it on
 texts that load one part of the reader each.

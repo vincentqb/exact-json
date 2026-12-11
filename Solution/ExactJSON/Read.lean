@@ -12,6 +12,12 @@ namespace ExactJSON
   | .idle => true
   | .pending _ lo hi _ => Scan.stepRange s lo hi
 
+/-- Why UTF-8 bytes stop at a byte that `Utf8.step` refuses from this state: no character begins with it, or it does not
+go on with the character that the state holds the first bytes of. -/
+def Utf8.State.refusal : Utf8.State → Refusal
+  | .idle => .lead
+  | .pending .. => .continuation
+
 structure ReaderState where
   offset : Nat
   utf8 : Utf8.State
@@ -22,26 +28,30 @@ abbrev Reader : Type := ReaderState
 def Reader.start (maxDepth : Nat) : Reader := ⟨0, .idle, Scan.start maxDepth⟩
 
 /-- A byte. The state is taken apart before the scanner steps, so that the scanner's state is not shared, and the
-scanner can update it in place. -/
+scanner can update it in place; why a step would refuse is read before it, so that no state is used after the step
+that takes it. -/
 @[inline] def Reader.step (r : Reader) (x : UInt8) : Except ReadError Reader :=
   match r with
   | ⟨offset, utf8, scan⟩ =>
+    let whyByte := utf8.refusal
     match Utf8.step utf8 x with
-    | none => .error ⟨offset, "not UTF-8"⟩
+    | none => .error ⟨offset, whyByte.message⟩
     | some (u, none) =>
       if scan.allows u then .ok ⟨offset + 1, u, scan⟩
-      else .error ⟨offset, "no JSON text within the depth limit goes on with this character"⟩
+      else .error ⟨offset, (Scan.refusalRange scan).message⟩
     | some (u, some c) =>
+      let whyChar := Scan.refusal scan c
       match Scan.step scan c with
       | some s => .ok ⟨offset + 1, u, s⟩
-      | none => .error ⟨offset, "no JSON text within the depth limit goes on with this character"⟩
+      | none => .error ⟨offset, whyChar.message⟩
 
 def Reader.finish (r : Reader) : Except ReadError Value :=
   match r with
   | ⟨offset, utf8, scan⟩ =>
     match utf8, Scan.finish scan with
     | .idle, some v => .ok v
-    | _, _ => .error ⟨offset, "the text ends early"⟩
+    | .idle, none => .error ⟨offset, Refusal.early.message⟩
+    | .pending .., _ => .error ⟨offset, Refusal.inside.message⟩
 
 end ExactJSON
 
@@ -290,13 +300,13 @@ def Reader.feed (r : Reader) (b : ByteArray) : Except ReadError Reader :=
   | .stuck e => .error e
 
 private theorem step_none {off : Nat} {u : Utf8.State} {S : Scan.State} {x : UInt8} (h : Utf8.step u x = none) :
-    Reader.step ⟨off, u, S⟩ x = .error ⟨off, "not UTF-8"⟩ := by
+    Reader.step ⟨off, u, S⟩ x = .error ⟨off, u.refusal.message⟩ := by
   simp only [Reader.step, h]
 
 private theorem step_pending {off : Nat} {u u' : Utf8.State} {S : Scan.State} {x : UInt8}
     (h : Utf8.step u x = some (u', none)) :
     Reader.step ⟨off, u, S⟩ x =
-      if S.allows u' then .ok ⟨off + 1, u', S⟩ else .error ⟨off, "no JSON text within the depth limit goes on with this character"⟩ := by
+      if S.allows u' then .ok ⟨off + 1, u', S⟩ else .error ⟨off, (Scan.refusalRange S).message⟩ := by
   simp only [Reader.step, h]
 
 private theorem step_char {off : Nat} {u u' : Utf8.State} {S : Scan.State} {x : UInt8} {c : Char}
@@ -304,7 +314,7 @@ private theorem step_char {off : Nat} {u u' : Utf8.State} {S : Scan.State} {x : 
     Reader.step ⟨off, u, S⟩ x =
       match Scan.step S c with
       | some s => .ok ⟨off + 1, u', s⟩
-      | none => .error ⟨off, "no JSON text within the depth limit goes on with this character"⟩ := by
+      | none => .error ⟨off, (Scan.refusal S c).message⟩ := by
   simp only [Reader.step, h]
 
 private theorem allows_string {S : Scan.State} {key : Bool} {held : String} {e : Scan.Escape} {u : Utf8.State} :

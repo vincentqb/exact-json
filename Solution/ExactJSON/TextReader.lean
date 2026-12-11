@@ -1,6 +1,7 @@
 module
 
 public import ExactJSON.Canonical
+public import ExactJSON.ReadSpec
 public import Solution.ExactJSON.DigitAcc
 public import Solution.ExactJSON.Utf8
 public import ExactJSON.ValueLaws
@@ -418,21 +419,22 @@ end Positions
 
 /-! ### Bytes -/
 
-/-- The offset of the first byte from `i` on at which `b` stops being UTF-8, after the bytes that `st` holds. -/
-def utf8Stop (b : ByteArray) (i : Nat) (st : Utf8.State) : Nat :=
+/-- When the bytes of `b` from its byte `i` on, after the bytes that `st` holds, are not UTF-8: where and why they stop
+being UTF-8, at the first byte that does not begin or go on with a character, or at the end, inside a character. -/
+def utf8Stop (b : ByteArray) (i : Nat) (st : Utf8.State) : ReadError :=
   if h : i < b.size then
     match Utf8.step st b[i] with
-    | none => i
+    | none => ⟨i, (match st with | .idle => Refusal.lead | .pending .. => Refusal.continuation).message⟩
     | some (st', _) => utf8Stop b (i + 1) st'
-  else i
+  else ⟨i, Refusal.inside.message⟩
 termination_by b.size - i
 
 /-- The value that the bytes `b` hold as the text that `text` reads, or why `text` refuses it; when `b` is not UTF-8,
-an error at the byte at which it stops being UTF-8. -/
+an error at the byte where it stops being UTF-8, with the reason that `Refusal` gives for it. -/
 def readUtf8 (b : ByteArray) (text : String → Except ReadError Value) : Except ReadError Value :=
   match String.fromUTF8? b with
   | some s => text s
-  | none => .error ⟨utf8Stop b 0 .idle, "not UTF-8"⟩
+  | none => .error (utf8Stop b 0 .idle)
 
 /-- Bytes read as a value exactly when they are the UTF-8 encoding of a text that holds it by `Text`, no deeper than
 `d`, when `text` reads exactly the values that a text holds no deeper than `d`. -/

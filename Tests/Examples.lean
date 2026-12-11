@@ -110,7 +110,7 @@ def errorOf {α : Type} (e : Except String α) : String :=
 #guard check ("{\"B\":1,\"a\":2,\"" ++ String.singleton (Char.ofNat 0xFFFF) ++ "\":3,\"" ++
   String.singleton (Char.ofNat 0x10000) ++ "\":4}") == "ok"
 #guard spelled "{\"b\":1,\"a\":2}" "{\"a\":2,\"b\":1}"
-#guard check "{\"a\":1,\"a\":2}" == "at byte 9: no JSON text within the depth limit goes on with this character"
+#guard check "{\"a\":1,\"a\":2}" == "at byte 9: the table already has this name"
 #guard check "{\"a\":null}" == "ok"
 #guard (Value.tableOf [("b", .array #[.tableOf [("d", .null), ("c", .integer 1)]]), ("a", .null)]).render ==
   "{\"a\":null,\"b\":[{\"c\":1,\"d\":null}]}"
@@ -178,12 +178,12 @@ def canon (s : String) : String :=
 #guard ["", " ", "[1,]", "{\"a\":1,}", "01", "-01", "-", "1.", ".5", "+1", "1e", "NaN", "Infinity", "'a'",
   "[1 2]", "{\"a\" 1}", "{a:1}", "\"\t\"", "\"\\x\"", "\"\\u12\"", "// c\n1", "\ufeff1", "tru", "1 2",
   "[", "{\"a\":1", "\"a", "0x10"].all fun s => !(readText s).isOk
-#guard canon "{\"a\":1,\"a\":2}" == "at byte 9: no JSON text within the depth limit goes on with this character"
-#guard canon "\"\\udc00\"" == "at byte 4: no JSON text within the depth limit goes on with this character"
-#guard canon "\"\\ud800x\"" == "at byte 7: no JSON text within the depth limit goes on with this character"
+#guard canon "{\"a\":1,\"a\":2}" == "at byte 9: the table already has this name"
+#guard canon "\"\\udc00\"" == "at byte 4: the string holds an unpaired surrogate"
+#guard canon "\"\\ud800x\"" == "at byte 7: the string holds an unpaired surrogate"
 #guard canon "1.0e400" == "1e400"
 #guard canon "[\"\uFFFF\",\"\\ufdd0\"]" == "[\"\uFFFF\",\"\uFDD0\"]"
-#guard canon "[1,]" == "at byte 3: no JSON text within the depth limit goes on with this character"
+#guard canon "[1,]" == "at byte 3: no JSON text goes on with this byte"
 
 #guard linesText "{\"a\":1}\n[2]\n" == #["{\"a\":1}", "[2]"]
 #guard linesText "" == #[]
@@ -212,7 +212,12 @@ def canon (s : String) : String :=
 #guard seqText "\x1e1 \n" == #["1"]
 #guard seqText "\x1e1\n\n" == #["1"]
 #guard seqCanonical "\x1e1 \n\x1e1\n\n" == some "\x1e1\n\x1e1\n"
-#guard seqText "\x1e1\n2\n" == #["at byte 2: no JSON text within the depth limit goes on with this character"]
+#guard seqText "\x1e1\n2\n" == #["at byte 2: no JSON text goes on with this byte"]
+-- A part whose bytes end inside a character, at the line feed after them.
+#guard shownParts ((Value.reader 10000).lines.run ⟨#[0x31, 0x0A, 0x22, 0xC3, 0x0A]⟩) ==
+  #["1", "at byte 2: not UTF-8: the text ends inside a character"]
+#guard shownParts ((Value.reader 10000).seq.run ⟨#[0x1E, 0x31, 0x0A, 0x1E, 0x22, 0xC3, 0x0A]⟩) ==
+  #["1", "at byte 2: not UTF-8: the text ends inside a character"]
 
 structure Run where
   name : String
@@ -358,14 +363,15 @@ derive_json ToValue, FromValue for Bench
 #guard errorOf (decodeText "{\"iters\":100,\"name\":\"fast\"}" : Except String Bench) == "missing key \"day\""
 
 #guard errorOf (((Value.reader 1).run "[[1]]".toUTF8).mapError ReadError.text) ==
-  "at byte 1: no JSON text within the depth limit goes on with this character"
+  "at byte 1: values nested deeper than 1 are refused"
 #guard gives ((Value.reader 2).run "[[1]]".toUTF8) (.array #[.array #[.integer 1]])
 #guard gives ((Value.reader 0).run "1".toUTF8) (.integer 1)
 #guard offsetOf (String.ofList (List.replicate 100000 '[')) == some 10000
 #guard (((Value.reader 100).run (String.ofList (List.replicate 100000 '[')).toUTF8).mapError (·.offset)) matches
   .error 100
 #guard ((Value.reader 100).run ("\"" ++ String.ofList (List.replicate 1000 '[') ++ "\"").toUTF8).isOk
-#guard errorOf (((Value.reader 10).run ⟨#[0x22, 0xFF, 0x22]⟩).mapError ReadError.text) == "at byte 1: not UTF-8"
+#guard errorOf (((Value.reader 10).run ⟨#[0x22, 0xFF, 0x22]⟩).mapError ReadError.text) ==
+  "at byte 1: not UTF-8: no character begins with this byte"
 #guard gives ((Value.reader 10).run " [ 1 , 2.50 ] ".toUTF8) (.array #[.integer 1, .decimal ⟨25, -1, by decide⟩])
 #guard ((Value.reader 10).run " [ 1 , 2.50 ] ".toUTF8).toOption.map Value.render == some "[1,2.5]"
 #guard gives ((Value.reader 10).feed (Value.reader 10).start "[1,".toUTF8 >>=
@@ -380,6 +386,69 @@ derive_json ToValue, FromValue for Bench
 #guard offsetOf " [ 1 ] " == none
 #guard shownParts ((Value.reader 10).lines.run " 1 \r\n{ }\n".toUTF8) == #["1", "{}"]
 #guard linesCanonical " 1 \r\n{ }\n" == some "1\n{}\n"
+
+/-- Where and why the reader of values nested at most `d` deep refuses the bytes; "ok" when it reads them. -/
+def refusedWithin (d : Nat) (b : ByteArray) : String := errorOf (((Value.reader d).run b).mapError ReadError.text)
+
+-- Why reading stops, each reason of `Refusal`: the bytes end, as UTF-8, before a JSON text does, or inside a
+-- character; a byte begins no character, or does not go on with the one before it; no JSON text goes on with a
+-- byte, or none of a value within the bound; a name repeats in its table; a surrogate goes unpaired.
+#guard refusedWithin 10 "[1, ".toUTF8 == "at byte 4: the text ends early"
+#guard refusedWithin 10 ⟨#[0x22, 0xC3]⟩ == "at byte 2: not UTF-8: the text ends inside a character"
+#guard refusedWithin 10 ⟨#[0x22, 0xE2, 0x82]⟩ == "at byte 3: not UTF-8: the text ends inside a character"
+#guard refusedWithin 10 ⟨#[0xFF]⟩ == "at byte 0: not UTF-8: no character begins with this byte"
+#guard refusedWithin 10 ⟨#[0x22, 0x80, 0x22]⟩ == "at byte 1: not UTF-8: no character begins with this byte"
+#guard refusedWithin 10 ⟨#[0x22, 0xC3, 0x22]⟩ ==
+  "at byte 2: not UTF-8: this byte does not go on with the character before it"
+#guard refusedWithin 10 ⟨#[0x22, 0xE2, 0x82, 0x22]⟩ ==
+  "at byte 3: not UTF-8: this byte does not go on with the character before it"
+-- 0xED 0xA0 would begin the bytes of a surrogate, which are not UTF-8.
+#guard refusedWithin 10 ⟨#[0x22, 0xED, 0xA0, 0x80, 0x22]⟩ ==
+  "at byte 2: not UTF-8: this byte does not go on with the character before it"
+-- No character begins with 0xC0 or 0xC1, which would begin overlong bytes, or with a byte from 0xF5 on, which would
+-- begin bytes past U+10FFFF; nor goes on with a second byte that would make them so.
+#guard refusedWithin 10 ⟨#[0x22, 0xC0]⟩ == "at byte 1: not UTF-8: no character begins with this byte"
+#guard refusedWithin 10 ⟨#[0x22, 0xC1]⟩ == "at byte 1: not UTF-8: no character begins with this byte"
+#guard refusedWithin 10 ⟨#[0x22, 0xF5]⟩ == "at byte 1: not UTF-8: no character begins with this byte"
+#guard refusedWithin 10 ⟨#[0x22, 0xE0, 0x80]⟩ ==
+  "at byte 2: not UTF-8: this byte does not go on with the character before it"
+#guard refusedWithin 10 ⟨#[0x22, 0xF0, 0x80]⟩ ==
+  "at byte 2: not UTF-8: this byte does not go on with the character before it"
+#guard refusedWithin 10 ⟨#[0x22, 0xF4, 0x90]⟩ ==
+  "at byte 2: not UTF-8: this byte does not go on with the character before it"
+#guard refusedWithin 10 ⟨#[0x22, 0xF0, 0x90, 0x80, 0x22]⟩ ==
+  "at byte 4: not UTF-8: this byte does not go on with the character before it"
+#guard refusedWithin 10 "[1,]".toUTF8 == "at byte 3: no JSON text goes on with this byte"
+#guard refusedWithin 10 "1 2".toUTF8 == "at byte 2: no JSON text goes on with this byte"
+-- A character past ASCII outside a string, which its first byte may begin: no JSON text goes on with any.
+#guard refusedWithin 10 "[é]".toUTF8 == "at byte 1: no JSON text goes on with this byte"
+#guard refusedWithin 10 ⟨#[0xC3]⟩ == "at byte 0: no JSON text goes on with this byte"
+-- A control character, or an escape that RFC 8259 has not, refused by the grammar after a high surrogate too.
+#guard refusedWithin 10 "\"\\ud800\t\"".toUTF8 == "at byte 7: no JSON text goes on with this byte"
+#guard refusedWithin 10 "\"\\ud800\\x\"".toUTF8 == "at byte 8: no JSON text goes on with this byte"
+#guard refusedWithin 3 "[[[[1]]]]".toUTF8 == "at byte 3: values nested deeper than 3 are refused"
+#guard refusedWithin 3 "[[[{\"a\":1}]]]".toUTF8 == "at byte 3: values nested deeper than 3 are refused"
+#guard refusedWithin 3 "[[[1]]]".toUTF8 == "ok"
+-- Within the bound 0, no array or table: the byte that opens one is refused.
+#guard refusedWithin 0 "[]".toUTF8 == "at byte 0: values nested deeper than 0 are refused"
+#guard refusedWithin 0 "{}".toUTF8 == "at byte 0: values nested deeper than 0 are refused"
+#guard refusedWithin 0 "1".toUTF8 == "ok"
+#guard refusedWithin 10 "{\"a\":1,\"a\":2}".toUTF8 == "at byte 9: the table already has this name"
+#guard refusedWithin 10 "{\"a\":1,\"b\":{\"a\":2},\"b\":3}".toUTF8 == "at byte 21: the table already has this name"
+#guard refusedWithin 10 "{\"é\":1,\"\\u00e9\":2}".toUTF8 == "at byte 15: the table already has this name"
+-- A high surrogate before the end of its string, a character, a short escape, or a `\u` escape of no low surrogate,
+-- in a string or a name; and a low surrogate after none, at its second hex digit.
+#guard refusedWithin 10 "\"\\ud800\"".toUTF8 == "at byte 7: the string holds an unpaired surrogate"
+#guard refusedWithin 10 "\"\\ud800x\"".toUTF8 == "at byte 7: the string holds an unpaired surrogate"
+#guard refusedWithin 10 "\"\\ud800A\"".toUTF8 == "at byte 7: the string holds an unpaired surrogate"
+#guard refusedWithin 10 "\"\\ud800\\n\"".toUTF8 == "at byte 8: the string holds an unpaired surrogate"
+#guard refusedWithin 10 "\"\\ud800\\u0041\"".toUTF8 == "at byte 9: the string holds an unpaired surrogate"
+#guard refusedWithin 10 "\"\\ud800\\ud800\"".toUTF8 == "at byte 10: the string holds an unpaired surrogate"
+#guard refusedWithin 10 "\"\\udc00\"".toUTF8 == "at byte 4: the string holds an unpaired surrogate"
+#guard refusedWithin 10 "{\"\\ud800\":1}".toUTF8 == "at byte 8: the string holds an unpaired surrogate"
+-- A character past ASCII after a lone high surrogate, which its first byte may begin: each leaves it unpaired.
+#guard refusedWithin 10 "\"\\ud800é\"".toUTF8 == "at byte 7: the string holds an unpaired surrogate"
+#guard refusedWithin 10 "\"\\ud800\\udc00\"".toUTF8 == "ok"
 
 #guard [" 1", "1.50", "0.0000", "1.5e0", "-0", "-0.0", "[1, 2]", "{\"b\":1,\"a\":2}", "\"\\/\"", "\"\\u0041\"",
   "\"\\u00E9\"", "\"\u0080\"", "1.0e5"].all fun s => (readText s).isOk && check s != "ok"

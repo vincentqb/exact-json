@@ -75,7 +75,8 @@ private theorem map_cons_eq_some {c : Char} {x : Option (List Char)} {held : Lis
     simp only [Option.map_eq_map, Option.map_some, Option.some.injEq] at h
     exact ⟨l, rfl, h.symm⟩
 
-private theorem units_of_chars : ∀ {t held : List Char}, Chars t held → ∃ us, Units t us ∧ decodeUtf16 us = some held
+/-- The characters of a string's text, by ExactJSON's grammar, are UTF-16 units by RFC 8259's, which decode to them. -/
+theorem units_of_chars : ∀ {t held : List Char}, Chars t held → ∃ us, Units t us ∧ decodeUtf16 us = some held
   | _, _, .nil => ⟨[], .nil, by simp [decodeUtf16]⟩
   | _, _, .plain h1 h2 h3 rest => by
     obtain ⟨us, hu, hd⟩ := units_of_chars rest
@@ -147,11 +148,13 @@ private theorem chars_of_units_le : ∀ (n : Nat) {t : List Char} {us : List Nat
         obtain ⟨held', hd', rfl⟩ := map_cons_eq_some hd
         exact .unicode hx (by omega) (ih (by simp at hlen; omega) rest hd')
 
-private theorem chars_of_units {t : List Char} {us : List Nat} {held : List Char} (hu : Units t us)
+/-- UTF-16 units of a string's text by RFC 8259's grammar that decode are its characters by ExactJSON's. -/
+theorem chars_of_units {t : List Char} {us : List Nat} {held : List Char} (hu : Units t us)
     (hd : decodeUtf16 us = some held) : Chars t held :=
   chars_of_units_le t.length (Nat.le_refl _) hu hd
 
-private theorem quoted_of_str {cs : List Char} {s : String} (h : Str cs s) :
+/-- A string by ExactJSON's grammar is one by RFC 8259's, whose units decode to it. -/
+theorem quoted_of_str {cs : List Char} {s : String} (h : Str cs s) :
     ∃ us held, Quoted cs us ∧ decodeUtf16 us = some held ∧ s = String.ofList held := by
   obtain ⟨t, held, hcs, hc, hs⟩ := h
   obtain ⟨us, hu, hd⟩ := units_of_chars hc
@@ -181,7 +184,8 @@ private theorem node_of_val : ∀ {cs : List Char} {v : Value}, Val cs v → ∃
     obtain ⟨fs, hfs, hff⟩ := fields_of_pairs hm
     exact ⟨_, .object ha hfs hb, .object hff hp⟩
 
-private theorem items_of_elements : ∀ {cs : List Char} {vs : List Value}, Elements cs vs →
+/-- An array's elements by ExactJSON's grammar are its items by RFC 8259's, whose trees hold them. -/
+theorem items_of_elements : ∀ {cs : List Char} {vs : List Value}, Elements cs vs →
     ∃ xs, Items cs xs ∧ FaithfulItems xs vs
   | _, _, .last h => by
     obtain ⟨x, hn, hf⟩ := node_of_val h
@@ -191,7 +195,8 @@ private theorem items_of_elements : ∀ {cs : List Char} {vs : List Value}, Elem
     obtain ⟨xs, hi, hfi⟩ := items_of_elements hr
     exact ⟨_, .cons hn ha hb hi, .cons hf hfi⟩
 
-private theorem fields_of_pairs : ∀ {cs : List Char} {ms : List (String × Value)}, Pairs cs ms →
+/-- A table's members by ExactJSON's grammar are its members by RFC 8259's, whose trees hold them. -/
+theorem fields_of_pairs : ∀ {cs : List Char} {ms : List (String × Value)}, Pairs cs ms →
     ∃ fs, Fields cs fs ∧ FaithfulFields fs ms
   | _, _, .last hk ha hb hv => by
     obtain ⟨us, held, hq, hd, rfl⟩ := quoted_of_str hk

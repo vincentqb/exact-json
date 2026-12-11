@@ -1,6 +1,7 @@
 module
 
 public import ExactJSON.Canonical
+public import ExactJSON.ReadSpec
 public import Solution.ExactJSON.DigitAcc
 public import Std.Data.TreeSet
 
@@ -334,6 +335,33 @@ def done (st : State) : Option Value :=
   | _, _ => none
 
 def finish (st : State) : Option Value := (flush st).bind done
+
+/-- Why `step st c` refuses `c`, when it does: the bound, `frames.length` then, when `c` opens an array or a table with
+the budget spent; the name, when `c` ends a name that the table has; a surrogate, when RFC 8259's grammar takes `c` but
+it leaves one unpaired: a character from U+0020 on after a high surrogate, the character of an escape that `unescape?`
+takes after the backslash that follows a high surrogate, a hex digit that makes no low surrogate after a high one, the
+second hex digit of a low surrogate after no high one; else RFC 8259's grammar. -/
+@[inline] def refusal (st : State) (c : Char) : Refusal :=
+  match st.mode with
+  | .value => if (c = '[' ∨ c = '{') ∧ st.budget = 0 then .depth st.frames.length else .grammar
+  | .string key _ e =>
+    match e with
+    | .none => if key ∧ c = '"' then .name else .grammar
+    | .unicode n code =>
+      if n = 1 ∧ (Rfc8259.hexValue? c).any (fun h => 0xDC ≤ code * 16 + h ∧ code * 16 + h ≤ 0xDF) then .surrogate
+      else .grammar
+    | .high _ => if 0x20 ≤ c.toNat then .surrogate else .grammar
+    | .highBackslash _ => if (Rfc8259.unescape? c).isSome then .surrogate else .grammar
+    | .low _ _ _ => if (Rfc8259.hexValue? c).isSome then .surrogate else .grammar
+    | .backslash => .grammar
+  | _ => .grammar
+
+/-- Why the scanner refuses each character past ASCII that UTF-8 bytes may go on to make, when it does: a surrogate
+when a high one is before them, else RFC 8259's grammar. -/
+def refusalRange (st : State) : Refusal :=
+  match st.mode with
+  | .string _ _ (.high _) => .surrogate
+  | _ => .grammar
 
 def wide (lo hi : Nat) : Bool := (lo ≤ hi && lo ≤ 0xD7FF) || (lo ≤ hi && 0xE000 ≤ hi && lo ≤ 0x10FFFF)
 

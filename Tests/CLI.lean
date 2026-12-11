@@ -26,8 +26,11 @@ def meant (b : ByteArray) : Array String := (output (Value.reader maxDepth).run 
 def nested (d : Nat) (s : String) : String :=
   String.ofList (List.replicate d '[') ++ s ++ String.ofList (List.replicate d ']')
 
-def refusedChar (offset : Nat) : String :=
-  s!"error: at byte {offset}: no JSON text within the depth limit goes on with this character"
+/-- A part refused at `offset`, a byte that no JSON text goes on with. -/
+def refusedByte (offset : Nat) : String := s!"error: at byte {offset}: no JSON text goes on with this byte"
+
+/-- A part refused at `offset`, a character that opens an array or a table nested deeper than 1000. -/
+def refusedDeep (offset : Nat) : String := s!"error: at byte {offset}: values nested deeper than 1000 are refused"
 
 -- No bytes: no parts.
 #guard shown "" == #[]
@@ -49,27 +52,32 @@ def refusedChar (offset : Nat) : String :=
 #guard shown "1\r\n[2]\r\n" == #["1\n", "[2]\n"]
 #guard shown "{\r\n  \"a\": 1\r\n}\r\n" == #["{\"a\":1}\n"]
 -- Errors in JSON Lines: a line that does not read, and bytes after the last line feed.
-#guard shown "1\nx\n3" == #["1\n", refusedChar 0, "error: no line feed at its end"]
+#guard shown "1\nx\n3" == #["1\n", refusedByte 0, "error: no line feed at its end"]
 #guard shown "1\n\n2\n" == #["1\n", "error: at byte 0: the text ends early", "2\n"]
-#guard shown "1\n[\n]\n" == #["1\n", "error: at byte 1: the text ends early", refusedChar 0]
+#guard shown "1\n[\n]\n" == #["1\n", "error: at byte 1: the text ends early", refusedByte 0]
 -- Errors in one text: where `Value.reader` refuses it, in the first line or after it.
 #guard shown "{\n" == #["error: at byte 2: the text ends early"]
-#guard shown "[1,]\n2\n" == #[refusedChar 3]
-#guard shown "1 2\n" == #[refusedChar 2]
-#guard shown "[\n1,\n]\n" == #[refusedChar 5]
-#guard (normalizer.run ⟨#[0xff]⟩).map shownPart == #["error: at byte 0: not UTF-8"]
-#guard (normalizer.run ⟨#[0x31, 0x0a, 0x22, 0xff, 0x22, 0x0a]⟩).map shownPart == #["1\n", "error: at byte 1: not UTF-8"]
+#guard shown "[1,]\n2\n" == #[refusedByte 3]
+#guard shown "1 2\n" == #[refusedByte 2]
+#guard shown "[\n1,\n]\n" == #[refusedByte 5]
+#guard (normalizer.run ⟨#[0xff]⟩).map shownPart == #["error: at byte 0: not UTF-8: no character begins with this byte"]
+#guard (normalizer.run ⟨#[0x31, 0x0a, 0x22, 0xff, 0x22, 0x0a]⟩).map shownPart ==
+  #["1\n", "error: at byte 1: not UTF-8: no character begins with this byte"]
+#guard (normalizer.run ⟨#[0x31, 0x0a, 0x22, 0xc3, 0x0a]⟩).map shownPart ==
+  #["1\n", "error: at byte 2: not UTF-8: the text ends inside a character"]
+#guard (normalizer.run ⟨#[0x1e, 0x31, 0x0a, 0x1e, 0x22, 0xc3, 0x0a]⟩).map shownPart ==
+  #["\x1e1\n", "error: at byte 2: not UTF-8: the text ends inside a character"]
 -- Errors in a JSON text sequence: an element that does not read, and one with no line feed at its end.
-#guard shown "\x1e1\n\x1ex\n\x1e2" == #["\x1e1\n", refusedChar 0, "error: no line feed at its end"]
+#guard shown "\x1e1\n\x1ex\n\x1e2" == #["\x1e1\n", refusedByte 0, "error: no line feed at its end"]
 #guard shown "\x1e" == #["error: no line feed at its end"]
 #guard shown "\x1e1\n\x1e\n" == #["\x1e1\n", "error: at byte 0: the text ends early"]
 -- A value 1000 deep is read, and one 1001 deep refused at its 1001st bracket, in each framing.
 #guard shown (nested 1000 "") == #[nested 1000 "" ++ "\n"]
-#guard shown (nested 1001 "") == #[refusedChar 1000]
+#guard shown (nested 1001 "") == #[refusedDeep 1000]
 #guard shown (nested 1000 "" ++ "\n" ++ nested 1000 "" ++ "\n") == #[nested 1000 "" ++ "\n", nested 1000 "" ++ "\n"]
-#guard shown ("1\n" ++ nested 1001 "" ++ "\n") == #["1\n", refusedChar 1000]
+#guard shown ("1\n" ++ nested 1001 "" ++ "\n") == #["1\n", refusedDeep 1000]
 #guard shown ("\x1e" ++ nested 1000 "1" ++ "\n") == #["\x1e" ++ nested 1000 "1" ++ "\n"]
-#guard shown ("\x1e" ++ nested 1001 "1" ++ "\n") == #[refusedChar 1000]
+#guard shown ("\x1e" ++ nested 1001 "1" ++ "\n") == #[refusedDeep 1000]
 -- Each of these is what the statement says `exactjson` writes.
 #guard ["", "\x1e1\n\x1ex\n\x1e2", "1\nx\n3", "{\n  \"a\": 1\n}\n", "  [1, 2]  ", "1\r\n[2]\r\n", "\n1\n", "[1,]\n2\n",
     nested 1001 ""].all fun s => shown s == meant s.toUTF8

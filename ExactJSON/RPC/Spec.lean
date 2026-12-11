@@ -47,7 +47,8 @@ def response (id : RequestId) : Except Error Value → Value
   | .ok r => .tableOf [("id", id.value), ("jsonrpc", .string "2.0"), ("result", r)]
   | .error e => .tableOf [("error", e.value), ("id", id.value), ("jsonrpc", .string "2.0")]
 
-/-- §5.1, -32700: the text is not JSON. The data says where reading stopped and why. -/
+/-- §5.1, -32700: the text holds no value by `readSpec`: it is not JSON, or its JSON repeats a name in a table, leaves
+a surrogate unpaired in a string, or nests deeper than the bound. The data says where reading stopped and why. -/
 def parseError (e : ReadError) : Error :=
   { code := -32700, message := "Parse error"
     data? := some (.tableOf [("message", .string e.message), ("offset", .integer e.offset)]) }
@@ -104,7 +105,7 @@ def respondTo {m : Type → Type} [Monad m] {α : Type} [FromValue α] (handle :
   | some (none, method, params) => (fun _ => none) <$> call handle method params
   | some (some id, method, params) => (fun r => some (response id r)) <$> call handle method params
 
-/-- The response to what a text reads as (§5, §6). To a text that is not JSON, a parse error with id null. To a
+/-- The response to what a text reads as (§5, §6). To a text that holds no value, a parse error with id null. To a
 batch, an array of the responses to its members in order, or none when all of them are notifications, while an
 empty array is an invalid request. To any other value, its response as one message. -/
 def respond {m : Type → Type} [Monad m] {α : Type} [FromValue α] (handle : α → m (Except Error Value)) :

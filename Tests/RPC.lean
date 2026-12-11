@@ -17,6 +17,11 @@ def answer (request : String) : Option String := (answerLines [(request ++ "\n")
 
 def invalidRequestText : String := "{\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"},\"id\":null,\"jsonrpc\":\"2.0\"}"
 
+/-- The answer to a line that holds no value, refused at `offset` for the reason `why`. -/
+def parseErrorText (offset : Nat) (why : String) : String :=
+  "{\"error\":{\"code\":-32700,\"data\":{\"message\":\"" ++ why ++ "\",\"offset\":" ++ toString offset ++
+    "},\"message\":\"Parse error\"},\"id\":null,\"jsonrpc\":\"2.0\"}"
+
 -- The examples of JSON-RPC 2.0, §7, with each method's arguments by name.
 #guard answer "{\"jsonrpc\": \"2.0\", \"method\": \"subtract\", \"params\": {\"subtrahend\": 23, \"minuend\": 42}, \"id\": 3}" ==
   some "{\"id\":3,\"jsonrpc\":\"2.0\",\"result\":19}"
@@ -27,9 +32,14 @@ def invalidRequestText : String := "{\"error\":{\"code\":-32600,\"message\":\"In
 #guard answer "{\"jsonrpc\": \"2.0\", \"method\": \"foobar\", \"id\": \"1\"}" ==
   some "{\"error\":{\"code\":-32601,\"message\":\"Method not found\"},\"id\":\"1\",\"jsonrpc\":\"2.0\"}"
 #guard answer "{\"jsonrpc\": \"2.0\", \"method\": \"foobar, \"params\": \"bar\", \"baz]" ==
-  some ("{\"error\":{\"code\":-32700,\"data\":{\"message\":\"no JSON text within the depth limit goes on with this \
-    character\",\"offset\":39},\"message\":\"Parse error\"},\"id\":null,\"jsonrpc\":\"2.0\"}")
+  some ("{\"error\":{\"code\":-32700,\"data\":{\"message\":\"no JSON text goes on with this byte\",\"offset\":39},\
+    \"message\":\"Parse error\"},\"id\":null,\"jsonrpc\":\"2.0\"}")
 #guard answer "{\"jsonrpc\": \"2.0\", \"method\": 1, \"params\": \"bar\"}" == some invalidRequestText
+-- JSON that holds no value is a parse error too: a name repeated, a surrogate unpaired, a value nested too deep.
+#guard answer "{\"a\":1,\"a\":2}" == some (parseErrorText 9 "the table already has this name")
+#guard answer "\"\\ud800\"" == some (parseErrorText 7 "the string holds an unpaired surrogate")
+#guard answer (String.ofList (List.replicate 101 '[')) ==
+  some (parseErrorText 100 "values nested deeper than 100 are refused")
 #guard (answer "[{\"jsonrpc\": \"2.0\", \"method\": \"sum\", \"params\": {\"values\": [1,2,4]}, \"id\": \"1\"},\
     {\"jsonrpc\": \"2.0\", \"method\"]").any (·.startsWith "{\"error\":{\"code\":-32700,")
 #guard answer "[]" == some invalidRequestText

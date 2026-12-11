@@ -340,10 +340,14 @@ def why (b : ByteArray) : Option String := whyWithin 1000 b
 #guard why "[[a]]\n[a]\n".toUTF8 == some "at byte 7: the header names an array of tables"
 #guard why "\uFEFFa = 1\n".toUTF8 == some "at byte 0: the text starts with a byte order mark"
 
--- Bytes that are not UTF-8 are refused at the first byte that is not.
-#guard why ⟨#[97, 32, 61, 32, 0xFF, 10]⟩ == some "at byte 4: not UTF-8"
-#guard why ⟨#[97, 32, 61, 32, 34, 0xE2, 0x82, 34, 10]⟩ == some "at byte 7: not UTF-8"
-#guard why ⟨#[97, 32, 61, 32, 34, 0xED, 0xA0, 0x80, 34, 10]⟩ == some "at byte 6: not UTF-8"
+-- Bytes that are not UTF-8 are refused at the first byte that is not, for the reasons that `Value.reader` gives: a
+-- byte that begins no character, or does not go on with the one before it; or at their end, inside a character.
+#guard why ⟨#[97, 32, 61, 32, 0xFF, 10]⟩ == some "at byte 4: not UTF-8: no character begins with this byte"
+#guard why ⟨#[97, 32, 61, 32, 34, 0xE2, 0x82, 34, 10]⟩ ==
+  some "at byte 7: not UTF-8: this byte does not go on with the character before it"
+#guard why ⟨#[97, 32, 61, 32, 34, 0xED, 0xA0, 0x80, 34, 10]⟩ ==
+  some "at byte 6: not UTF-8: this byte does not go on with the character before it"
+#guard why ⟨#[97, 32, 61, 32, 34, 0xE2, 0x82]⟩ == some "at byte 7: not UTF-8: the text ends inside a character"
 
 -- Depth: the root table is 1 deep, and each array, inline table, table of a dotted key or a header, and array of
 -- tables is 1 deeper than what holds it. Each form at the bound is read, and one past it is refused where it goes past.
