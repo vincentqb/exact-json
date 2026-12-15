@@ -31,8 +31,9 @@ namespace Decimal
 @[expose] def normalize (m : Int) (q : Int) : Decimal :=
   if h : m = 0 then ⟨0, 0, by decide⟩
   else
-    ⟨if m < 0 then -((strip m.natAbs q).1 : Int) else (strip m.natAbs q).1, (strip m.natAbs q).2, by
-      have hs := strip_normal m.natAbs q (Int.natAbs_pos.mpr h)
+    let s := strip m.natAbs q
+    ⟨if m < 0 then -(s.1 : Int) else s.1, s.2, by
+      have hs : Normal s.1 s.2 := strip_normal m.natAbs q (Int.natAbs_pos.mpr h)
       split <;> simpa using hs⟩
 
 end Decimal
