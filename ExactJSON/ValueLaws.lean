@@ -39,10 +39,6 @@ theorem toList_ofSorted : ∀ {lo : Option String} {l : List (String × Value)},
     simp only [ofSorted, hlo (k, v) List.mem_cons_self, dite_true, toList, List.cons.injEq, true_and]
     exact toList_ofSorted (fun m hm => by simpa using hl.1 m.1 ⟨m, hm, rfl⟩) hl.2
 
-theorem ofSorted_toList : ∀ {lo : Option String} (ms : Members lo), ofSorted lo ms.toList = ms
-  | _, .nil => rfl
-  | _, .cons k h v rest => by simp only [toList, ofSorted, h, dite_true, ofSorted_toList rest]
-
 theorem toList_inj {lo : Option String} {ms ns : Members lo} (h : ms.toList = ns.toList) : ms = ns := by
   rw [← ofSorted_toList ms, h, ofSorted_toList]
 

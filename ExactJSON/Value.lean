@@ -74,6 +74,96 @@ namespace Members
   | lo, (key, value) :: rest =>
     if h : lo.all (· < key) = true then .cons key h value (ofSorted (some key) rest) else ofSorted lo rest
 
+theorem ofSorted_toList : ∀ {lo : Option String} (ms : Members lo), ofSorted lo ms.toList = ms
+  | _, .nil => rfl
+  | _, .cons k h v rest => by simp only [toList, ofSorted, h, dite_true, ofSorted_toList rest]
+
+/-- The members of `l` that `ofSorted cur` keeps, the last first, before `acc`. -/
+private def keptRev (cur : Option String) (acc : List (String × Value)) :
+    List (String × Value) → List (String × Value)
+  | [] => acc
+  | (key, value) :: rest =>
+    if cur.all (· < key) then keptRev (some key) ((key, value) :: acc) rest else keptRev cur acc rest
+
+/-- The keys of `l` decrease, from below `key` down to above `lo`. -/
+private def Below (lo : Option String) (key : String) : List (String × Value) → Prop
+  | [] => lo.all (· < key) = true
+  | (k, _) :: rest => k < key ∧ Below lo k rest
+
+/-- The members of `rest`, given the greatest first, then `key` with `value`, then those of `acc`, as a table above
+`lo`: built from `key` down, each member's bound the key of the next one in `rest`. -/
+private def buildFrom (lo : Option String) (key : String) (value : Value) (acc : Members (some key)) :
+    (rest : List (String × Value)) → Below lo key rest → Members lo
+  | [], h => .cons key h value acc
+  | (k, v) :: rest, h => buildFrom lo k v (.cons key (by simpa using h.1) value acc) rest h.2
+
+/-- `acc` holds members that `ofSorted lo` keeps, the last first, and `cur` is the bound after them: the last key
+kept, or `lo` before any. -/
+private def Kept (lo cur : Option String) : List (String × Value) → Prop
+  | [] => cur = lo
+  | (k, _) :: rest => cur = some k ∧ Below lo k rest
+
+private theorem below_keptRev (lo : Option String) :
+    ∀ (l : List (String × Value)) (cur : Option String) (acc : List (String × Value)), Kept lo cur acc →
+      ∀ {key : String} {value : Value} {rest : List (String × Value)},
+        keptRev cur acc l = (key, value) :: rest → Below lo key rest
+  | [], cur, acc, hk, key, value, rest, h => by
+    simp only [keptRev] at h
+    subst h
+    exact hk.2
+  | (k, v) :: l, cur, acc, hk, key, value, rest, h => by
+    simp only [keptRev] at h
+    split at h
+    · rename_i hc
+      refine below_keptRev lo l (some k) ((k, v) :: acc) ⟨rfl, ?_⟩ h
+      match acc, hk with
+      | [], hk => show lo.all (· < k) = true; rw [← hk]; exact hc
+      | (k₀, v₀) :: r, hk =>
+        obtain ⟨rfl, hr⟩ := hk
+        exact ⟨by simpa using hc, hr⟩
+    · exact below_keptRev lo l cur acc hk h
+
+/-- `ofSorted`, by loops: the members that it keeps, the last first, then their table, built from the last. -/
+def ofSortedTR (lo : Option String) (l : List (String × Value)) : Members lo :=
+  match h : keptRev lo [] l with
+  | [] => .nil
+  | (key, value) :: rest => buildFrom lo key value .nil rest (below_keptRev lo l lo [] rfl h)
+
+private theorem toList_buildFrom (lo : Option String) :
+    ∀ (key : String) (value : Value) (acc : Members (some key)) (rest : List (String × Value))
+      (h : Below lo key rest), (buildFrom lo key value acc rest h).toList = rest.reverse ++ (key, value) :: acc.toList
+  | _, _, _, [], _ => rfl
+  | key, value, acc, (k, v) :: rest, h => by
+    rw [buildFrom, toList_buildFrom lo k v _ rest h.2]
+    simp [toList]
+
+private theorem reverse_keptRev :
+    ∀ (l : List (String × Value)) (cur : Option String) (acc : List (String × Value)),
+      (keptRev cur acc l).reverse = acc.reverse ++ (ofSorted cur l).toList
+  | [], _, _ => by simp [keptRev, ofSorted, toList]
+  | (k, v) :: l, cur, acc => by
+    by_cases hc : cur.all (· < k) = true
+    · simp only [keptRev, ofSorted, hc, ite_true, dite_true, reverse_keptRev l (some k) ((k, v) :: acc), toList]
+      simp
+    · simp only [keptRev, ofSorted, hc, Bool.false_eq_true, ite_false, dite_false, reverse_keptRev l cur acc]
+
+private theorem toList_ofSortedTR (lo : Option String) (l : List (String × Value)) :
+    (ofSortedTR lo l).toList = (ofSorted lo l).toList := by
+  have hr := reverse_keptRev l lo []
+  unfold ofSortedTR
+  split
+  · next h =>
+    rw [h] at hr
+    simpa [toList] using hr
+  · next key value rest h =>
+    rw [h] at hr
+    rw [toList_buildFrom]
+    simpa [toList] using hr
+
+@[csimp] theorem ofSorted_eq_ofSortedTR : @ofSorted = @ofSortedTR := by
+  funext lo l
+  rw [← ofSorted_toList (ofSortedTR lo l), toList_ofSortedTR, ofSorted_toList]
+
 /-- The members, each value replaced by `f` of it. -/
 @[expose] def map (f : Value → Value) {lo : Option String} : Members lo → Members lo
   | .nil => .nil
