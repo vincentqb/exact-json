@@ -5,10 +5,10 @@ public import ExactJSON.Rfc8259
 /-!
 The value of digits read one at a time, as the readers read a number's digits: a `DigitAcc` holds them in chunks, in a
 list, so that pushing a digit takes constant time whether or not the accumulator is shared, with no reader relying on
-holding it alone; and `value` combines the chunks at powers of the base that it computes once each, by squaring, in
-time about linear in the number of digits and in memory about that of the value. Pushing digits
-computes what folding `n * b + d` over them computes (`value_foldl`), and so what `Rfc8259.digitsValue` gives decimal
-digits (`value_digits`) and `Rfc8259.numberOf` a number (`numberOf_acc`).
+holding it alone; and `value` combines the chunks two at a time, at powers of the base that it computes once each, by
+squaring, in time about linear in the number of digits and in memory about that of the value. Pushing digits computes
+what folding `n * b + d` over them computes (`value_foldl`), and so what `Rfc8259.digitsValue` gives decimal digits
+(`value_digits`) and `Rfc8259.numberOf` a number (`numberOf_acc`).
 -/
 
 @[expose] public section
@@ -39,43 +39,44 @@ def empty : DigitAcc := ⟨[], 0, 0, by decide⟩
 /-- The value of chunks of `chunkSize` digits in base `b` each, one after another. -/
 def ofChunks (b : Nat) (l : List Nat) : Nat := l.foldl (fun n x => n * b ^ chunkSize + x) 0
 
-/-- Each `(m, p)` of `ps` is the power of `b` that `m` chunks shift by, and that `m`: `p = b ^ (chunkSize * m)`. -/
-def ChunkPowers (b : Nat) (ps : List (Nat × Nat)) : Prop := ∀ x ∈ ps, x.2 = b ^ (chunkSize * x.1)
-
-/-- The powers that `value` shifts chunks by, each with the number of chunks it shifts by: `(m, p)`, then the square
-of `p` and twice `m`, as long as twice `m` is below `L`, the greatest first, before `ps`. -/
-def chunkPowers (L m p : Nat) (ps : List (Nat × Nat)) : List (Nat × Nat) :=
-  if _h : 0 < m ∧ 2 * m < L then chunkPowers L (2 * m) (p * p) ((m, p) :: ps) else (m, p) :: ps
-termination_by L - m
-
-/-- The value of the chunks of `cs` from `i` to `j`, of `chunkSize` digits in base `b` each: for the first `(m, p)` of
-`ps` with `m` below `j - i`, that of the chunks before the last `m`, times `p`, plus that of the last `m`, each
-combined so in turn by the powers after it; as `ofChunks` folds them if no power is left. -/
-def chunksValue (b : Nat) (cs : Array Nat) : List (Nat × Nat) → Nat → Nat → Nat
-  | ps, i, j =>
-    if i + 1 < j then
-      match ps with
-      | [] => ofChunks b ((cs.toList.drop i).take (j - i))
-      | (m, p) :: rest =>
-        if m < j - i then chunksValue b cs rest i (j - m) * p + chunksValue b cs rest (j - m) j
-        else chunksValue b cs rest i j
-    else if h' : i < j ∧ i < cs.size then cs[i]'h'.2 else 0
-
-/-- The index of the first of the chunks of `cs` from `i` on that is not 0, or of their end if none is. -/
-def firstNonzero (cs : Array Nat) (i : Nat) : Nat :=
-  if h : i < cs.size then if cs[i] = 0 then firstNonzero cs (i + 1) else i else i
+/-- The values of `cs` from `i` on, two at a time, after those of `acc`: the first of two plus the second times `p`,
+and the last alone when no second follows it. -/
+private def pairs (p : Nat) (cs : Array Nat) (i : Nat) (acc : Array Nat) : Array Nat :=
+  if h : i + 1 < cs.size then pairs p cs (i + 2) (acc.push (cs[i] + cs[i + 1] * p))
+  else if h : i < cs.size then acc.push cs[i] else acc
 termination_by cs.size - i
 
+private theorem size_pairs (p : Nat) (cs : Array Nat) (i : Nat) (acc : Array Nat) :
+    (pairs p cs i acc).size = acc.size + (cs.size - i + 1) / 2 := by
+  fun_induction pairs p cs i acc with
+  | case1 i acc h ih => rw [ih, Array.size_push]; omega
+  | case2 i acc h h' => rw [Array.size_push]; omega
+  | case3 i acc h h' => omega
+
+/-- The value of `cs`, the lowest first, each worth `p` times the one before it: while more than two are left, that of
+their pairs at the square of `p`, so that each power is computed once, from the square of the one before, by `^ 2`
+past 64 bits, as it squares a large number in less time than `*` multiplies it by itself; else the first plus the
+second, if any, times `p`. -/
+private def combine (p : Nat) (cs : Array Nat) : Nat :=
+  if _h : 2 < cs.size then combine (if p < 2 ^ 64 then p * p else p ^ 2) (pairs p cs 0 #[])
+  else if h : 1 < cs.size then cs[0] + cs[1] * p
+  else if h : 0 < cs.size then cs[0] else 0
+termination_by cs.size
+decreasing_by simp only [size_pairs, List.size_toArray, List.length_nil]; omega
+
+/-- `cs` without the zeros at its end. -/
+private def dropZeros (cs : Array Nat) : Array Nat :=
+  if h : 0 < cs.size then (if cs[cs.size - 1] = 0 then dropZeros cs.pop else cs) else cs
+termination_by cs.size
+decreasing_by simp only [Array.size_pop]; omega
+
 /-- The value of the digits of `a` in base `b`: `cur` itself when there are fewer than `chunkSize`; else that of its
-chunks from the first that is not 0, combined at powers of `b` that are each computed once, from the square of the one
-before. -/
-def value (b : Nat) (a : DigitAcc) : Nat :=
+chunks from the first that is not 0, combined two at a time from the last, at powers of `b` that are each computed
+once, from the square of the one before. -/
+@[no_expose] def value (b : Nat) (a : DigitAcc) : Nat :=
   match a.chunks with
   | [] => a.cur
-  | _ =>
-    let cs := a.chunks.toArray.reverse
-    let i := firstNonzero cs 0
-    chunksValue b cs (chunkPowers (cs.size - i) 1 (b ^ chunkSize) []) i cs.size * b ^ a.len + a.cur
+  | cs => combine (b ^ chunkSize) (dropZeros cs.toArray) * b ^ a.len + a.cur
 
 /-- The number of digits of `a`. -/
 def count (a : DigitAcc) : Nat := chunkSize * a.chunks.length + a.len
@@ -106,70 +107,83 @@ theorem ofChunks_append (b : Nat) (l₁ l₂ : List Nat) :
   rw [ofChunks, List.foldl_append, foldl_chunks]
   rfl
 
-theorem chunkPowers_powers (b L m p : Nat) (ps : List (Nat × Nat)) (hp : p = b ^ (chunkSize * m))
-    (hps : ChunkPowers b ps) : ChunkPowers b (chunkPowers L m p ps) := by
-  fun_induction chunkPowers L m p ps with
-  | case1 m p ps h ih =>
-    refine ih (by rw [hp, ← Nat.pow_add, ← Nat.mul_add, ← Nat.two_mul]) ?_
-    intro x hx
-    rcases List.mem_cons.mp hx with rfl | hx
-    · exact hp
-    · exact hps x hx
-  | case2 m p ps h =>
-    intro x hx
-    rcases List.mem_cons.mp hx with rfl | hx
-    · exact hp
-    · exact hps x hx
-
-theorem chunksValue_eq (b : Nat) (cs : Array Nat) (ps : List (Nat × Nat)) (i j : Nat) (hps : ChunkPowers b ps)
-    (hij : i ≤ j) (hj : j ≤ cs.size) :
-    chunksValue b cs ps i j = ofChunks b ((cs.toList.drop i).take (j - i)) := by
-  fun_induction chunksValue b cs ps i j with
-  | case1 i j h => rfl
-  | case2 i j h m p rest hm ih₁ ih₂ =>
-    have hp : p = b ^ (chunkSize * m) := hps (m, p) List.mem_cons_self
-    have hrest : ChunkPowers b rest := fun x hx => hps x (List.mem_cons_of_mem _ hx)
-    rw [ih₁ hrest (by omega) (by omega), ih₂ hrest (by omega) hj, hp,
-      show j - i = (j - m - i) + m by omega, List.take_add, List.drop_drop,
-      show i + (j - m - i) = j - m by omega, show j - (j - m) = m by omega, ofChunks_append, List.length_take,
-      List.length_drop, Array.length_toList, Nat.min_eq_left (by omega)]
-  | case3 i j h m p rest hm ih =>
-    exact ih (fun x hx => hps x (List.mem_cons_of_mem _ hx)) hij hj
-  | case4 ps i j h h' =>
-    rw [List.drop_eq_getElem_cons (by simpa using h'.2), show j - i = 0 + 1 by omega, List.take_succ_cons,
-      List.take_zero]
-    simp [ofChunks]
-  | case5 ps i j h h' =>
-    rw [show j - i = 0 by omega, List.take_zero]
-    rfl
-
-theorem firstNonzero_le (cs : Array Nat) (i : Nat) (hi : i ≤ cs.size) : firstNonzero cs i ≤ cs.size := by
-  fun_induction firstNonzero cs i with
-  | case1 i h h0 ih => exact ih (by omega)
-  | case2 i h h0 => omega
-  | case3 i h => exact hi
-
 theorem ofChunks_zero_cons (b : Nat) (l : List Nat) : ofChunks b (0 :: l) = ofChunks b l := by
   simp only [ofChunks, List.foldl_cons, Nat.zero_mul, Nat.add_zero]
 
-theorem ofChunks_drop_firstNonzero (b : Nat) (cs : Array Nat) (i : Nat) :
-    ofChunks b (cs.toList.drop (firstNonzero cs i)) = ofChunks b (cs.toList.drop i) := by
-  fun_induction firstNonzero cs i with
-  | case1 i h h0 ih =>
-    rw [ih, List.drop_eq_getElem_cons (show i < cs.toList.length by simpa using h)]
-    simp only [Array.getElem_toList, h0, ofChunks_zero_cons]
+/-- The value of `l`, the lowest first, each worth `p` times the one before it. -/
+private def lowFirst (p : Nat) (l : List Nat) : Nat := l.foldr (fun x n => n * p + x) 0
+
+private theorem lowFirst_eq (b : Nat) (l : List Nat) : lowFirst (b ^ chunkSize) l = ofChunks b l.reverse := by
+  rw [lowFirst, ofChunks, List.foldl_reverse]
+
+private theorem lowFirst_dropZeros (p : Nat) (cs : Array Nat) :
+    lowFirst p (dropZeros cs).toList = lowFirst p cs.toList := by
+  fun_induction dropZeros cs with
+  | case1 cs h h0 ih =>
+    rw [ih]
+    obtain ⟨ys, a, rfl⟩ := Array.exists_push_of_size_pos h
+    simp at h0
+    simp [lowFirst, h0]
   | case2 => rfl
   | case3 => rfl
+
+/-- The values of `l` two at a time, as `pairs` gives those of an array. -/
+private def pairList (p : Nat) : List Nat → List Nat
+  | x :: y :: rest => (x + y * p) :: pairList p rest
+  | l => l
+
+private theorem lowFirst_pairList (p : Nat) : ∀ l : List Nat, lowFirst (p * p) (pairList p l) = lowFirst p l
+  | x :: y :: rest => by
+    have ih := lowFirst_pairList p rest
+    simp only [lowFirst, pairList, List.foldr_cons] at ih ⊢
+    rw [ih, Nat.add_mul, Nat.mul_assoc]
+    omega
+  | [] => rfl
+  | [x] => by simp [lowFirst, pairList]
+
+private theorem pairs_toList (p : Nat) (cs : Array Nat) (i : Nat) (acc : Array Nat) :
+    (pairs p cs i acc).toList = acc.toList ++ pairList p (cs.toList.drop i) := by
+  fun_induction pairs p cs i acc with
+  | case1 i acc h ih =>
+    rw [ih, List.drop_eq_getElem_cons (show i < cs.toList.length by simp; omega),
+      List.drop_eq_getElem_cons (show i + 1 < cs.toList.length by simpa using h)]
+    simp [pairList]
+  | case2 i acc h h' =>
+    rw [List.drop_eq_getElem_cons (show i < cs.toList.length by simpa using h'),
+      List.drop_eq_nil_of_le (show cs.toList.length ≤ i + 1 by simp; omega)]
+    simp [pairList]
+  | case3 i acc h h' =>
+    rw [List.drop_eq_nil_of_le (show cs.toList.length ≤ i by simp; omega)]
+    simp [pairList]
+
+private theorem combine_eq (p : Nat) (cs : Array Nat) : combine p cs = lowFirst p cs.toList := by
+  fun_induction combine p cs with
+  | case1 p cs h ih =>
+    simp only [Nat.pow_two, dite_eq_ite, ite_self] at ih ⊢
+    rw [ih, pairs_toList]
+    simp [lowFirst_pairList]
+  | case2 p cs h h' =>
+    obtain ⟨l⟩ := cs
+    have hl : l.length = 2 := by have : (Array.mk l).size = l.length := rfl; omega
+    match l, hl with
+    | [x, y], _ => simp [lowFirst]; omega
+  | case3 p cs h h' h'' =>
+    obtain ⟨l⟩ := cs
+    have hl : l.length = 1 := by have : (Array.mk l).size = l.length := rfl; omega
+    match l, hl with
+    | [x], _ => simp [lowFirst]
+  | case4 p cs h h' h'' =>
+    obtain ⟨l⟩ := cs
+    have hl : l.length = 0 := by have : (Array.mk l).size = l.length := rfl; omega
+    match l, hl with
+    | [], _ => rfl
 
 theorem value_eq (b : Nat) (a : DigitAcc) : a.value b = ofChunks b a.chunks.reverse * b ^ a.len + a.cur := by
   unfold value
   split
   · rename_i h
     simp [h, ofChunks]
-  · dsimp only
-    rw [chunksValue_eq b _ _ _ _ (chunkPowers_powers b _ 1 _ [] (by rw [Nat.mul_one]) (fun _ h => absurd h
-      List.not_mem_nil)) (firstNonzero_le _ 0 (Nat.zero_le _)) (Nat.le_refl _),
-      List.take_of_length_le (by simp), ofChunks_drop_firstNonzero, List.drop_zero, Array.toList_reverse]
+  · rw [combine_eq, lowFirst_dropZeros, List.toList_toArray, lowFirst_eq]
 
 theorem value_empty (b : Nat) : empty.value b = 0 := by
   simp [value_eq, empty, ofChunks]

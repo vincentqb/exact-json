@@ -57,6 +57,30 @@ def tenSquares : Nat → List (Nat × Nat)
   | 0 => []
   | n + 1 => (10 ^ 2 ^ n, 2 ^ n) :: tenSquares n
 
+private def squaresFrom (p e : Nat) (acc : List (Nat × Nat)) : Nat → List (Nat × Nat)
+  | 0 => (p, e) :: acc
+  | k + 1 => squaresFrom (if p < 2 ^ 64 then p * p else p ^ 2) (2 * e) ((p, e) :: acc) k
+
+@[no_expose] def tenSquaresTR : Nat → List (Nat × Nat)
+  | 0 => []
+  | n + 1 => squaresFrom 10 1 [] n
+
+private theorem squaresFrom_eq :
+    ∀ k j : Nat, squaresFrom (10 ^ 2 ^ j) (2 ^ j) (tenSquares j) k = tenSquares (j + k + 1)
+  | 0, _ => rfl
+  | k + 1, j => by
+    rw [squaresFrom, Nat.pow_two, ite_self, ← Nat.pow_add, ← Nat.two_mul, ← Nat.pow_succ']
+    exact (squaresFrom_eq k (j + 1)).trans (congrArg tenSquares (by omega))
+
+@[csimp] theorem tenSquares_eq_tenSquaresTR : @tenSquares = @tenSquaresTR := by
+  funext n
+  cases n with
+  | zero => rfl
+  | succ n =>
+    have h := squaresFrom_eq n 0
+    rw [Nat.zero_add] at h
+    exact h.symm
+
 def divideOut (m : Nat) (q : Int) : List (Nat × Nat) → Nat × Int
   | [] => (m, q)
   | (p, e) :: ps => if m % p = 0 then divideOut (m / p) (q + e) ps else divideOut m q ps
