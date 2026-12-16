@@ -41,7 +41,7 @@ def ofChunks (b : Nat) (l : List Nat) : Nat := l.foldl (fun n x => n * b ^ chunk
 
 /-- The values of `cs` from `i` on, two at a time, after those of `acc`: the first of two plus the second times `p`,
 and the last alone when no second follows it. -/
-private def pairs (p : Nat) (cs : Array Nat) (i : Nat) (acc : Array Nat) : Array Nat :=
+def pairs (p : Nat) (cs : Array Nat) (i : Nat) (acc : Array Nat) : Array Nat :=
   if h : i + 1 < cs.size then pairs p cs (i + 2) (acc.push (cs[i] + cs[i + 1] * p))
   else if h : i < cs.size then acc.push cs[i] else acc
 termination_by cs.size - i
@@ -57,7 +57,7 @@ private theorem size_pairs (p : Nat) (cs : Array Nat) (i : Nat) (acc : Array Nat
 their pairs at the square of `p`, so that each power is computed once, from the square of the one before, by `^ 2`
 past 64 bits, as it squares a large number in less time than `*` multiplies it by itself; else the first plus the
 second, if any, times `p`. -/
-private def combine (p : Nat) (cs : Array Nat) : Nat :=
+def combine (p : Nat) (cs : Array Nat) : Nat :=
   if _h : 2 < cs.size then combine (if p < 2 ^ 64 then p * p else p ^ 2) (pairs p cs 0 #[])
   else if h : 1 < cs.size then cs[0] + cs[1] * p
   else if h : 0 < cs.size then cs[0] else 0
@@ -65,7 +65,7 @@ termination_by cs.size
 decreasing_by simp only [size_pairs, List.size_toArray, List.length_nil]; omega
 
 /-- `cs` without the zeros at its end. -/
-private def dropZeros (cs : Array Nat) : Array Nat :=
+def dropZeros (cs : Array Nat) : Array Nat :=
   if h : 0 < cs.size then (if cs[cs.size - 1] = 0 then dropZeros cs.pop else cs) else cs
 termination_by cs.size
 decreasing_by simp only [Array.size_pop]; omega
@@ -73,7 +73,7 @@ decreasing_by simp only [Array.size_pop]; omega
 /-- The value of the digits of `a` in base `b`: `cur` itself when there are fewer than `chunkSize`; else that of its
 chunks from the first that is not 0, combined two at a time from the last, at powers of `b` that are each computed
 once, from the square of the one before. -/
-@[no_expose] def value (b : Nat) (a : DigitAcc) : Nat :=
+def value (b : Nat) (a : DigitAcc) : Nat :=
   match a.chunks with
   | [] => a.cur
   | cs => combine (b ^ chunkSize) (dropZeros cs.toArray) * b ^ a.len + a.cur
