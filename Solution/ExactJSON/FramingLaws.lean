@@ -100,6 +100,7 @@ theorem FramedReader.run_eq {ε : Type v} {β : Type w} (r : FramedReader.{u} ε
     r.run b = ((FramedReader.outputs r.step r.start b.data.toList).2 ++
       (r.finish (FramedReader.outputs r.step r.start b.data.toList).1).toList).toArray := by
   rw [FramedReader.run, r.feed_eq]
+  dsimp only
   cases r.finish (FramedReader.outputs r.step r.start b.data.toList).1 <;> simp
 
 theorem lines_stream {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (b : ByteArray) :
@@ -109,6 +110,7 @@ theorem lines_stream {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (b : B
   show ((FramedReader.outputs r.lines.step r.lines.start b.data.toList).2 ++
     (r.lineFrames.close (FramedReader.outputs r.lines.step r.lines.start b.data.toList).1).toList).toArray = _
   rw [lines_splitOn, h1, h2, readEachLine]
+  dsimp only
   split <;> rfl
 
 theorem lines_reset {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (p : List UInt8) :
