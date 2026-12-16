@@ -2,10 +2,10 @@ module
 
 public import Solution
 public import ExactJSON.ShapesDerived
-public import Tests.Common
+public import ExactJSONTests.Common
 meta import Solution
 meta import ExactJSON.ShapesDerived
-meta import Tests.Common
+meta import ExactJSONTests.Common
 
 open ExactJSON ExactJSON.YAML
 

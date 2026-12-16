@@ -147,7 +147,7 @@ differ. `python3 -I python/crosscheck_patch.py SUITE...` runs the cases of json-
 
 ## The checks
 
-`lake test` builds [`Tests/`](Tests), whose checks of the library run, interpreted, as each module builds, and the
-program; then it runs the checks of [`Tests/Program.lean`](Tests/Program.lean) on that program, compiled: the exit
-status and the messages of each mode, inputs of megabytes, of 10⁵ entries and at the depth limit, 10⁴ random diffs
-and patches, and a client of `exactjson rpc` that waits for each answer.
+`lake test` builds [`ExactJSONTests/`](ExactJSONTests), whose checks of the library run, interpreted, as each
+module builds, and the program; then it runs the checks of [`ExactJSONTests/Program.lean`](ExactJSONTests/Program.lean)
+on that program, compiled: the exit status and the messages of each mode, inputs of megabytes, of 10⁵ entries and
+at the depth limit, 10⁴ random diffs and patches, and a client of `exactjson rpc` that waits for each answer.

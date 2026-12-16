@@ -1,9 +1,9 @@
 module
 
 public import Solution
-import Tests.Lines
+import ExactJSONTests.Lines
 meta import Solution
-meta import Tests.Lines
+meta import ExactJSONTests.Lines
 
 public section
 

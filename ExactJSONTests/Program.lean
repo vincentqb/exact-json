@@ -1,8 +1,8 @@
 import ExactJSON
 import ExactJSON.CLI.Program
 import ExactJSON.RPC.Demo
-import Tests.Common
-import Tests.Random
+import ExactJSONTests.Common
+import ExactJSONTests.Random
 
 /-!
 # The checks of the program

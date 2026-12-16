@@ -23,22 +23,23 @@ lean_lib «ExactJSON»
 lean_lib «Solution» where
   globs := #[.andSubmodules `Solution]
 
-/-- The checks: those of the library, which run, interpreted, as `Tests` builds, and those of the program, in
-`Tests/Program.lean`, which `lake test` runs on the `exactjson` that it builds. -/
-lean_lib «Tests» where
-  globs := #[.submodules `Tests]
+/-- The checks: those of the library, which run, interpreted, as `ExactJSONTests` builds, and those of the program,
+in `ExactJSONTests/Program.lean`, which `lake test` runs on the `exactjson` that it builds. -/
+lean_lib «ExactJSONTests» where
+  globs := #[.submodules `ExactJSONTests]
 
 @[default_target]
 lean_exe «exactjson» where
   root := `Main
 
-/-- `lake test`: builds `Tests`, whose checks run as it builds, and `exactjson`; then runs the checks of
-`Tests/Program.lean` on that `exactjson`. -/
+/-- `lake test`: builds `ExactJSONTests`, whose checks run as it builds, and `exactjson`; then runs the checks of
+`ExactJSONTests/Program.lean` on that `exactjson`. -/
 script test do
   let pkg ← getRootPackage
   let exe ← runBuild do
-    let some program ← findModule? `Tests.Program | error "Tests/Program.lean is missing"
-    return ((← exactjson.fetch).add (← «Tests».fetch)).add (← program.irArts.fetch)
+    let some program ← findModule? `ExactJSONTests.Program | error "ExactJSONTests/Program.lean is missing"
+    return ((← exactjson.fetch).add (← «ExactJSONTests».fetch)).add (← program.irArts.fetch)
+  let programFile := pkg.dir / "ExactJSONTests" / "Program.lean"
   let child ← IO.Process.spawn { cmd := (← getLean).toString, cwd := pkg.dir, env := ← getAugmentedEnv
-                                 args := #["--run", (pkg.dir / "Tests" / "Program.lean").toString, exe.toString] }
+                                 args := #["--run", programFile.toString, exe.toString] }
   child.wait

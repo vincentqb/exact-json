@@ -2,10 +2,10 @@ module
 
 public import ExactJSON.CLI.Program
 public import Solution
-public import Tests.Common
+public import ExactJSONTests.Common
 meta import ExactJSON.CLI.Program
 meta import Solution
-meta import Tests.Common
+meta import ExactJSONTests.Common
 
 open ExactJSON ExactJSON.CLI
 

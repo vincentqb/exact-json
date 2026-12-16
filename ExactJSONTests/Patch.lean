@@ -1,11 +1,11 @@
 module
 
 public import Solution
-public import Tests.Common
-public import Tests.Random
+public import ExactJSONTests.Common
+public import ExactJSONTests.Random
 meta import Solution
-meta import Tests.Common
-meta import Tests.Random
+meta import ExactJSONTests.Common
+meta import ExactJSONTests.Random
 
 open ExactJSON
 
