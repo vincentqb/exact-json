@@ -27,8 +27,6 @@ private theorem filterMapM_map {m : Type → Type} [Monad m] [LawfulMonad m] {α
   | [] => rfl
   | x :: l => by simp [filterMapM_map f g l]
 
-/-- Feeding chunks to a server that serves each output of a framed reader gives its responses to the outputs on
-all their bytes, from any state. -/
 private theorem run_framed {m : Type → Type} [Monad m] [LawfulMonad m] {ε β : Type} (r : FramedReader.{0} ε β)
     (g : Except ε β → m (Option String)) :
     ∀ (chunks : List ByteArray) (s : r.State) (acc : Array String),
@@ -69,8 +67,6 @@ private theorem serveLines_run_reader {m : Type → Type} [Monad m] [LawfulMonad
     (fun (x : Option Value) => x.map Value.render) <$> respond handle ((Value.reader maxDepth).run ⟨l.toArray⟩)
   rw [lineRead?_refused]
 
-/-- The server answers each line that its chunks end, in turn, with the text of `respond`'s response to what the line
-reads as, if any. -/
 theorem serveLines_run {m : Type → Type} [Monad m] [LawfulMonad m] {α : Type} [FromValue α]
     (handle : α → m (Except Error Value)) (maxDepth : Nat) (chunks : List ByteArray) :
     (serveLines handle maxDepth).run chunks =

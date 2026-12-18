@@ -3,36 +3,20 @@ module
 public import Solution.ExactJSON.TOML.ReadLaws
 public import ExactJSON.DecimalText
 
-/-!
-A writer of TOML, for the tables that TOML texts hold: a line `"key" = value` for each member, each value an inline
-table `{"key" = value, ...}`, an array `[value, ...]`, a basic string, a boolean, or a number as ExactJSON writes it,
-an integer in decimal and a decimal by `Decimal.text`, which TOML reads as the same number. A basic string escapes `"`
-and `\` with a backslash, and the control characters but tab, and U+007F, as `\u00XX`.
-
-The text of a table with no null in it holds the table (`holds_write`). So the values that bytes read as, within the
-bound, are exactly the tables with no null in them, no deeper than the bound (`read_values`).
--/
-
 @[expose] public section
 
 namespace ExactJSON.TOML
 
-/-! ### The writer -/
-
-/-- A character as a basic string writes it: `"` and `\` after a backslash, a control character but tab, and U+007F,
-as `\u00XX`, and any other as itself. -/
 def escapeChar (c : Char) : List Char :=
   if c = '"' then ['\\', '"']
   else if c = '\\' then ['\\', '\\']
   else if basicUnescaped c then [c]
   else ['\\', 'u', '0', '0', hexChar (c.toNat / 16), hexChar (c.toNat % 16)]
 
-/-- The basic string of `s`, between quotation marks. -/
 def basicText (s : String) : List Char := '"' :: (s.toList.flatMap escapeChar ++ ['"'])
 
 mutual
 
-/-- The TOML text of a value. A null, which TOML has none of, as `null`, which no TOML text reads. -/
 def valueText : Value → List Char
   | .null => ['n', 'u', 'l', 'l']
   | .boolean true => ['t', 'r', 'u', 'e']
@@ -43,13 +27,11 @@ def valueText : Value → List Char
   | .array ⟨items⟩ => '[' :: itemsText items
   | .table members => '{' :: membersText members
 
-/-- The items of an array, with `, ` between them, and the `]` after them. -/
 def itemsText : List Value → List Char
   | [] => [']']
   | [v] => valueText v ++ [']']
   | v :: rest => valueText v ++ (',' :: ' ' :: itemsText rest)
 
-/-- The key/value pairs of an inline table, with `, ` between them, and the `}` after them. -/
 def membersText {lo : Option String} : Members lo → List Char
   | .nil => ['}']
   | .cons k _ v .nil => basicText k ++ (' ' :: '=' :: ' ' :: (valueText v ++ ['}']))
@@ -57,15 +39,11 @@ def membersText {lo : Option String} : Members lo → List Char
 
 end
 
-/-- The lines of a table's members, each `"key" = value`. -/
 def tableText : List (String × Value) → List Char
   | [] => []
   | (k, v) :: rest => basicText k ++ (' ' :: '=' :: ' ' :: (valueText v ++ ('\n' :: tableText rest)))
 
-/-- The TOML text of the table with members `ms`. -/
 def write (ms : Members none) : String := String.ofList (tableText ms.toList)
-
-/-! ### Strings -/
 
 theorem hexValue?_hexChar : ∀ n, n < 16 → Rfc8259.hexValue? (hexChar n) = some n := by decide
 
@@ -144,7 +122,6 @@ theorem escapeChar_head (c : Char) : ∃ x t, escapeChar c = x :: t ∧ x ≠ '"
         exact ⟨_, _, rfl, h1⟩
       · exact ⟨_, _, rfl, by decide⟩
 
-/-- What may follow a value that the writer writes: a newline, a comma, or the end of an array or an inline table. -/
 def Follows (s : List Char) : Prop := ∃ c t, s = c :: t ∧ (c = '\n' ∨ c = ',' ∨ c = ']' ∨ c = '}')
 
 theorem Follows.ne_quote {s : List Char} (h : Follows s) : ∀ r, s ≠ '"' :: r := by
@@ -174,15 +151,11 @@ theorem scalar?_string (s : String) {rest : List Char} (hr : Follows rest) :
   rw [hs]
   simp only [String.ofList_toList]
 
-/-! ### Numbers -/
-
 theorem moreDigits_cons {ok : Char → Bool} {c : Char} (hc : c ≠ '_') (r : List Char) :
     moreDigits ok (c :: r) = if ok c then (c :: (moreDigits ok r).1, (moreDigits ok r).2) else ([], c :: r) := by
   rw [moreDigits.eq_def]
   split <;> simp_all
 
-/-- A character that ends the digits of a number that the writer writes: a point, an `e` or an `E` after them, or what
-follows the number. -/
 def EndsDigits (c : Char) : Prop := c = '\n' ∨ c = ',' ∨ c = ']' ∨ c = '}' ∨ c = '.' ∨ c = 'e' ∨ c = 'E'
 
 theorem EndsDigits.not_digit {c : Char} (h : EndsDigits c) : c.isDigit = false := by
@@ -263,8 +236,6 @@ theorem sign_number (neg : Bool) {ds : List Char} (hd : Rfc8259.Digits ds) (r : 
   · exact sign_digits hd r
   · rfl
 
-/-- What comes after the whole part of a number of RFC 8259's grammar, before a newline, a comma, `]` or `}`, starts
-with a character that ends digits. -/
 theorem after_whole {f e : List Char} {fr : Option (List Char)} {ex : Option Int} (hf : Rfc8259.Fraction f fr)
     (he : Rfc8259.Exponent e ex) {c : Char} (hc : c = '\n' ∨ c = ',' ∨ c = ']' ∨ c = '}') (t : List Char) :
     ∃ x w, f ++ (e ++ c :: t) = x :: w ∧ EndsDigits x := by
@@ -276,7 +247,6 @@ theorem after_whole {f e : List Char} {fr : Option (List Char)} {ex : Option Int
     | plain hx _ | plus hx _ | minus hx _ =>
       exact ⟨_, _, rfl, by rcases hx with rfl | rfl <;> (unfold EndsDigits; decide)⟩
 
-/-- A number of RFC 8259's grammar is a TOML number of the same value, before a newline, a comma, `]` or `}`. -/
 theorem decimal?_number {cs : List Char} {v : Value} (h : Rfc8259.Number cs v) {c : Char}
     (hc : c = '\n' ∨ c = ',' ∨ c = ']' ∨ c = '}') (t : List Char) : decimal? (cs ++ c :: t) = some (v, c :: t) := by
   obtain ⟨neg, whole, f, e, fr, ex, rfl, hw, hf, he, rfl⟩ := h
@@ -307,7 +277,6 @@ theorem string?_cons {c : Char} (h1 : c ≠ '"') (h2 : c ≠ '\'') (r : List Cha
   rw [string?.eq_def]
   split <;> simp_all
 
-/-- Digits that start no date, time, or hexadecimal, octal or binary integer start a number. -/
 theorem scalar?_digit {y : Char} {r : List Char} (hy : y.isDigit = true) (hd : DateTime.read? (y :: r) = none)
     (hp : prefixed? (y :: r) = none) : scalar? (y :: r) = decimal? (y :: r) := by
   have hne : ∀ x : Char, x.isDigit = false → y ≠ x := fun x hx e => by rw [e, hx] at hy; cases hy
@@ -320,8 +289,6 @@ theorem scalar?_digit {y : Char} {r : List Char} (hy : y.isDigit = true) (hd : D
 theorem scalar?_minusSign (t : List Char) : scalar? ('-' :: t) = decimal? ('-' :: t) := by
   simp [scalar?, string?, DateTime.read?_none (c := '-') (by decide), prefixed?]
 
-/-- A number of RFC 8259's grammar is a TOML number, not a date, a time, or a hexadecimal, octal or binary integer,
-before a newline, a comma, `]` or `}`. -/
 theorem scalar?_number {cs : List Char} {v : Value} (h : Rfc8259.Number cs v) {rest : List Char}
     (hr : Follows rest) : scalar? (cs ++ rest) = some (v, rest) := by
   obtain ⟨c, t, rfl, hc⟩ := hr
@@ -338,8 +305,6 @@ theorem scalar?_number {cs : List Char} {v : Value} (h : Rfc8259.Number cs v) {r
     rw [List.cons_append] at hdt hpr ⊢
     exact scalar?_digit (hw.1.2 z List.mem_cons_self) hdt hpr
   · exact scalar?_minusSign _
-
-/-! ### Values -/
 
 theorem and_true_split {a b : Bool} (h : (a && b) = true) : a = true ∧ b = true := by
   simpa using h
@@ -363,8 +328,6 @@ theorem wscn_space (t : List Char) : wscn (' ' :: t) = wscn t := by
 
 theorem ws_space (t : List Char) : ws (' ' :: t) = ws t := rfl
 
-/-- A character that starts a value's text, or that ends an array or an inline table or separates its parts: none
-is white space, a newline, or `#`. -/
 def Starts (c : Char) : Prop :=
   c.isDigit = true ∨ c = 'n' ∨ c = 't' ∨ c = 'f' ∨ c = '-' ∨ c = '"' ∨ c = '[' ∨ c = '{' ∨ c = ']' ∨ c = '}' ∨
     c = ','
@@ -440,7 +403,6 @@ theorem simpleKey?_basic (k : String) (r : List Char) : simpleKey? (basicText k 
   rw [basicString?_escape]
   simp [String.ofList_toList]
 
-/-- A key/value pair as the writer writes it: the key as a basic string, ` = `, and the value. -/
 theorem keyVal_pair {k : String} {v : Value} {rest : List Char} (hV : Val (valueText v ++ rest) v rest) :
     KeyVal (basicText k ++ (' ' :: '=' :: ' ' :: (valueText v ++ rest))) ([k], v) rest := by
   refine .mk (t := ' ' :: '=' :: ' ' :: (valueText v ++ rest)) (u := ' ' :: (valueText v ++ rest))
@@ -494,7 +456,6 @@ theorem inlineTable_members (t : Members none) :
 
 mutual
 
-/-- The text of a value with no null in it holds the value, before a newline, a comma, `]` or `}`. -/
 theorem val_valueText : (v : Value) → noNull v = true → ∀ rest, Follows rest → Val (valueText v ++ rest) v rest
   | .null, hn, _, _ => absurd hn (by decide)
   | .boolean true, _, rest, _ => .scalar (scalar?_true rest)
@@ -511,7 +472,6 @@ theorem val_valueText : (v : Value) → noNull v = true → ∀ rest, Follows re
     rw [wscn_head (membersText_head members)]
     exact keyVals_membersText members hn rest
 
-/-- The text of an array's items holds them, and `]` after them. -/
 theorem values_itemsText : (items : List Value) → itemsNoNull items = true → ∀ rest,
     Values (itemsText items ++ rest) items rest
   | [], _, _ => .nil
@@ -528,7 +488,6 @@ theorem values_itemsText : (items : List Value) → itemsNoNull items = true →
     rw [wscn_space, wscn_head (itemsText_head (w :: more))]
     exact values_itemsText (w :: more) hn'.2 rest
 
-/-- The text of an inline table's members holds them, each a key/value pair of one key, and `}` after them. -/
 theorem keyVals_membersText {lo : Option String} : (members : Members lo) →
     membersNoNull members = true → ∀ rest,
     KeyVals (membersText members ++ rest) (members.toList.map fun p => ([p.1], p.2)) rest
@@ -554,8 +513,6 @@ theorem keyVals_membersText {lo : Option String} : (members : Members lo) →
 
 end
 
-/-! ### Tables -/
-
 theorem expressions_tableText : ∀ (l : List (String × Value)), (∀ p ∈ l, noNull p.2 = true) →
     Expressions (tableText l) (l.map fun p => .keyval [p.1] p.2)
   | [], _ => .nil
@@ -580,7 +537,6 @@ theorem foldlM_step_singles : ∀ (l : List (String × Value)) (root : List (Str
     rw [foldlM_step_singles rest _ (nodup_step hd)]
     simp
 
-/-- The lines of a table with no null in it hold the table. -/
 theorem text_tableText {t : Members none} (hn : noNull (.table t) = true) :
     Text (tableText t.toList) (.table t) := by
   refine ⟨_, expressions_tableText t.toList ((membersNoNull_iff t).mp hn), ?_⟩
@@ -589,15 +545,12 @@ theorem text_tableText {t : Members none} (hn : noNull (.table t) = true) :
   simp only [List.nil_append, Option.map_some]
   rw [Node.toValue, membersValue_singles, Value.tableOf_toList]
 
-/-- The text that the writer writes for a table with no null in it holds the table. -/
 theorem holds_write (ms : Members none) (hn : noNull (.table ms) = true) :
     Holds (write ms).toUTF8 (.table ms) := by
   refine ⟨write ms, Utf8.fromUTF8?_eq_some_iff.mpr (Utf8.toList_toUTF8 _), ?_⟩
   unfold write
   rw [String.toList_ofList]
   exact text_tableText hn
-
-/-! ### The values that bytes read as -/
 
 theorem read_values (maxDepth : Nat) (v : Value) :
     (∃ b, read maxDepth b = .ok v) ↔ (∃ ms, v = .table ms) ∧ noNull v = true ∧ v.depth ≤ maxDepth := by
@@ -608,8 +561,6 @@ theorem read_values (maxDepth : Nat) (v : Value) :
     exact ⟨hms, hn, hd⟩
   · rintro ⟨⟨ms, rfl⟩, hn, hd⟩
     exact ⟨(write ms).toUTF8, (read_text maxDepth _ _).mpr ⟨holds_write ms hn, hd⟩⟩
-
-/-! ### Kills of read_values -/
 
 end ExactJSON.TOML
 

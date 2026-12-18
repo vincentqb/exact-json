@@ -2,20 +2,9 @@ module
 
 public import ExactJSON.Calendar
 
-/-!
-The laws of the grammar of dates and times of `ExactJSON.Calendar`. It reads the text of a date or time as that date
-or time (`DateTime.read?_text`), so `DateTime.parse?`, the grammar kept to the canonical texts, parses each from its
-text. A reader of another format that reads dates and times by the grammar needs the rest: what the grammar leaves of a
-text is shorter than the text (`DateTime.read?_length`), and it reads nothing from a text that starts with a character
-other than a digit (`DateTime.read?_none`), or with digits and then a character that is none of a digit, `-` and `:`
-(`DateTime.read?_digits`).
--/
-
 public section
 
 namespace ExactJSON
-
-/-! ### The text of a date or time is read as it -/
 
 namespace Calendar
 
@@ -43,12 +32,10 @@ private theorem pad_value (w n : Nat) : Rfc8259.digitsValue (pad w n).toList = n
 private theorem digits?_pad (w n : Nat) : digits? (pad w n).toList = some n := by
   simp [digits?, List.all_eq_true.mpr (pad_isDigit w n), pad_value]
 
-/-- The two digits that `pad 2` writes for `n`, which `digits?` reads as `n`. -/
 private theorem pad_two {n : Nat} (h : n < 10 ^ 2) : ∃ a b, (pad 2 n).toList = [a, b] ∧ digits? [a, b] = some n := by
   have e := List.eq_getElem_of_length_eq_two _ (pad_length 2 n (by decide) h)
   exact ⟨_, _, e, by rw [← e]; exact digits?_pad 2 n⟩
 
-/-- The four digits that `pad 4` writes for `n`, which `digits?` reads as `n`. -/
 private theorem pad_four {n : Nat} (h : n < 10 ^ 4) :
     ∃ a b c e, (pad 4 n).toList = [a, b, c, e] ∧ digits? [a, b, c, e] = some n := by
   have e := List.eq_getElem_of_length_eq_four _ (pad_length 4 n (by decide) h)
@@ -71,8 +58,6 @@ private theorem trailing_zeros (l : List Char) :
   congr 2
   omega
 
-/-- The digits of the fraction of a second that `fraction` writes for `ns`, which is not 0: at least one, at most
-nine, and read as `ns`. -/
 private theorem fraction_digits {ns : Nat} (h0 : ns ≠ 0) (h1 : ns < 1000000000) :
     ∃ c cs, (fraction ns).toList = '.' :: c :: cs ∧ (∀ x ∈ c :: cs, x.isDigit = true) ∧
       nanoseconds (c :: cs) = ns := by
@@ -96,8 +81,6 @@ private theorem fraction_digits {ns : Nat} (h0 : ns ≠ 0) (h1 : ns < 1000000000
     rw [nanoseconds, List.take_append, List.take_of_length_le (by omega), List.take_replicate,
       Nat.min_eq_left (by omega), hz, pad_value]
 
-/-- `seconds` reads the seconds and the fraction of a second that `LocalTime.text` writes, before a rest that starts
-with neither a point nor a digit. -/
 private theorem seconds_text {a b : Char} {second ns : Nat} (hs : digits? [a, b] = some second)
     (hn : ns < 1000000000) {r : List Char} (hr : ∀ c ∈ r.head?, c ≠ '.' ∧ c.isDigit = false) :
     seconds (':' :: a :: b :: ((fraction ns).toList ++ r)) = (second, ns, r) := by
@@ -118,7 +101,6 @@ private theorem seconds_text {a b : Char} {second ns : Nat} (hs : digits? [a, b]
     rw [hf, List.cons_append, List.cons_append, seconds.eq_1 a b second c _ hs, ite_eq_left (hd c List.mem_cons_self),
       List.takeWhile_append_of_pos hcs, htw, List.append_nil, List.dropWhile_append_of_pos hcs, hdw, hv]
 
-/-- `offset?` reads the offset that `offset` writes as it. -/
 private theorem offset?_text {o : Int} (h : o.natAbs < 24 * 60) : offset? (offset o).toList = some (o, []) := by
   unfold offset
   by_cases h0 : o = 0
@@ -142,7 +124,6 @@ private theorem offset?_text {o : Int} (h : o.natAbs < 24 * 60) : offset? (offse
       rw [ite_eq_left hle, ite_eq_right (by decide), hsum, Option.some.injEq, Prod.mk.injEq]
       exact ⟨by omega, rfl⟩
 
-/-- The offset that `offset` writes starts with neither a point nor a digit. -/
 private theorem offset_head (o : Int) : ∀ c ∈ (offset o).toList.head?, c ≠ '.' ∧ c.isDigit = false := by
   unfold offset
   by_cases h0 : o = 0
@@ -151,7 +132,6 @@ private theorem offset_head (o : Int) : ∀ c ∈ (offset o).toList.head?, c ≠
 
 end Calendar
 
-/-- No full date starts with digits and a character after them that is neither a digit nor `-`. -/
 private theorem LocalDate.read?_digits {x : Char} (t : List Char) (hx : x.isDigit = false) (hm : x ≠ '-')
     (ds : List Char) (hd : ∀ y ∈ ds, y.isDigit = true) : LocalDate.read? (ds ++ x :: t) = none := by
   rw [LocalDate.read?.eq_def]
@@ -213,14 +193,12 @@ private theorem LocalTime.read?_text (t : LocalTime) {r : List Char} (hr : ∀ c
   simp only [LocalTime.text, String.toList_append, ha, hb, hc, show ":".toList = [':'] from rfl, List.cons_append,
     List.nil_append, LocalTime.read?, ea, eb, Calendar.seconds_text ec h4 hr, dite_eq_left v]
 
-/-- No full date starts with the text of a time. -/
 private theorem LocalDate.read?_time (t : LocalTime) (r : List Char) :
     LocalDate.read? (t.text.toList ++ r) = none := by
   simp only [LocalTime.text, String.toList_append, List.append_assoc, show ":".toList = [':'] from rfl,
     List.cons_append, List.nil_append]
   exact LocalDate.read?_digits _ (by decide) (by decide) _ (Calendar.pad_isDigit 2 t.hour)
 
-/-- The grammar reads the text of a date or time as that date or time. -/
 theorem DateTime.read?_text (d : DateTime) : DateTime.read? d.text.toList = some (d, []) := by
   cases d with
   | localDate dd =>
@@ -248,8 +226,6 @@ theorem DateTime.read?_text (d : DateTime) : DateTime.read? d.text.toList = some
     rw [DateTime.read?, LocalDate.read?_text]
     simp only [show ('T' == 'T' || 'T' == 't' || 'T' == ' ') = true from rfl, ite_true,
       LocalTime.read?_text tt (Calendar.offset_head o), Calendar.offset?_text ho, dite_eq_left ho]
-
-/-! ### What a reader of another format needs of the grammar -/
 
 private theorem LocalDate.read?_length {s r : List Char} {d : LocalDate} (h : LocalDate.read? s = some (d, r)) :
     r.length < s.length := by
@@ -284,7 +260,6 @@ private theorem Calendar.offset?_length {s r : List Char} {o : Int} (h : Calenda
   repeat' split at h
   all_goals (cases h; try (simp only [List.length_cons] <;> omega))
 
-/-- What the grammar leaves of a text is shorter than the text. -/
 theorem DateTime.read?_length {s r : List Char} {d : DateTime} (h : DateTime.read? s = some (d, r)) :
     r.length < s.length := by
   unfold DateTime.read? at h
@@ -337,13 +312,11 @@ private theorem LocalTime.read?_none {c : Char} {t : List Char} (hc : c.isDigit 
     simp [Calendar.digits?, hc]
   · rfl
 
-/-- No date or time starts with a character other than a digit. -/
 theorem DateTime.read?_none {c : Char} {t : List Char} (hc : c.isDigit = false) : DateTime.read? (c :: t) = none := by
   unfold DateTime.read?
   rw [LocalDate.read?_none hc]
   simp [LocalTime.read?_none hc]
 
-/-- No partial time starts with digits and a character after them that is neither a digit nor `:`. -/
 private theorem LocalTime.read?_digits {x : Char} (t : List Char) (hx : x.isDigit = false) (hc : x ≠ ':')
     (ds : List Char) (hd : ∀ y ∈ ds, y.isDigit = true) : LocalTime.read? (ds ++ x :: t) = none := by
   rw [LocalTime.read?.eq_def]
@@ -370,7 +343,6 @@ private theorem LocalTime.read?_digits {x : Char} (t : List Char) (hx : x.isDigi
     simp [hh]
   · rfl
 
-/-- No date or time starts with digits and a character after them that is none of a digit, `-` and `:`. -/
 theorem DateTime.read?_digits {x : Char} (t : List Char) (hx : x.isDigit = false) (hm : x ≠ '-') (hc : x ≠ ':')
     (ds : List Char) (hd : ∀ y ∈ ds, y.isDigit = true) : DateTime.read? (ds ++ x :: t) = none := by
   unfold DateTime.read?

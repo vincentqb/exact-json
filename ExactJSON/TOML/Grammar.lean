@@ -3,51 +3,25 @@ module
 public import ExactJSON.Rfc8259
 public import ExactJSON.Calendar
 
-/-!
-The texts that `ExactJSON.TOML.read` reads, and the values they hold: TOML 1.1.0 (https://toml.io/en/v1.1.0).
-Names in brackets cite the rules of its ABNF (https://github.com/toml-lang/toml/blob/1.1.0/toml.abnf). A function
-reads a rule at the head of the input, each repetition in it taking all that it can, which the ABNF allows, as nothing
-that may follow a rule continues it; the relations follow the rules' alternatives; and `build` makes the table that
-the expressions define, by the rules of the specification's text on keys and tables.
-
-A TOML text holds a table. A string is read as a string; an integer as an integer, of any size; a float as the
-decimal number it writes, exactly; a boolean as a boolean; an offset date-time, a local date-time, a local date or a
-local time, as ExactJSON's one grammar of dates and times reads it (`DateTime.read?`), as the string that
-`DateTime.text` writes for it; an array
-as an array; and a table, inline or not, as a table, its members sorted by key. A newline in a multi-line string is
-read as a line feed. Refused: the floats `inf` and `nan`, which no value holds; a byte order mark, which the ABNF
-does not allow; and a dotted key that extends a table that a header made for a table under it (`[a.b.c]`, then
-`b.d = 1` under `[a]`), as that table's key/value pairs are then not all defined under one header.
--/
-
 @[expose] public section
 
 namespace ExactJSON.TOML
 
-/-! ### White space, newlines and comments -/
-
-/-- wschar: a space or a tab. -/
 def wschar (c : Char) : Bool := c == ' ' || c == '\t'
 
-/-- ws: the input after the white space that starts it. -/
 def ws (s : List Char) : List Char := s.dropWhile wschar
 
-/-- newline at the head of `s`, LF or CR LF: the rest after it. -/
 def newline? : List Char → Option (List Char)
   | '\n' :: r => some r
   | '\r' :: '\n' :: r => some r
   | _ => none
 
-/-- non-eol: a tab, a character from U+0020 to U+007E, or one from U+0080 on. -/
 def nonEol (c : Char) : Bool := c == '\t' || (0x20 ≤ c.toNat && c.toNat ≤ 0x7E) || 0x80 ≤ c.toNat
 
-/-- comment at the head of `s`: `#` and the non-eol characters after it; the rest after them. -/
 def comment? : List Char → Option (List Char)
   | '#' :: r => some (r.dropWhile nonEol)
   | _ => none
 
-/-- The end of an expression ([expression]): white space, a comment if there is one, and a newline or the end of the
-input; the rest after the newline. -/
 def endOfLine? (s : List Char) : Option (List Char) :=
   match (comment? (ws s)).getD (ws s) with
   | [] => some []
@@ -68,8 +42,6 @@ theorem comment?_length {s r : List Char} (h : comment? s = some r) : r.length <
     omega
   · cases h
 
-/-- ws-comment-newline: the input after the white space, the newlines, and the comments each with the newline after
-it, that start it. -/
 def wscn (s : List Char) : List Char :=
   match s with
   | [] => []
@@ -91,10 +63,6 @@ decreasing_by
     have := newline?_length hr
     omega
 
-/-! ### Strings -/
-
-/-- The character that a backslash and `c` stand for (escape-seq-char), but for `x`, `u` and `U`, which give a code
-point in hexadecimal. -/
 def escape? : Char → Option Char
   | '"' => some '"'
   | '\\' => some '\\'
@@ -106,27 +74,20 @@ def escape? : Char → Option Char
   | 't' => some '\t'
   | _ => none
 
-/-- The character whose code point the hexadecimal digits `ds` write, either case (HEXDIG), when it is a Unicode
-scalar value. -/
 def codePoint? (ds : List Char) : Option Char := do
   let n ← ds.foldlM (fun n c => (Rfc8259.hexValue? c).map (n * 16 + ·)) 0
   if n < 0xD800 ∨ (0xE000 ≤ n ∧ n ≤ 0x10FFFF) then some (Char.ofNat n) else none
 
-/-- basic-unescaped: white space, `!`, and the characters from U+0023 on but `\` and U+007F. -/
 def basicUnescaped (c : Char) : Bool :=
   wschar c || c.toNat == 0x21 || (0x23 ≤ c.toNat && c.toNat ≤ 0x5B) || (0x5D ≤ c.toNat && c.toNat ≤ 0x7E) ||
     0x80 ≤ c.toNat
 
-/-- literal-char: a tab, and the characters from U+0020 on but `'` and U+007F. -/
 def literalChar (c : Char) : Bool :=
   c == '\t' || (0x20 ≤ c.toNat && c.toNat ≤ 0x26) || (0x28 ≤ c.toNat && c.toNat ≤ 0x7E) || 0x80 ≤ c.toNat
 
-/-- A character before the text and rest that `r` gives. -/
 def consText (c : Char) (r : Option (List Char × List Char)) : Option (List Char × List Char) :=
   r.map fun p => (c :: p.1, p.2)
 
-/-- basic-string after its opening quotation mark: its text, with its escapes ([escaped]), and the rest after its
-closing quotation mark. -/
 def basicString? : List Char → Option (List Char × List Char)
   | '"' :: r => some ([], r)
   | '\\' :: 'x' :: a :: b :: r =>
@@ -148,13 +109,11 @@ def basicString? : List Char → Option (List Char × List Char)
   | c :: r => if basicUnescaped c then consText c (basicString? r) else none
   | [] => none
 
-/-- literal-string after its opening apostrophe: its text and the rest after its closing apostrophe. -/
 def literalString? : List Char → Option (List Char × List Char)
   | '\'' :: r => some ([], r)
   | c :: r => if literalChar c then consText c (literalString? r) else none
   | [] => none
 
-/-- The input after the white space and newlines that start it. -/
 def wsNewlines : List Char → List Char
   | ' ' :: r => wsNewlines r
   | '\t' :: r => wsNewlines r
@@ -167,9 +126,6 @@ theorem wsNewlines_length (s : List Char) : (wsNewlines s).length ≤ s.length :
 
 theorem ws_length (s : List Char) : (ws s).length ≤ s.length := (List.dropWhile_suffix (l := s) wschar).length_le
 
-/-- ml-basic-body and the delimiter that closes it (ml-basic-string-delim): its text, with its escapes, each newline
-in it a line feed, and a backslash that ends a line (mlb-escaped-nl) nothing, with the white space and newlines after
-it; and the rest. A run of three to five quotation marks closes it, all but three of them in the text. -/
 def mlBasicBody? (s : List Char) : Option (List Char × List Char) :=
   match s with
   | '"' :: '"' :: '"' :: '"' :: '"' :: r => some (['"', '"'], r)
@@ -207,8 +163,6 @@ decreasing_by
   simp only [List.length_cons] at *
   omega
 
-/-- ml-literal-body and the delimiter that closes it (ml-literal-string-delim): its text, each newline in it a line
-feed, and the rest. A run of three to five apostrophes closes it, all but three of them in the text. -/
 def mlLiteralBody? : List Char → Option (List Char × List Char)
   | '\'' :: '\'' :: '\'' :: '\'' :: '\'' :: r => some (['\'', '\''], r)
   | '\'' :: '\'' :: '\'' :: '\'' :: r => some (['\''], r)
@@ -218,8 +172,6 @@ def mlLiteralBody? : List Char → Option (List Char × List Char)
   | c :: r => if c == '\'' || literalChar c then consText c (mlLiteralBody? r) else none
   | [] => none
 
-/-- string at the head of `s` ([string]): its text and the rest. A newline right after the delimiter that opens a
-multi-line string is not in its text. -/
 def string? : List Char → Option (List Char × List Char)
   | '"' :: '"' :: '"' :: r => mlBasicBody? ((newline? r).getD r)
   | '"' :: r => basicString? r
@@ -227,13 +179,8 @@ def string? : List Char → Option (List Char × List Char)
   | '\'' :: r => literalString? r
   | _ => none
 
-/-! ### Keys -/
-
-/-- A character of unquoted-key: an ASCII letter or digit, `-` or `_`. -/
 def unquotedKeyChar (c : Char) : Bool := c.isAlphanum || c == '-' || c == '_'
 
-/-- simple-key at the head of `s`: a basic or literal string on one line (quoted-key), or an unquoted key; its name
-and the rest. -/
 def simpleKey? (s : List Char) : Option (String × List Char) :=
   match s with
   | '"' :: r => (basicString? r).map fun p => (String.ofList p.1, p.2)
@@ -242,53 +189,41 @@ def simpleKey? (s : List Char) : Option (String × List Char) :=
     if (s.takeWhile unquotedKeyChar).isEmpty then none
     else some (String.ofList (s.takeWhile unquotedKeyChar), s.dropWhile unquotedKeyChar)
 
-/-- key at the head of `s`: simple keys, with dot-sep between them (dotted-key); their names and the rest after the
-last. -/
 inductive Key : List Char → List String → List Char → Prop
   | simple {s r : List Char} {k : String} : simpleKey? s = some (k, r) → (ws r).head? ≠ some '.' → Key s [k] r
   | dotted {s r t u : List Char} {k : String} {ks : List String} :
       simpleKey? s = some (k, r) → ws r = '.' :: t → Key (ws t) ks u → Key s (k :: ks) u
 
-/-! ### Integers and floats -/
-
-/-- `*( ok / "_" ok )` after a digit, at the head of `s`: the digits, without the underscores, and the rest. -/
 def moreDigits (ok : Char → Bool) (s : List Char) : List Char × List Char :=
   match s with
   | '_' :: c :: r => if ok c then (c :: (moreDigits ok r).1, (moreDigits ok r).2) else ([], s)
   | c :: r => if ok c then (c :: (moreDigits ok r).1, (moreDigits ok r).2) else ([], s)
   | [] => ([], [])
 
-/-- `ok *( ok / "_" ok )` at the head of `s`: the digits, at least one, without the underscores, and the rest. -/
 def digits? (ok : Char → Bool) : List Char → Option (List Char × List Char)
   | c :: r => if ok c then some (c :: (moreDigits ok r).1, (moreDigits ok r).2) else none
   | [] => none
 
-/-- The value of digits in base 2, 8 or 16. -/
 def baseValue (base : Nat) (ds : List Char) : Nat :=
   ds.foldl (fun n c => n * base + (Rfc8259.hexValue? c).getD 0) 0
 
-/-- hex-int, oct-int or bin-int at the head of `s`: its value and the rest. -/
 def prefixed? : List Char → Option (Value × List Char)
   | '0' :: 'x' :: r => (digits? (fun c => (Rfc8259.hexValue? c).isSome) r).map fun p => (.integer (baseValue 16 p.1), p.2)
   | '0' :: 'o' :: r => (digits? (fun c => '0' ≤ c && c ≤ '7') r).map fun p => (.integer (baseValue 8 p.1), p.2)
   | '0' :: 'b' :: r => (digits? (fun c => c == '0' || c == '1') r).map fun p => (.integer (baseValue 2 p.1), p.2)
   | _ => none
 
-/-- `[ minus / plus ]`: whether a minus sign starts `s`, and the rest after the sign. -/
 def sign : List Char → Bool × List Char
   | '-' :: r => (true, r)
   | '+' :: r => (false, r)
   | r => (false, r)
 
-/-- unsigned-dec-int at the head of `s`: `0`, or a digit from 1 to 9 and more digits; the digits and the rest. -/
 def unsignedDec? : List Char → Option (List Char × List Char)
   | '0' :: r => some (['0'], r)
   | c :: r =>
     if '1' ≤ c && c ≤ '9' then some (c :: (moreDigits Char.isDigit r).1, (moreDigits Char.isDigit r).2) else none
   | [] => none
 
-/-- dec-int, then frac and exp, each optional ([float]), at the head of `s`: the value that `Rfc8259.numberOf` gives
-it, an integer when it has neither, and the rest. -/
 def decimal? (s : List Char) : Option (Value × List Char) := do
   let (whole, r) ← unsignedDec? (sign s).2
   let (fraction, r) ← match r with
@@ -303,11 +238,6 @@ def decimal? (s : List Char) : Option (Value × List Char) := do
     | [] => some (none, [])
   return (Rfc8259.numberOf (sign s).1 whole fraction exponent, r)
 
-/-! ### Scalars -/
-
-/-- A string, boolean, date-time, float or integer at the head of `s` ([val] but for arrays and inline tables): its
-value and the rest; a date-time is the string that `DateTime.text` writes for it. None for `inf` and `nan`, which no
-value holds. -/
 def scalar? (s : List Char) : Option (Value × List Char) :=
   match string? s, s with
   | some (t, r), _ => some (.string (String.ofList t), r)
@@ -318,55 +248,37 @@ def scalar? (s : List Char) : Option (Value × List Char) :=
     | some (d, r) => some (.string d.text, r)
     | none => (prefixed? s).or (decimal? s)
 
-/-! ### Tables -/
-
-/-- How a table that the expressions build came to be. -/
 inductive Kind where
-  /-- Made by a header for a table under it, as `[x.y]` makes `x`; a header may define it later. -/
   | implicit
-  /-- Defined by a header, or an element of an array of tables. -/
   | header
-  /-- Made by the dotted keys of the key/value pairs of the `n`th section: those under the `n`th header, or before
-  every header when `n` is 0, or those of an inline table. -/
   | dotted (n : Nat)
   deriving DecidableEq
 
-/-- A table or an array of tables as the expressions build it, or a value, which no expression extends. -/
 inductive Node where
   | value (v : Value)
   | table (kind : Kind) (members : List (String × Node))
-  /-- An array of tables, the members of its elements newest first. -/
   | tables (elements : List (List (String × Node)))
 
 mutual
 
-/-- The value of a node, the elements of an array of tables oldest first. -/
 def Node.toValue : Node → Value
   | .value v => v
   | .table _ ms => .tableOf (Node.membersValue ms)
   | .tables es => .array (Node.elementsValue es).reverse.toArray
 
-/-- The values of the members of a table. -/
 def Node.membersValue : List (String × Node) → List (String × Value)
   | [] => []
   | (k, n) :: rest => (k, n.toValue) :: Node.membersValue rest
 
-/-- The values of the elements of an array of tables. -/
 def Node.elementsValue : List (List (String × Node)) → List Value
   | [] => []
   | ms :: rest => .tableOf (Node.membersValue ms) :: Node.elementsValue rest
 
 end
 
-/-- The members `ms` with the member at key `k` replaced by `n`. -/
 def replace (ms : List (String × Node)) (k : String) (n : Node) : List (String × Node) :=
   ms.map fun p => if p.1 = k then (k, n) else p
 
-/-- The members of a table with the key/value pair `ks = v` of the `n`th section put in them: each key but the last
-names a table that dotted keys of that section made, which it makes when absent, and the last key is absent. None
-when the pair would define a key twice, or extend what it does not define: a table that a header defined or made for
-a table under it, a table that dotted keys of another section made, an array of tables, an inline table or an
-array. -/
 def put (n : Nat) (ms : List (String × Node)) : List String → Value → Option (List (String × Node))
   | [], _ => none
   | [k], v => if (ms.lookup k).isSome then none else some (ms ++ [(k, .value v)])
@@ -377,14 +289,9 @@ def put (n : Nat) (ms : List (String × Node)) : List String → Value → Optio
       if m = n then (put n inner ks v).map fun inner => replace ms k (.table (.dotted n) inner) else none
     | some _ => none
 
-/-- The table that the key/value pairs of an inline table define ([inline-table]): tables that its dotted keys make,
-which only its pairs extend, and values. -/
 def inlineTable (kvs : List (List String × Value)) : Option Value :=
   (kvs.foldlM (fun ms kv => put 0 ms kv.1 kv.2) []).map fun ms => (Node.table .header ms).toValue
 
-/-- The members `ms` with `f` applied, for a header's key, to the members of the table that holds the table it names
-and to its last name: each name before the last names a table, which is made implicit when absent, or an array of
-tables, whose newest element it then names. -/
 def underHeader (f : String → List (String × Node) → Option (List (String × Node))) :
     List String → List (String × Node) → Option (List (String × Node))
   | [], _ => none
@@ -397,24 +304,18 @@ def underHeader (f : String → List (String × Node) → Option (List (String �
       (underHeader f ks newest).map fun newest => replace ms k (.tables (newest :: older))
     | some _ => none
 
-/-- The table of a header ([std-table]) at key `k` of members `ms`, defined: made when absent, or an implicit one
-defined. -/
 def defineTable (k : String) (ms : List (String × Node)) : Option (List (String × Node)) :=
   match ms.lookup k with
   | none => some (ms ++ [(k, .table .header [])])
   | some (.table .implicit inner) => some (replace ms k (.table .header inner))
   | some _ => none
 
-/-- An element appended for a header of an array of tables ([array-table]) at key `k` of members `ms`: to its array
-of tables, made when absent. -/
 def appendTable (k : String) (ms : List (String × Node)) : Option (List (String × Node)) :=
   match ms.lookup k with
   | none => some (ms ++ [(k, .tables [[]])])
   | some (.tables es) => some (replace ms k (.tables ([] :: es)))
   | some _ => none
 
-/-- The members `ms` with `f` applied to the members of the table that the names name, through tables and the newest
-elements of arrays of tables. -/
 def within (f : List (String × Node) → Option (List (String × Node))) :
     List String → List (String × Node) → Option (List (String × Node))
   | [], ms => f ms
@@ -425,53 +326,37 @@ def within (f : List (String × Node) → Option (List (String × Node))) :
       (within f ks newest).map fun newest => replace ms k (.tables (newest :: older))
     | _ => none
 
-/-! ### Values, key/value pairs and expressions -/
-
 mutual
 
-/-- val at the head of `s`: a scalar, an array ([array]) or an inline table ([inline-table]); its value and the
-rest. -/
 inductive Val : List Char → Value → List Char → Prop
   | scalar {s r : List Char} {v : Value} : scalar? s = some (v, r) → Val s v r
   | array {s r : List Char} {xs : List Value} : Values (wscn s) xs r → Val ('[' :: s) (.array xs.toArray) r
   | inlineTable {s r : List Char} {kvs : List (List String × Value)} {v : Value} :
       KeyVals (wscn s) kvs r → inlineTable kvs = some v → Val ('{' :: s) v r
 
-/-- The values of an array after `[` and ws-comment-newline ([array-values]), and the `]` after them: each followed
-by ws-comment-newline, and by a comma and ws-comment-newline but the last, whose comma is optional; the values and
-the rest. -/
 inductive Values : List Char → List Value → List Char → Prop
   | nil {r : List Char} : Values (']' :: r) [] r
   | last {s t r : List Char} {x : Value} : Val s x t → wscn t = ']' :: r → Values s [x] r
   | cons {s t u r : List Char} {x : Value} {xs : List Value} :
       Val s x t → wscn t = ',' :: u → Values (wscn u) xs r → Values s (x :: xs) r
 
-/-- The key/value pairs of an inline table after `{` and ws-comment-newline ([inline-table-keyvals]), and the `}`
-after them: each followed by ws-comment-newline, and by a comma and ws-comment-newline but the last, whose comma is
-optional; the pairs and the rest. -/
 inductive KeyVals : List Char → List (List String × Value) → List Char → Prop
   | nil {r : List Char} : KeyVals ('}' :: r) [] r
   | last {s t r : List Char} {kv : List String × Value} : KeyVal s kv t → wscn t = '}' :: r → KeyVals s [kv] r
   | cons {s t u r : List Char} {kv : List String × Value} {kvs : List (List String × Value)} :
       KeyVal s kv t → wscn t = ',' :: u → KeyVals (wscn u) kvs r → KeyVals s (kv :: kvs) r
 
-/-- keyval at the head of `s`: a key, `=` with white space around it (keyval-sep), and a value; the key's names and
-the value, and the rest. -/
 inductive KeyVal : List Char → List String × Value → List Char → Prop
   | mk {s t u r : List Char} {k : List String} {v : Value} :
       Key s k t → ws t = '=' :: u → Val (ws u) v r → KeyVal s (k, v) r
 
 end
 
-/-- An expression ([expression]) but a blank or comment one: a key/value pair, or the header of a table
-([std-table]) or of an array of tables ([array-table]), which names it by a key. -/
 inductive Expression where
   | keyval (key : List String) (v : Value)
   | table (key : List String)
   | arrayTable (key : List String)
 
-/-- The expressions of a TOML text ([toml]) from the start of a line: each after white space, and the end of its line
-after it ([expression]), and the blank and comment lines between them. -/
 inductive Expressions : List Char → List Expression → Prop
   | nil : Expressions [] []
   | blank {s r : List Char} {es : List Expression} :
@@ -485,49 +370,35 @@ inductive Expressions : List Char → List Expression → Prop
       ws s = '[' :: '[' :: t → Key (ws t) k u → ws u = ']' :: ']' :: w → endOfLine? w = some r →
       Expressions r es → Expressions s (.arrayTable k :: es)
 
-/-- The table that expressions build as they are read: the root table's members, the names of the current table,
-which the last header names (the root's before every header), and the number of headers so far. -/
 structure State where
   root : List (String × Node)
   current : List String
   headers : Nat
 
-/-- The state after an expression: a key/value pair put in the current table, as one of the current section; a
-header's table defined, or its array's new element appended, which becomes the current table of a new section. -/
 def State.step (st : State) : Expression → Option State
   | .keyval k v => (within (fun ms => put st.headers ms k v) st.current st.root).map fun root => { st with root }
   | .table k => (underHeader defineTable k st.root).map fun root => ⟨root, k, st.headers + 1⟩
   | .arrayTable k => (underHeader appendTable k st.root).map fun root => ⟨root, k, st.headers + 1⟩
 
-/-- The table that the expressions build. -/
 def build (es : List Expression) : Option Value :=
   (es.foldlM State.step ⟨[], [], 0⟩).map fun st => (Node.table .header st.root).toValue
 
-/-! ### Texts -/
-
-/-- A TOML text that holds `v`: its expressions, which build the table `v`. -/
 def Text (cs : List Char) (v : Value) : Prop := ∃ es, Expressions cs es ∧ build es = some v
 
-/-- The bytes are UTF-8, and their text holds `v` as TOML. -/
 def Holds (b : ByteArray) (v : Value) : Prop := ∃ s, String.fromUTF8? b = some s ∧ Text s.toList v
-
-/-! ### The values that TOML texts hold -/
 
 mutual
 
-/-- Whether no null is in the value, as TOML has none. -/
 def noNull : Value → Bool
   | .null => false
   | .array ⟨items⟩ => itemsNoNull items
   | .table members => membersNoNull members
   | _ => true
 
-/-- Whether no null is in the items. -/
 def itemsNoNull : List Value → Bool
   | [] => true
   | v :: rest => noNull v && itemsNoNull rest
 
-/-- Whether no null is in the members' values. -/
 def membersNoNull {lo : Option String} : Members lo → Bool
   | .nil => true
   | .cons _ _ v rest => noNull v && membersNoNull rest

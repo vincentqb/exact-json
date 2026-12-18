@@ -2,10 +2,6 @@ module
 
 public import ExactJSON.Rfc8259
 
-/-!
-The strings of a tree that holds a value pair: each JSON text of a value is a JSON text whose strings pair.
--/
-
 public section
 
 namespace ExactJSON
@@ -33,7 +29,6 @@ theorem FaithfulFields.paired : ∀ {fs : List (List Nat × Tree)} {ms : List (S
 
 end
 
-/-- A JSON text of a value is one whose strings pair. -/
 theorem Text.paired {cs : List Char} {v : Value} (h : Text cs v) : ∃ t, Plain cs t ∧ Paired t :=
   let ⟨t, hp, hf⟩ := h
   ⟨t, hp, hf.paired⟩

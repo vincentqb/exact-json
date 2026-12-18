@@ -8,9 +8,6 @@ namespace ExactJSON
 
 universe u v w
 
-/-- How a framed reader cuts bytes into parts at a separator byte, and reads each part: the state of the first part
-and of each later part at its start, a byte of a part, a run of a part's bytes with no separator in it, at once,
-and what a part yields when its separator comes and when the bytes end in it. -/
 structure Frames (P : Type u) (ο : Type v) where
   sep : UInt8
   first : P
@@ -21,8 +18,6 @@ structure Frames (P : Type u) (ο : Type v) where
   cut : P → Option ο
   close : P → Option ο
 
-/-- A byte: at the separator, the part ends with what it yields, and the next part starts; any other byte goes to
-the part. -/
 @[inline] def Frames.step {P : Type u} {ο : Type v} (f : Frames P ο) (p : P) (x : UInt8) : P × Option ο :=
   if x = f.sep then (f.next, f.cut p) else (f.push p x, none)
 
@@ -52,7 +47,6 @@ termination_by b.size - i
   else (p, acc)
 termination_by b.size - i
 
-/-- The steps on all of `b`, a run of bytes between separators at a time. -/
 def Frames.feed (f : Frames P ο) (p : P) (b : ByteArray) : P × Array ο :=
   feedLoop f b 0 p #[]
 
@@ -151,7 +145,6 @@ namespace ExactJSON
 
 universe u v w
 
-/-- A framed reader that cuts its bytes as `f` does. -/
 @[inline] def Frames.reader {P : Type u} {ε : Type v} {β : Type w} (f : Frames P (Except ε β)) :
     FramedReader.{u} ε β where
   State := P
@@ -161,22 +154,16 @@ universe u v w
   finish := f.close
   feed_eq := f.feed_eq
 
-/-- A part of a framed text read so far: the state of a reader after its bytes, or why it refused them, and the
-part's last byte, if any. -/
 structure Part (ε : Type) (σ : Type u) where
   state : Except ε σ
   last : Option UInt8
 
-/-- A part with no bytes yet. -/
 @[inline] def Part.start {ε : Type} {σ : Type u} (s : σ) : Part ε σ := ⟨.ok s, none⟩
 
-/-- A part with one more byte, which the reader steps on. -/
 @[inline] def Part.push {ε : Type} {σ : Type u} (step : σ → UInt8 → Except ε σ) (p : Part ε σ) (x : UInt8) :
     Part ε σ :=
   ⟨p.state.bind (step · x), some x⟩
 
-/-- A part with a run of more bytes, which the reader takes at once. The part is taken apart first, so that the
-reader's state is not shared while the reader takes the bytes. -/
 @[inline] def Part.pushRun {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (p : Part ε r.State) (b : ByteArray) :
     Part ε r.State :=
   match p with
@@ -213,8 +200,6 @@ theorem Part.pushRun_eq {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (p 
       rw [List.getElem?_eq_none (by omega)]
       rfl
 
-/-- How JSON Lines frame texts for `r`: each line is a part, ended by a line feed, and yields `r`'s result on its
-bytes; the bytes after the last line feed, if any, yield that they have none (`unended`). -/
 @[inline] def ByteReader.lineFrames {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) :
     Frames (Part ε r.State) (Except (FrameError ε) β) where
   sep := 10
@@ -226,34 +211,23 @@ bytes; the bytes after the last line feed, if any, yield that they have none (`u
   cut p := some ((p.state.bind r.finish).mapError .refused)
   close p := p.last.map fun _ => .error .unended
 
-/-- Reads JSON Lines by `r` as their bytes arrive: at each line feed, `r`'s result on the line it ends; at the end,
-that the bytes after the last line feed, if any, have none. After each line feed it is back at its start. -/
 @[inline] def ByteReader.lines {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) : FramedReader.{u} (FrameError ε) β :=
   r.lineFrames.reader
 
-/-- A part of a JSON text sequence read so far: the bytes before its first record separator, of which it keeps
-whether there are any; or an element, as the state of a reader after its bytes, or why it refused them, but for a
-line feed at their end, which it holds back (`ended`) until the next byte shows whether the line feed ends the
-element. -/
 inductive SeqPart (ε : Type) (σ : Type u) where
   | before (any : Bool)
   | element (state : Except ε σ) (ended : Bool)
 
-/-- An element's state with the line feed that it holds back, if any, given to the reader. -/
 @[inline] def SeqPart.release {ε : Type} {σ : Type u} (step : σ → UInt8 → Except ε σ) (s : Except ε σ)
     (ended : Bool) : Except ε σ :=
   if ended then s.bind (step · 10) else s
 
-/-- A part of a JSON text sequence with one more byte: an element holds a line feed back, and gives any other byte
-to the reader after the line feed it holds back, if any. -/
 @[inline] def SeqPart.push {ε : Type} {σ : Type u} (step : σ → UInt8 → Except ε σ) : SeqPart ε σ → UInt8 → SeqPart ε σ
   | .before _, _ => .before true
   | .element s ended, x =>
     if x = 10 then .element (SeqPart.release step s ended) true
     else .element ((SeqPart.release step s ended).bind (step · x)) false
 
-/-- A part of a JSON text sequence with a run of more bytes: an element gives them to the reader at once, but for a
-line feed at the run's end, which it holds back. -/
 @[inline] def SeqPart.pushRun {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) :
     SeqPart ε r.State → ByteArray → SeqPart ε r.State
   | .before any, b => .before (any || b.size != 0)
@@ -264,8 +238,6 @@ line feed at the run's end, which it holds back. -/
       else .element ((SeqPart.release r.step s ended).bind (r.feed · b)) false
     else .element s ended
 
-/-- The element after the bytes `e` from the state `s`: the reader's state after them, but for a line feed at their
-end, which it holds back. -/
 def SeqPart.after {ε : Type} {σ : Type u} (step : σ → UInt8 → Except ε σ) (s : Except ε σ) (e : List UInt8) :
     SeqPart ε σ :=
   .element (s.bind ((if e.getLast? = some 10 then e.dropLast else e).foldlM step ·)) (e.getLast? = some 10)
@@ -355,16 +327,11 @@ theorem SeqPart.pushRun_eq {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) 
   | element s ended =>
     rw [pushRun_element, SeqPart.element_after r.step s ended, SeqPart.foldl_after]
 
-/-- What a part of a JSON text sequence yields when it ends: for bytes before the first record separator, that
-they come before it (`unstarted`); for an element, `finish`'s result on it when a line feed that it holds back ends
-it, and else that it has none (`unended`). -/
 def SeqPart.cut {ε : Type} {σ : Type u} {β : Type w} (finish : σ → Except ε β) :
     SeqPart ε σ → Option (Except (FrameError ε) β)
   | .before any => if any then some (.error .unstarted) else none
   | .element s ended => some (if ended then (s.bind finish).mapError .refused else .error .unended)
 
-/-- How a JSON text sequence (RFC 7464) frames texts for `r`: each element is a part, from a record separator
-(0x1E) up to the next one, and the bytes before the first separator are a part too. -/
 @[inline] def ByteReader.seqFrames {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) :
     Frames (SeqPart ε r.State) (Except (FrameError ε) β) where
   sep := 30
@@ -376,8 +343,6 @@ def SeqPart.cut {ε : Type} {σ : Type u} {β : Type w} (finish : σ → Except 
   cut := SeqPart.cut r.finish
   close := SeqPart.cut r.finish
 
-/-- Reads a JSON text sequence by `r` as its bytes arrive: at each record separator, what the part it ends yields;
-at the end, what the last part yields. After each record separator it is where it was after the first. -/
 @[inline] def ByteReader.seq {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) : FramedReader.{u} (FrameError ε) β :=
   r.seqFrames.reader
 

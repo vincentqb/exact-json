@@ -152,8 +152,6 @@ def Text (cs : List Char) (v : Value) : Prop := ∃ t, Plain cs t ∧ Faithful t
 
 mutual
 
-/-- The strings of a tree, the names of its members included, are UTF-16 whose surrogates pair: `decodeUtf16` decodes
-each. -/
 inductive Paired : Tree → Prop
   | null : Paired .null
   | boolean (b : Bool) : Paired (.boolean b)

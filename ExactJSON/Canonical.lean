@@ -8,9 +8,6 @@ namespace ExactJSON
 
 namespace Decimal
 
-/-- The text of a decimal: the digits of its mantissa, each once and none added, with a point among them or at
-their edge when its exponent puts one there, and the `0` that JSON then needs on a side with no digit (`0.5`,
-`1.0`, `37.7749`); otherwise the digits, `e` and the exponent (`1e1`, `5e-2`, `625e-4`). -/
 def text (d : Decimal) : String :=
   let ds := Nat.toDigits 10 d.digits
   let point : Int := ds.length + d.exponent
@@ -61,13 +58,11 @@ def IsShortest (d : Decimal) (x : Float) : Prop :=
 
 end Decimal
 
-/-- A float that a JSON number holds: finite, and not -0.0, as a decimal zero has no sign. -/
 structure FiniteFloat where
   val : Float
   finite : val.isFinite = true
   notNegZero : val.toBits ≠ 0x8000000000000000
 
-/-- The float, unless it is NaN, infinite or -0.0. A caller that wants +0.0 for -0.0 asks for `ofFloat? (x + 0.0)`. -/
 def FiniteFloat.ofFloat? (x : Float) : Option FiniteFloat :=
   if h : x.isFinite = true ∧ x.toBits ≠ 0x8000000000000000 then some ⟨x, h.1, h.2⟩ else none
 
@@ -123,7 +118,6 @@ structure ReadError where
   message : String
   deriving DecidableEq, Repr
 
-/-- The text of an error: the offset of the byte where reading stopped, and why. -/
 def ReadError.text (e : ReadError) : String := s!"at byte {e.offset}: {e.message}"
 
 inductive DecodeError where
@@ -132,7 +126,6 @@ inductive DecodeError where
   deriving DecidableEq, Repr
 
 universe u v w in
-/-- Folding steps whose errors are `f` of a step's is folding the steps, its error then `f` of theirs. -/
 theorem ByteReader.foldlM_mapError {σ : Type u} {ε : Type v} {ε' : Type w} (f : ε → ε')
     (step : σ → UInt8 → Except ε σ) :
     ∀ (l : List UInt8) (s : σ), (l.foldlM step s).mapError f = l.foldlM (fun s x => (step s x).mapError f) s
@@ -144,8 +137,6 @@ theorem ByteReader.foldlM_mapError {σ : Type u} {ε : Type v} {ε' : Type w} (f
     | ok s' => exact ByteReader.foldlM_mapError f step l s'
 
 universe u w in
-/-- The reader of an `α` from a reader `r` of values: `r`'s steps, then the `α` that `fromValue?` reads `r`'s value
-as; its errors say whether reading the bytes or reading their value failed. -/
 def ByteReader.decode {α : Type w} [FromValue α] (r : ByteReader.{u} ReadError Value) : ByteReader.{u} DecodeError α where
   State := r.State
   start := r.start
@@ -156,25 +147,18 @@ def ByteReader.decode {α : Type w} [FromValue α] (r : ByteReader.{u} ReadError
     | .ok v => (fromValue? v).mapError .value
   feed_eq s b := by rw [r.feed_eq]; exact ByteReader.foldlM_mapError _ r.step _ s
 
-/-- Why a part of a framed text, a line of JSON Lines or an element of a JSON text sequence, reads as nothing. -/
 inductive FrameError (ε : Type) where
-  /-- The reader of a part refuses its bytes. -/
   | refused (error : ε)
-  /-- The part has no line feed at its end, so it may have been cut short. -/
   | unended
-  /-- Bytes come before the first record separator of a JSON text sequence. -/
   | unstarted
   deriving DecidableEq, Repr
 
-/-- The text of why a part reads as nothing, with `text` that of the part reader's errors. -/
 def FrameError.text {ε : Type} (text : ε → String) : FrameError ε → String
   | .refused e => text e
   | .unended => "no line feed at its end"
   | .unstarted => "bytes come before the first record separator"
 
 universe u in
-/-- Each line of `b` read by `f`: the bytes before each line feed; then, when bytes follow the last one, `unended`, as
-the line they begin may have been cut short. -/
 def readEachLine {ε : Type} {β : Type u} (f : ByteArray → Except ε β) (b : ByteArray) :
     Array (Except (FrameError ε) β) :=
   let parts : List (List UInt8) := b.data.toList.splitOn 10
@@ -182,10 +166,6 @@ def readEachLine {ε : Type} {β : Type u} (f : ByteArray → Except ε β) (b :
   (parts.dropLast.map (fun l => (f ⟨l.toArray⟩).mapError FrameError.refused) ++ ended).toArray
 
 universe u in
-/-- Each element of the JSON text sequence `b` (RFC 7464) read by `f`: after each record separator (0x1E), the bytes
-up to the next one, without the line feed that ends them, as RFC 7464 ends each element; so `f` reads an element's
-text, as `readEachLine`'s reads a line's. An element that no line feed ends, an empty one among them, may have been
-cut short (`unended`); bytes before the first separator are `unstarted`. -/
 def readEachElement {ε : Type} {β : Type u} (f : ByteArray → Except ε β) (b : ByteArray) :
     Array (Except (FrameError ε) β) :=
   let element (e : List UInt8) : Except (FrameError ε) β :=

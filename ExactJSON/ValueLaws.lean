@@ -18,7 +18,6 @@ theorem toList_above : ∀ {lo : Option String} (ms : Members lo), ∀ m ∈ ms.
       | none => rfl
       | some l => simpa using Std.lt_trans (by simpa using h) hk
 
-/-- The keys of a table's members strictly increase. -/
 theorem toList_sorted : ∀ {lo : Option String} (ms : Members lo), (ms.toList.map (·.1)).Pairwise (· < ·)
   | _, .nil => List.Pairwise.nil
   | _, .cons k _ _ rest => by
@@ -30,7 +29,6 @@ theorem toList_sorted : ∀ {lo : Option String} (ms : Members lo), (ms.toList.m
 theorem toList_nodup {lo : Option String} (ms : Members lo) : (ms.toList.map (·.1)).Nodup :=
   (toList_sorted ms).imp Std.ne_of_lt
 
-/-- The members of a list whose keys strictly increase from `lo` on are the list. -/
 theorem toList_ofSorted : ∀ {lo : Option String} {l : List (String × Value)},
     (∀ m ∈ l, lo.all (· < m.1) = true) → (l.map (·.1)).Pairwise (· < ·) → (ofSorted lo l).toList = l
   | _, [], _, _ => rfl
@@ -42,7 +40,6 @@ theorem toList_ofSorted : ∀ {lo : Option String} {l : List (String × Value)},
 theorem toList_inj {lo : Option String} {ms ns : Members lo} (h : ms.toList = ns.toList) : ms = ns := by
   rw [← ofSorted_toList ms, h, ofSorted_toList]
 
-/-- The members that `ofSorted` keeps are some of those it is given, in their order. -/
 theorem toList_ofSorted_sublist : ∀ {lo : Option String} (l : List (String × Value)), (ofSorted lo l).toList.Sublist l
   | _, [] => List.Sublist.slnil
   | lo, (k, v) :: rest => by
@@ -100,7 +97,6 @@ theorem le_itemsDepth {xs : List Value} {x : Value} (h : x ∈ xs) : x.depth ≤
     · exact Nat.le_max_left _ _
     · exact Nat.le_trans (ih h) (Nat.le_max_right _ _)
 
-/-- Two members of a list whose keys are distinct are the same member when their keys are. -/
 theorem eq_of_mem_of_key {β : Type} {l : List (String × β)} (h : (l.map (·.1)).Nodup) :
     ∀ {a b : String × β}, a ∈ l → b ∈ l → a.1 = b.1 → a = b := by
   induction l with
@@ -114,7 +110,6 @@ theorem eq_of_mem_of_key {β : Type} {l : List (String × β)} (h : (l.map (·.1
     · exact absurd hab (h.1 a ha')
     · exact ih h.2 ha' hb' hab
 
-/-- Mapping some members of a list to members at their keys keeps some of its keys, in their order. -/
 theorem filterMap_keys_sublist {g : String × Value → Option (String × Value)}
     (hg : ∀ m m', g m = some m' → m'.1 = m.1) :
     ∀ l : List (String × Value), ((l.filterMap g).map (·.1)).Sublist (l.map (·.1))
@@ -128,7 +123,6 @@ theorem filterMap_keys_sublist {g : String × Value → Option (String × Value)
       rw [List.filterMap_cons_some h, List.map_cons, List.map_cons, hg m m' h]
       exact (filterMap_keys_sublist hg rest).cons_cons _
 
-/-- A list whose keys strictly increase is sorted by `tableOf`'s order, so its table holds it as it is. -/
 theorem mergeSort_keys {l : List (String × Value)} (h : (l.map (·.1)).Pairwise (· < ·)) :
     l.mergeSort (fun a b => decide (a.1 ≤ b.1)) = l :=
   List.mergeSort_of_pairwise ((List.pairwise_map.mp h).imp fun hab => decide_eq_true (Std.le_of_lt hab))
@@ -140,7 +134,6 @@ theorem Value.tableOf_sorted {l : List (String × Value)} (h : (l.map (·.1)).Pa
 theorem Value.tableOf_toList (ms : Members none) : Value.tableOf ms.toList = .table ms := by
   rw [Value.tableOf_sorted (Members.toList_sorted ms), Members.ofSorted_toList]
 
-/-- The members of a table built from a list whose keys strictly increase are the list. -/
 theorem Members.toList_ofSorted_none {l : List (String × Value)} (h : (l.map (·.1)).Pairwise (· < ·)) :
     (Members.ofSorted none l).toList = l :=
   Members.toList_ofSorted (fun _ _ => rfl) h

@@ -79,8 +79,6 @@ def stripZeros : Nat → Nat → Int → Nat × Int
   | 0, d, x => (d, x)
   | n + 1, d, x => if d != 0 && d % 10 == 0 then stripZeros n (d / 10) (x + 1) else (d, x)
 
-/-- The shortest decimal that reads back as `x`, the nearest of those, ties to an even last digit; none for NaN, the
-infinities and -0.0, which has no nearest: the decimals that read back as it come ever nearer to it. -/
 def shortest (x : Float) : Option Decimal :=
   if !finiteFloat x then none
   else

@@ -2,18 +2,10 @@ module
 
 public import Solution.ExactJSON.TOML.ReadLaws
 
-/-!
-The relations of `ExactTOML.Grammar` are functional: from a given input, each holds at most one value and leaves at
-most one rest. For keys, values, the values of arrays and key/value pairs, this follows from the reader, which finds
-the one that holds under a bound past both. For the key/value pairs of inline tables and for expressions, it follows
-by induction, as at most one of their alternatives applies at each point. So a text holds at most one table.
--/
-
 public section
 
 namespace ExactJSON.TOML
 
-/-- A key has at most one list of names and leaves one rest. -/
 theorem Key.unique {s r r' : List Char} {ks ks' : List String} (h : Key s ks r) (h' : Key s ks' r') :
     ks = ks' ∧ r = r' := by
   have hn₁ := Nat.le_max_left ks.length ks'.length
@@ -25,7 +17,6 @@ theorem Key.unique {s r r' : List Char} {ks ks' : List String} (h : Key s ks r) 
   obtain ⟨rfl, rfl⟩ := e'
   exact ⟨hns.symm.trans hns', rfl⟩
 
-/-- A value holds at most one value and leaves one rest. -/
 theorem Val.unique {s r r' : List Char} {v v' : Value} (h : Val s v r) (h' : Val s v' r') : v = v' ∧ r = r' := by
   obtain ⟨hr, e⟩ := Model.val_complete h (Nat.le_max_left v.depth v'.depth) s (Nat.le_refl _)
   obtain ⟨hr', e'⟩ := Model.val_complete h' (Nat.le_max_right v.depth v'.depth) s (Nat.le_refl _)
@@ -33,7 +24,6 @@ theorem Val.unique {s r r' : List Char} {v v' : Value} (h : Val s v r) (h' : Val
   simp only [Except.ok.injEq, Prod.mk.injEq, Subtype.mk.injEq] at e'
   exact e'
 
-/-- The values of an array hold at most one list of values and leave one rest. -/
 theorem Values.unique {s r r' : List Char} {xs xs' : List Value} (h : Values s xs r) (h' : Values s xs' r') :
     xs = xs' ∧ r = r' := by
   have hd₁ : ∀ x ∈ xs, x.depth ≤ max (itemsDepth xs) (itemsDepth xs') :=
@@ -46,7 +36,6 @@ theorem Values.unique {s r r' : List Char} {xs xs' : List Value} (h : Values s x
   simp only [List.reverse_nil, List.nil_append, Except.ok.injEq, Prod.mk.injEq, Subtype.mk.injEq] at e'
   exact e'
 
-/-- A key/value pair holds at most one key and value and leaves one rest. -/
 theorem KeyVal.unique {s r r' : List Char} {kv kv' : List String × Value} (h : KeyVal s kv r)
     (h' : KeyVal s kv' r') : kv = kv' ∧ r = r' := by
   obtain ⟨k, v⟩ := kv
@@ -60,7 +49,6 @@ theorem KeyVal.unique {s r r' : List Char} {kv kv' : List String × Value} (h : 
   obtain ⟨⟨rfl, rfl⟩, rfl⟩ := e'
   exact ⟨by rw [← hps, ← hps'], rfl⟩
 
-/-- The key/value pairs of an inline table hold at most one list of pairs and leave one rest. -/
 theorem KeyVals.unique : ∀ {s r r' : List Char} {kvs kvs' : List (List String × Value)},
     KeyVals s kvs r → KeyVals s kvs' r' → kvs = kvs' ∧ r = r'
   | _, _, _, _, _, .nil, h' => by
@@ -96,14 +84,12 @@ theorem KeyVals.unique : ∀ {s r r' : List Char} {kvs kvs' : List (List String 
       obtain ⟨rfl, rfl⟩ := ih hkvs'
       exact ⟨rfl, rfl⟩
 
-/-- A key/value pair after white space starts no blank or comment line. -/
 theorem keyVal_not_blank {s t r : List Char} {kv : List String × Value} (hkv : KeyVal (ws s) kv t)
     (he : endOfLine? s = some r) : False := by
   obtain ⟨c, u, hc, hk⟩ := hkv.head
   rw [endOfLine?_none hc (hk.ne (by simp)) (hk.ne (by simp)) (hk.ne (by simp))] at he
   cases he
 
-/-- A key/value pair after white space starts no header. -/
 theorem keyVal_not_bracket {s t r : List Char} {kv : List String × Value} (hkv : KeyVal (ws s) kv r)
     (hw : ws s = '[' :: t) : False := by
   obtain ⟨c, u, hc, hk⟩ := hkv.head
@@ -111,7 +97,6 @@ theorem keyVal_not_bracket {s t r : List Char} {kv : List String × Value} (hkv 
   obtain ⟨rfl, -⟩ := List.cons.inj hc
   exact hk.ne (by simp) rfl
 
-/-- The expressions of a text are one list. -/
 theorem Expressions.unique {s : List Char} {es es' : List Expression} (h : Expressions s es)
     (h' : Expressions s es') : es = es' := by
   induction h generalizing es' with
@@ -187,7 +172,6 @@ theorem Expressions.unique {s : List Char} {es es' : List Expression} (h : Expre
       cases he'
       rw [ih hes']
 
-/-- A TOML text holds at most one table. -/
 theorem Text.unique {cs : List Char} {v v' : Value} (h : Text cs v) (h' : Text cs v') : v = v' := by
   have e := Model.text_complete h (Nat.le_max_left v.depth v'.depth)
   have e' := Model.text_complete h' (Nat.le_max_right v.depth v'.depth)
@@ -195,7 +179,6 @@ theorem Text.unique {cs : List Char} {v v' : Value} (h : Text cs v) (h' : Text c
   cases e'
   rfl
 
-/-- Bytes hold at most one table. -/
 theorem Holds.unique {b : ByteArray} {v v' : Value} (h : Holds b v) (h' : Holds b v') : v = v' := by
   obtain ⟨s, hs, ht⟩ := h
   obtain ⟨s', hs', ht'⟩ := h'

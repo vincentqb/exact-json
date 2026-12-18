@@ -250,7 +250,6 @@ theorem pairwise_lt_of_neighboursDistinct : ∀ {l : List (String × Value)},
     · exact hab
     · exact Std.lt_trans hab (List.rel_of_pairwise_cons ih hc)
 
-/-- The reader's table of members that a table's members are a permutation of is that table. -/
 theorem table_perm {ms : List (String × Value)} {t : Members none} (hperm : t.toList.Perm ms) :
     Rfc8259.table ms = .ok (.table t) := by
   have hlt : t.toList.Pairwise (fun a b => a.1 < b.1) := List.pairwise_map.mp (Members.toList_sorted t)
@@ -451,7 +450,6 @@ theorem length_le_utf8ByteSize (s : String) : s.toList.length ≤ s.utf8ByteSize
   have := length_ofList_le_utf8ByteSize s.toList
   rwa [String.ofList_toList] at this
 
-/-- The spec reader of RFC 8259 reads the canonical text of a value as that value. -/
 theorem read?_write (v : Value) : Rfc8259.read? (write v) = some v := by
   have hlen := length_le_utf8ByteSize (write v)
   have h := spec_write v (2 * (write v).utf8ByteSize + 2) [] (.inl rfl) (by omega)

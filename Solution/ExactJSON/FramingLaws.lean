@@ -20,8 +20,6 @@ theorem FramedReader.outputs_append {σ : Type u} {ο : Type v} (step : σ → U
   | _, [], _ => by simp [FramedReader.outputs]
   | s, x :: a, b => by simp [FramedReader.outputs, FramedReader.outputs_append step (step s x).1 a b]
 
-/-- What a framing yields on bytes cut into `parts`, from `s` at the start of the first: the state in the last part,
-and what each part before it yields at its separator. -/
 private def framesOf {P : Type u} {ο : Type v} (f : Frames P ο) : P → List (List UInt8) → P × List ο
   | s, [] => (s, [])
   | s, [q] => (q.foldl f.push s, [])
@@ -46,7 +44,6 @@ private theorem outputs_prepend {P : Type u} {ο : Type v} (f : Frames P ο) :
       simp only [List.reverse_cons, List.foldl_append, List.foldl_cons, List.foldl_nil] at ih
       simp only [FramedReader.outputs, Frames.step, hx, ite_false, ih, Option.toList_none, List.nil_append]
 
-/-- A framing's steps on `xs` yield, part by part, what `framesOf` says of the parts that `xs` splits into. -/
 private theorem outputs_splitOn {P : Type u} {ο : Type v} (f : Frames P ο) (s : P) (xs : List UInt8) :
     FramedReader.outputs f.step s xs = framesOf f s (xs.splitOn f.sep) := by
   rw [List.splitOn_eq_splitOnP, List.splitOnP_eq_splitOnPPrepend]
@@ -83,19 +80,16 @@ private theorem lines_parts {ε : Type} {β : Type w} (r : ByteReader.{u} ε β)
     rw [h1, Part.foldl_push, List.dropLast_cons_cons, List.map_cons, ByteReader.run_mk]
     rfl
 
-/-- The steps of a reader of lines yield, at each line feed, the inner reader's result on the line it ends. -/
 private theorem lines_splitOn {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (xs : List UInt8) :
     FramedReader.outputs r.lines.step r.lines.start xs = framesOf r.lineFrames (.start r.start) (xs.splitOn 10) :=
   outputs_splitOn r.lineFrames _ xs
 
-/-- The steps of a reader of lines yield, at each line feed, the inner reader's result on the line it ends. -/
 theorem lines_outputs {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (xs : List UInt8) :
     (FramedReader.outputs r.lines.step r.lines.start xs).2 =
       (xs.splitOn 10).dropLast.map fun l => (r.run ⟨l.toArray⟩).mapError FrameError.refused := by
   rw [lines_splitOn]
   exact (lines_parts r _ (List.splitOn_ne_nil _ _)).1
 
-/-- What a framed reader yields from all of `b`: its outputs on the bytes, then what its finish yields. -/
 theorem FramedReader.run_eq {ε : Type v} {β : Type w} (r : FramedReader.{u} ε β) (b : ByteArray) :
     r.run b = ((FramedReader.outputs r.step r.start b.data.toList).2 ++
       (r.finish (FramedReader.outputs r.step r.start b.data.toList).1).toList).toArray := by
@@ -116,7 +110,6 @@ theorem lines_reset {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (p : Li
     (FramedReader.outputs r.lines.step r.lines.start (p ++ [10])).1 = r.lines.start :=
   outputs_reset r.lineFrames _ p
 
-/-- What an element of a JSON text sequence yields, as `readEachElement` reads it with `r`. -/
 private def elementOf {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (e : List UInt8) : Except (FrameError ε) β :=
   if e.getLast? = some 10 then (r.run ⟨e.dropLast.toArray⟩).mapError FrameError.refused else .error .unended
 

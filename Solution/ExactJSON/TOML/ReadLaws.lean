@@ -4,23 +4,10 @@ public import Solution.ExactJSON.TOML.Simulation
 public import Solution.ExactJSON.TOML.BuildLaws
 public import Solution.ExactJSON.StreamLaws
 
-/-!
-The reader of `ExactTOML.Read` reads a text exactly when the text holds a value by the relations of
-`ExactTOML.Grammar`, no deeper than the bound (`read_text`), as it computes what the model of `ExactTOML.Model`
-computes (`ExactTOML.Simulation`). What each of the model's functions reads holds by its relation (`val_sound`,
-`exprs_sound`, `text_sound`), and each reads whatever holds, within the bound, as what holds (`val_complete`,
-`exprs_complete`, `text_complete`). The bound is spent as `ExactTOML.BuildLaws` shows the table
-deep: a key/value pair as deep as the tables that hold it, its names and its value, and a header's names as deep as
-the tables they go through; so a text no deeper than the bound is never refused for depth.
--/
-
 public section
 
 namespace ExactJSON.TOML
 
-/-! ### What starts keys and values -/
-
-/-- A character that starts a simple key: a quotation mark, an apostrophe, or a character of an unquoted key. -/
 def KeyStart (c : Char) : Prop := c = '"' ∨ c = '\'' ∨ unquotedKeyChar c = true
 
 theorem simpleKey?_head {s r : List Char} {k : String} (h : simpleKey? s = some (k, r)) :
@@ -131,8 +118,6 @@ theorem KeyVal.ne_nil {s r : List Char} {k : List String} {v : Value} (h : KeyVa
 
 namespace Model
 
-/-! ### Keys -/
-
 theorem keyLoop_sound {n : Nat} {s₀ s : List Char} {hs : s.length ≤ s₀.length} {acc ps : List (String × List Char)}
     {r : Rest s₀} (h : keyLoop n s₀ s hs acc = .ok (ps, r)) :
     ∃ ns, ps = acc.reverse ++ ns ∧ Key s (ns.map (·.1)) r.1 ∧ ns.length ≤ n := by
@@ -207,8 +192,6 @@ theorem keyLoop_complete {s r : List Char} {ks : List String} (h : Key s ks r) :
         exact ⟨(k, s) :: ns, hr, by rw [he]; simp, by simp [hns]⟩
       · rename_i hw'
         exact absurd hw (hw' t)
-
-/-! ### Soundness of values -/
 
 mutual
 
@@ -369,8 +352,6 @@ decreasing_by
     | exact lex_right (Nat.le_refl _) (by decide)
 
 end
-
-/-! ### Completeness of values -/
 
 theorem agrees_some {r : Except Why Entries} {x : List (String × Node)} (h : Agrees r (some x)) :
     ∃ ms ix, r = .ok (ms, ix) ∧ x = absM ms ∧ TableGood ms ix := by
@@ -600,8 +581,6 @@ decreasing_by
     | exact lex_right (Nat.le_refl _) (by decide)
 
 end
-
-/-! ### Expressions -/
 
 theorem exprs_sound {d : Nat} {s : List Char} {root : Array (String × Tree)} {index : Index}
     {current : List String} {headers : Nat} {F : Entries} (h : exprs d s root index current headers = .ok F)
@@ -919,8 +898,6 @@ theorem exprs_complete {d : Nat} {s : List Char} {es : List Expression} (h : Exp
     · rename_i hn1 hn2
       exact absurd hws (hn1 t)
 
-/-! ### Texts -/
-
 theorem text_sound {d : Nat} {cs : List Char} {v : Value} (h : text d cs = .ok v) : Text cs v ∧ v.depth ≤ d := by
   unfold text at h
   split at h
@@ -954,8 +931,6 @@ theorem text_complete {d : Nat} {cs : List Char} {v : Value} (h : Text cs v) (hd
 
 end Model
 
-/-- Bytes read as a value exactly when they are the UTF-8 encoding of a TOML text that holds it, no deeper than the
-bound. -/
 theorem read_text (maxDepth : Nat) (b : ByteArray) (v : Value) :
     read maxDepth b = .ok v ↔ Holds b v ∧ v.depth ≤ maxDepth := by
   refine readUtf8_iff fun {t w} => ?_
@@ -976,9 +951,6 @@ theorem read_text (maxDepth : Nat) (b : ByteArray) (v : Value) :
     | error f => rw [hx] at hm; cases hm
     | ok w' => rw [hx] at hm; cases hm; rfl
 
-/-! ### Kills of read_text -/
-
-/-- A TOML text holds only tables, so none holds the integer 1, which JSON's `1` holds. -/
 theorem not_holds_integer (b : ByteArray) (n : Int) : ¬ Holds b (.integer n) := by
   rintro ⟨s, -, ht⟩
   obtain ⟨⟨ms, hms⟩, -⟩ := ht.clean

@@ -3,24 +3,16 @@ module
 public import ExactJSON.YAML.Grammar
 public import ExactJSON.ValueLaws
 
-/-!
-The relations of `ExactYAML.Grammar` are functional: from a given input, each holds at most one value and leaves at
-most one rest, for at most one of its alternatives applies there. So a text holds at most one value.
--/
-
 public section
 
 namespace ExactJSON.YAML
 
-/-- Two tables that hold permutations of the same members are equal: each holds them in key order. -/
 theorem members_unique {ms : List (String × Value)} {t₁ t₂ : Members none} (h₁ : t₁.toList.Perm ms)
     (h₂ : t₂.toList.Perm ms) : t₁ = t₂ :=
   Members.toList_inj (List.Perm.eq_of_pairwise (le := fun a b => a.1 < b.1)
     (fun _ _ _ _ hab hba => absurd (Std.lt_trans hab hba) Std.lt_irrefl)
     (List.pairwise_map.mp (Members.toList_sorted t₁)) (List.pairwise_map.mp (Members.toList_sorted t₂))
     (h₁.trans h₂.symm))
-
-/-! ### First characters -/
 
 private theorem quoted?_head {s t r : List Char} (h : quoted? s = some (t, r)) :
     ∃ c u, s = c :: u ∧ (c = '\'' ∨ c = '"') := by
@@ -171,8 +163,6 @@ private theorem blockKey?_seqStart {s t : List Char} {k : String} (hs : seqStart
   cases hu
   simp [plainFirst_seqStart hs] at hc
 
-/-- A flow node out of a flow collection, where a block key is, leaves what the key leaves: the same `quoted?` or
-`plain? false` reads both. -/
 private theorem flowNode_blockKey {m : Int} {d t u : List Char} {key : String} {v : Value}
     (hk : blockKey? d = some (key, t)) (h : FlowNode m false d v u) : u = t := by
   cases h with
@@ -199,8 +189,6 @@ private theorem flowNode_blockKey {m : Int} {d t u : List Char} {key : String} {
     obtain ⟨c, u', hs, hc⟩ := blockKey?_head hk
     cases hs
     simp [plainFirst, indicator] at hc
-
-/-! ### Line ends and indentation -/
 
 private theorem linePrefix?_some {n : Int} {s t : List Char} (h : linePrefix? n s = some t) :
     t = s.dropWhile white ∧ n ≤ indentOf s := by
@@ -267,12 +255,6 @@ private theorem mapFrom_key {k : Nat} {s r : List Char} {ms : List (String × Va
   | last he _ => cases he with | mk hk hd _ _ => exact ⟨_, _, _, hk, hd⟩
   | cons he _ _ => cases he with | mk hk hd _ _ => exact ⟨_, _, _, hk, hd⟩
 
-/-! ### Exclusive alternatives
-
-Each `a_b` refutes the premises of the alternatives `a` and `b` of `BlockLines` at one input, or, for `node`, of
-`SeqEntry`.
--/
-
 private theorem literal_sequence {m : Int} {s t : List Char} (hp : linePrefix? m s = some ('|' :: t))
     (hs : seqStart (s.drop (indentOf s)) = true) : False := by
   obtain ⟨h1, -⟩ := linePrefix?_some hp
@@ -290,7 +272,6 @@ private theorem literal_mapping {m : Int} {k : Nat} {s t r : List Char} {ms : Li
   rw [hcu] at hk
   exact blockKey?_bar hk
 
-/-- The premise of `BlockLines.empty`. -/
 private abbrev EmptyNode (n : Int) (out : Bool) (s : List Char) : Prop :=
   s = [] ∨ (indentOf s : Int) ≤ n ∧ ¬(out = true ∧ (indentOf s : Int) = n ∧ seqStart (s.drop (indentOf s)) = true)
 
@@ -387,8 +368,6 @@ private theorem mapping_node {k k' : Nat} {out : Bool} {s r r' : List Char} {ms 
     cases hcu'
     rcases restOfLine?_head hr hd with rfl | rfl | rfl <;>
       simp [plainFirst, indicator, nsChar, nbChar, breakChar] at hc
-
-/-! ### The relations are functional -/
 
 mutual
 
@@ -795,57 +774,46 @@ private theorem mapEntry_unique : ∀ {k : Nat} {s : List Char} {m : String × V
 
 end
 
-/-- A flow node holds at most one value and leaves one rest. -/
 theorem FlowNode.unique {n : Int} {inFlow : Bool} {s r r' : List Char} {v v' : Value}
     (h : FlowNode n inFlow s v r) (h' : FlowNode n inFlow s v' r') : v = v' ∧ r = r' :=
   flowNode_unique h h'
 
-/-- The entries of a flow sequence hold at most one list of values and leave one rest. -/
 theorem FlowEntries.unique {n : Int} {s r r' : List Char} {xs xs' : List Value}
     (h : FlowEntries n s xs r) (h' : FlowEntries n s xs' r') : xs = xs' ∧ r = r' :=
   flowEntries_unique h h'
 
-/-- The entries of a flow mapping hold at most one list of members and leave one rest. -/
 theorem FlowPairs.unique {n : Int} {s r r' : List Char} {ms ms' : List (String × Value)}
     (h : FlowPairs n s ms r) (h' : FlowPairs n s ms' r') : ms = ms' ∧ r = r' :=
   flowPairs_unique h h'
 
-/-- An entry of a flow mapping holds at most one member and leaves one rest. -/
 theorem FlowPair.unique {n : Int} {s r r' : List Char} {m m' : String × Value}
     (h : FlowPair n s m r) (h' : FlowPair n s m' r') : m = m' ∧ r = r' :=
   flowPair_unique h h'
 
-/-- The node after a block indicator holds at most one value and leaves one rest. -/
 theorem BlockAfter.unique {n : Int} {out : Bool} {s r r' : List Char} {v v' : Value}
     (h : BlockAfter n out s v r) (h' : BlockAfter n out s v' r') : v = v' ∧ r = r' :=
   blockAfter_unique h h'
 
-/-- The node on the lines after a block indicator holds at most one value and leaves one rest. -/
 theorem BlockLines.unique {n : Int} {out : Bool} {s r r' : List Char} {v v' : Value}
     (h : BlockLines n out s v r) (h' : BlockLines n out s v' r') : v = v' ∧ r = r' :=
   blockLines_unique h h'
 
-/-- A block sequence holds at most one list of values and leaves one rest. -/
 theorem SeqFrom.unique {k : Nat} {s r r' : List Char} {xs xs' : List Value}
     (h : SeqFrom k s xs r) (h' : SeqFrom k s xs' r') : xs = xs' ∧ r = r' :=
   seqFrom_unique h h'
 
-/-- The node of a block sequence entry holds at most one value and leaves one rest. -/
 theorem SeqEntry.unique {k : Nat} {s r r' : List Char} {v v' : Value}
     (h : SeqEntry k s v r) (h' : SeqEntry k s v' r') : v = v' ∧ r = r' :=
   seqEntry_unique h h'
 
-/-- A block mapping holds at most one list of members and leaves one rest. -/
 theorem MapFrom.unique {k : Nat} {s r r' : List Char} {ms ms' : List (String × Value)}
     (h : MapFrom k s ms r) (h' : MapFrom k s ms' r') : ms = ms' ∧ r = r' :=
   mapFrom_unique h h'
 
-/-- An entry of a block mapping holds at most one member and leaves one rest. -/
 theorem MapEntry.unique {k : Nat} {s r r' : List Char} {m m' : String × Value}
     (h : MapEntry k s m r) (h' : MapEntry k s m' r') : m = m' ∧ r = r' :=
   mapEntry_unique h h'
 
-/-- A document holds at most one value. -/
 theorem Document.unique {s : List Char} {v v' : Value} (h : Document s v) (h' : Document s v') : v = v' := by
   cases h with
   | explicit hm hb _ =>
@@ -861,7 +829,6 @@ theorem Document.unique {s : List Char} {v v' : Value} (h : Document s v) (h' : 
       cases hm'
     | bare _ _ hb' _ => exact (blockLines_unique hb hb').1
 
-/-- A YAML text holds at most one value. -/
 theorem Text.unique {cs : List Char} {v v' : Value} (h : Text cs v) (h' : Text cs v') : v = v' :=
   Document.unique h.1 h'.1
 

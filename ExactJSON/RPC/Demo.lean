@@ -9,7 +9,6 @@ meta import ExactJSON.Derive
 
 namespace ExactJSON.RPC.Demo
 
-/-- The methods of the specification's examples (JSON-RPC 2.0, §7), each taking its arguments by name. -/
 inductive Method where
   | subtract (minuend subtrahend : Int)
   | sum (values : List Int)
@@ -19,7 +18,6 @@ inductive Method where
 
 derive_json Method
 
-/-- Answers a call as the examples do. -/
 def handle : Method → Id (Except Error Value)
   | .subtract a b => pure (.ok (.integer (a - b)))
   | .sum xs => pure (.ok (.integer xs.sum))

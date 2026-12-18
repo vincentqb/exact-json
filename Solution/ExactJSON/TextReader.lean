@@ -6,25 +6,10 @@ public import Solution.ExactJSON.DigitAcc
 public import Solution.ExactJSON.Utf8
 public import ExactJSON.ValueLaws
 
-/-!
-What the readers of other formats, those of `yaml/` and `toml/`, share. Each reads a UTF-8 text by a function for
-each relation, within a bound on the depth of the value, at a position of the text, and refuses a text at the byte
-offset of the position where it stops. A position's `rest`, the characters of the text from it on, is what a reader
-of lists of characters would read there: the functions here each compute at a position what a function on lists
-computes on its rest, so that a reader is shown to compute what a model on lists, the one its proofs are about,
-computes. What a function of a model leaves of its input is a `Rest`. `readUtf8` reads the bytes as a text, and reads
-exactly what the format's relations hold when the reader of the text does (`readUtf8_iff`). A number's digits are read
-into a `DigitAcc` (`pushWhileAt`), not a list. The readers bound a value's depth by its items' or its members', and
-tell members apart by their keys, by the lemmas of `ExactJSON.ValueLaws`, which this module imports.
--/
-
 @[expose] public section
 
 namespace ExactJSON
 
-/-! ### Reading characters -/
-
-/-- What a function leaves of its input `s₀`: a list no longer than `s₀`. -/
 abbrev Rest (s₀ : List Char) : Type := {r : List Char // r.length ≤ s₀.length}
 
 theorem lex_left {a b i j : Nat} (h : a < b) : Prod.Lex (· < ·) (· < ·) (a, i) (b, j) := Prod.Lex.left _ _ h
@@ -49,16 +34,12 @@ theorem takeWhile_of_all {α : Type} {f : α → Bool} {l : List α} (h : l.all 
     simp only [List.all_cons, Bool.and_eq_true] at h
     rw [List.takeWhile_cons_of_pos h.1, ih h.2]
 
-/-! ### Positions -/
-
 section Positions
 
 open String
 
-/-- The characters of the text from `p` on: what a reader of lists of characters would read there. -/
 def _root_.String.Slice.Pos.rest {s : Slice} (p : s.Pos) : List Char := (s.sliceFrom p).copy.toList
 
-/-- What a function leaves of the text from `p₀` on: a position no earlier than `p₀`. -/
 abbrev After {s : Slice} (p₀ : s.Pos) : Type := {q : s.Pos // p₀ ≤ q}
 
 theorem rest_next {s : Slice} (p : s.Pos) (h : p ≠ s.endPos) : p.rest = p.get h :: (p.next h).rest := by
@@ -76,7 +57,6 @@ theorem rest_inj {s : Slice} {p q : s.Pos} : p.rest = q.rest ↔ p = q := by
   have h' : (s.sliceFrom p).copy = (s.sliceFrom q).copy := String.toList_injective h
   exact p.splits.pos_eq_of_eq_right (h' ▸ q.splits)
 
-/-- The character at `p` and the position after it, unless `p` is the end of the text. -/
 @[inline] def next? {s : Slice} (p : s.Pos) : Option (Char × s.Pos) :=
   if h : p = s.endPos then none else some (p.get h, p.next h)
 
@@ -106,7 +86,6 @@ theorem next?_of_rest {s : Slice} {p : s.Pos} {c : Char} {t : List Char} (h : p.
   obtain ⟨rfl, rfl⟩ := List.cons.inj this
   exact ⟨p.next hp, by simp [next?, hp], rfl⟩
 
-/-- The position after the characters `cs` at `p`, if they are there. -/
 def matchAt? {s : Slice} (p : s.Pos) : List Char → Option s.Pos
   | [] => some p
   | c :: cs =>
@@ -150,7 +129,6 @@ theorem matchAt?_none {s : Slice} {p : s.Pos} {cs : List Char} :
     | none => rfl
     | some q => exact absurd (matchAt?_some.mp hm) (h q.rest)
 
-/-- The `k` characters at `p` and the position after them, if there are `k`. -/
 def takeAt {s : Slice} (p : s.Pos) : Nat → Option (List Char × s.Pos)
   | 0 => some ([], p)
   | k + 1 =>
@@ -262,7 +240,6 @@ theorem lt_of_takeAt {s : Slice} {p q : s.Pos} {k : Nat} {l : List Char} (h : ta
   rw [lt_iff_length, hr, List.length_append]
   omega
 
-/-- The position after the characters from `p` on that satisfy `f`. -/
 @[specialize]
 def dropWhileAt {s : Slice} (f : Char → Bool) (p : s.Pos) : s.Pos :=
   if h : p = s.endPos then p else if f (p.get h) then dropWhileAt f (p.next h) else p
@@ -284,7 +261,6 @@ theorem head?_rest {s : Slice} (p : s.Pos) : p.rest.head? = (next? p).map (·.1)
   | none => rw [next?_none.mp h]; rfl
   | some x => obtain ⟨c, q⟩ := x; rw [next?_some.mp h]; rfl
 
-/-- Whether the character at `p` satisfies `f`; false at the end of the text. -/
 def anyAt {s : Slice} (f : Char → Bool) (p : s.Pos) : Bool :=
   match next? p with
   | some (c, _) => f c
@@ -295,7 +271,6 @@ theorem anyAt_rest {s : Slice} (f : Char → Bool) (p : s.Pos) : anyAt f p = p.r
   unfold anyAt
   split <;> simp_all
 
-/-- Whether the character at `p` satisfies `f`; true at the end of the text. -/
 def allAt {s : Slice} (f : Char → Bool) (p : s.Pos) : Bool :=
   match next? p with
   | some (c, _) => f c
@@ -306,7 +281,6 @@ theorem allAt_rest {s : Slice} (f : Char → Bool) (p : s.Pos) : allAt f p = p.r
   unfold allAt
   split <;> simp_all
 
-/-- The position `k` characters after `p`, or the end of the text if it comes first. -/
 def dropAt {s : Slice} (p : s.Pos) : Nat → s.Pos
   | 0 => p
   | k + 1 =>
@@ -329,7 +303,6 @@ theorem le_dropAt {s : Slice} (p : s.Pos) (k : Nat) : p ≤ dropAt p k := by
   rw [le_iff_length, dropAt_rest, List.length_drop]
   omega
 
-/-- The number of characters from `p` on that satisfy `f`, after `n` of them. -/
 def countAt {s : Slice} (f : Char → Bool) (p : s.Pos) (n : Nat) : Nat :=
   if h : p = s.endPos then n else if f (p.get h) then countAt f (p.next h) (n + 1) else n
 termination_by p
@@ -341,7 +314,6 @@ theorem countAt_eq {s : Slice} (f : Char → Bool) (p : s.Pos) (n : Nat) :
   | case2 p n h hf ih => rw [ih, rest_next p h, List.takeWhile_cons_of_pos hf, List.length_cons]; omega
   | case3 p n h hf => rw [rest_next p h, List.takeWhile_cons_of_neg hf]; rfl
 
-/-- The text from `p` to the position after the characters there that satisfy `f` holds those characters. -/
 theorem takeWhile_slice {s : Slice} (f : Char → Bool) (p : s.Pos) :
     (s.slice p (dropWhileAt f p) (le_dropWhileAt f p)).copy.toList = p.rest.takeWhile f := by
   have h := rest_append (le_dropWhileAt f p)
@@ -349,8 +321,6 @@ theorem takeWhile_slice {s : Slice} (f : Char → Bool) (p : s.Pos) :
   have h2 := (List.takeWhile_append_dropWhile (p := f) (l := p.rest)).trans h
   exact (List.append_cancel_right h2).symm
 
-/-- The characters from `p` on that satisfy `f`, as digits in base `b` of the values that `val` gives them, after
-those of `a`; and the position after them. -/
 @[specialize]
 def pushWhileAt {s : Slice} (f : Char → Bool) (val : Char → Nat) (b : Nat) (p : s.Pos) (a : DigitAcc) :
     DigitAcc × s.Pos :=
@@ -374,8 +344,6 @@ theorem pushWhileAt_eq {s : Slice} (f : Char → Bool) (val : Char → Nat) (b :
       rfl
 termination_by p
 
-/-- The characters from `p` to the end of the text, as digits in base `b` of the values that `val` gives them, after
-those of `a`, if they all satisfy `f`. -/
 @[inline] def pushAllAt? {s : Slice} (f : Char → Bool) (val : Char → Nat) (b : Nat) (p : s.Pos) (a : DigitAcc) :
     Option DigitAcc :=
   let x := pushWhileAt f val b p a
@@ -390,7 +358,6 @@ theorem pushAllAt?_eq {s : Slice} (f : Char → Bool) (val : Char → Nat) (b : 
       takeWhile_of_all h]
   · rw [ite_eq_right h, ite_eq_right fun e => h (dropWhile_eq_nil_iff.mp (by rw [← dropWhileAt_rest, e, rest_endPos]))]
 
-/-- At most the first `k` characters from `p` on, as long as they satisfy `f`. -/
 def takeWhileAt {s : Slice} (f : Char → Bool) (p : s.Pos) : Nat → List Char
   | 0 => []
   | k + 1 =>
@@ -417,10 +384,6 @@ theorem takeWhileAt_eq {s : Slice} (f : Char → Bool) (p : s.Pos) (k : Nat) :
 
 end Positions
 
-/-! ### Bytes -/
-
-/-- When the bytes of `b` from its byte `i` on, after the bytes that `st` holds, are not UTF-8: where and why they stop
-being UTF-8, at the first byte that does not begin or go on with a character, or at the end, inside a character. -/
 def utf8Stop (b : ByteArray) (i : Nat) (st : Utf8.State) : ReadError :=
   if h : i < b.size then
     match Utf8.step st b[i] with
@@ -429,15 +392,11 @@ def utf8Stop (b : ByteArray) (i : Nat) (st : Utf8.State) : ReadError :=
   else ⟨i, Refusal.inside.message⟩
 termination_by b.size - i
 
-/-- The value that the bytes `b` hold as the text that `text` reads, or why `text` refuses it; when `b` is not UTF-8,
-an error at the byte where it stops being UTF-8, with the reason that `Refusal` gives for it. -/
 def readUtf8 (b : ByteArray) (text : String → Except ReadError Value) : Except ReadError Value :=
   match String.fromUTF8? b with
   | some s => text s
   | none => .error (utf8Stop b 0 .idle)
 
-/-- Bytes read as a value exactly when they are the UTF-8 encoding of a text that holds it by `Text`, no deeper than
-`d`, when `text` reads exactly the values that a text holds no deeper than `d`. -/
 theorem readUtf8_iff {text : String → Except ReadError Value} {Text : List Char → Value → Prop} {d : Nat}
     {b : ByteArray} {v : Value} (h : ∀ {s w}, text s = .ok w ↔ Text s.toList w ∧ w.depth ≤ d) :
     readUtf8 b text = .ok v ↔ (∃ s, String.fromUTF8? b = some s ∧ Text s.toList v) ∧ v.depth ≤ d := by

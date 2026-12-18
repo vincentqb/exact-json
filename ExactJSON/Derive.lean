@@ -15,7 +15,6 @@ def present : List (String × Bool) → List (Option Value) → List (String × 
   | _ :: schema, none :: es => present schema es
   | _, _ => []
 
-/-- The table of a record's present fields, which its schema lists in key order. -/
 def record (schema : List (String × Bool)) (es : List (Option Value)) : Value := Value.tableOf (present schema es)
 
 def slots (name : String) : List (String × Bool) → List (String × Value) → Except String (List (Option Value))
@@ -29,7 +28,6 @@ def slots (name : String) : List (String × Bool) → List (String × Value) →
   | (key, optional) :: schema, [] =>
     if optional then (none :: ·) <$> slots name schema [] else .error s!"missing key {stringText key}"
 
-/-- The members of a table whose keys are among `keys`, in key order; none for a value that is not a table. -/
 def only (keys : List String) : Value → Option (List (String × Value))
   | .table ms => some (ms.toList.filter fun m => keys.contains m.1)
   | _ => none
@@ -78,12 +76,10 @@ theorem string_lt {l₁ l₂ : List Char} (h : codesLt (l₁.map Char.toNat) (l�
     String.ofList l₁ < String.ofList l₂ :=
   String.toList_lt_toList_iff.mp (by rw [String.toList_ofList, String.toList_ofList]; exact lt_of_codesLt h)
 
-/-- Whether the keys after `previous` strictly increase from it on. -/
 def keysIncreaseFrom (previous : String) : List String → Bool
   | [] => true
   | k :: rest => decide (previous < k) && keysIncreaseFrom k rest
 
-/-- Whether the keys strictly increase, as a schema's do: a derivation proves it of the schema by evaluation. -/
 def keysIncrease : List String → Bool
   | [] => true
   | k :: rest => keysIncreaseFrom k rest
@@ -209,7 +205,6 @@ private theorem present_sorted {schema : List (String × Bool)} (hsorted : keysI
     (es : List (Option Value)) : ((present schema es).map (·.1)).Pairwise (· < ·) :=
   ((keysIncrease_iff _).mp hsorted).sublist present_keys_sublist
 
-/-- A record's table holds its present fields as they are: its schema has them in key order. -/
 theorem record_eq {schema : List (String × Bool)} (hsorted : keysIncrease (schema.map (·.1)) = true)
     (es : List (Option Value)) : record schema es = .table (Members.ofSorted none (present schema es)) :=
   Value.tableOf_sorted (present_sorted hsorted es)
@@ -222,7 +217,6 @@ theorem ofTag_eq (n : String) (p : Value) : ofTag n p = .table (.cons n rfl p .n
   rw [ofTag, Value.tableOf, List.mergeSort_singleton]
   rfl
 
-/-- The members that `only` keeps are some of a table's, so their keys increase. -/
 theorem only_sorted {keys : List String} {v : Value} {ms : List (String × Value)} (h : only keys v = some ms) :
     (ms.map (·.1)).Pairwise (· < ·) := by
   cases v with
@@ -911,7 +905,6 @@ def dispatch {α : Type u} (tag : String) (p : Value) :
   | [] => .error s!"unknown constructor {stringText tag}"
   | (k, alt) :: rest => if k == tag then withContext tag (alt p) else dispatch tag p rest
 
-/-- Reads the constructor whose name is the one key of what the constructors see of `v`, from the table it holds. -/
 def decodeTagged {α : Type u} (alts : List (String × (Value → Except String α))) (v : Value) : Except String α :=
   match only (alts.map (·.1)) v with
   | some [(tag, p)] => dispatch tag p alts
@@ -1179,16 +1172,6 @@ public section
 
 namespace ExactJSON.Derive
 
-/--
-`derive_json T₁, …, Tₙ` derives `ExactJSON.ToValue`, `ExactJSON.FromValue` and `ExactJSON.LawfulValue` for each
-structure or inductive type `Tᵢ`, and `derive_json C₁, …, Cₖ for T₁, …, Tₙ` derives only the classes `Cⱼ`.
-
-A structure is written as a table of its fields. A constructor is written as a table of one key, its name, holding the
-table of its arguments under their names, as `{"circle":{"radius":2}}`, or `{"dot":{}}` for a constructor without
-arguments; so every argument of a constructor has a name.
-
-A `derive_json` that fails adds none of its declarations.
--/
 syntax (name := deriveJson) "derive_json " (atomic(ident,+ " for "))? ident,+ : command
 
 end ExactJSON.Derive
@@ -1218,7 +1201,6 @@ structure Fld where
 
 def Fld.recursive (f : Fld) : Bool := f.nest.isSome
 
-/-- How a field holds the type it belongs to, once the `Option` of an optional field is its key's absence. -/
 def Fld.nestAt (f : Fld) : Option Nest :=
   if f.optional then
     match f.nest with
@@ -2197,13 +2179,10 @@ def checkTarget (declName : Name) : CoreM Unit := do
   unless ← isInductive declName do
     throwError "ExactJSON instances are derived for an inductive type, not for `{.ofConstName declName}`"
 
-/-- Whether the messages of the current command hold an error, also one of a proof that another thread elaborates. -/
 def loggedError : CommandElabM Bool := do
   let s ← get
   return s.messages.hasErrors || s.snapshotTasks.any fun task => task.get.getAll.any (·.diagnostics.msgLog.hasErrors)
 
-/-- Runs `act`, and drops every declaration that it adds when it throws or logs an error, so that a derivation that
-fails leaves no declaration behind, and in particular none that depends on `sorry`. -/
 def keepNoneOnError (act : CommandElabM Unit) : CommandElabM Unit := do
   let env ← getEnv
   let (messages, tasks) ← modifyGet fun s =>
@@ -2217,8 +2196,6 @@ def keepNoneOnError (act : CommandElabM Unit) : CommandElabM Unit := do
     throw e
   finish (← loggedError)
 
-/-- Elaborates the commands that derive the instance of `cls` for `declName`, in the scope in which a deriving clause
-would. -/
 def deriveFor (declName cls : Name) : CommandElabM Unit := do
   let env ← getEnv
   withScope (fun sc => { sc with

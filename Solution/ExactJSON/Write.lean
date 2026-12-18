@@ -55,7 +55,6 @@ namespace Value
 
 mutual
 
-/-- The renderer writes after `out` the canonical text of a value. -/
 theorem renderTo_toList (out : String) : (v : Value) →
     (renderTo out v).toList = out.toList ++ (write v).toList
   | .null => by simp [renderTo, write, String.toList_append]
@@ -157,7 +156,6 @@ theorem depth_le_render_length (v : Value) : v.depth ≤ v.render.length := by
 
 end Value
 
-/-- `render` writes the canonical text that `write` spells out. -/
 theorem render_eq (v : Value) : v.render = write v := Value.render_eq_write v
 
 end ExactJSON

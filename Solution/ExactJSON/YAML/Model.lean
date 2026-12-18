@@ -2,21 +2,10 @@ module
 
 public import Solution.ExactJSON.YAML.Read
 
-/-!
-The reader of lists of characters that the proofs are about: the reader of `ExactYAML.Read` with the text as the list
-of its characters, and the functions of `ExactYAML.Grammar` for its lexical functions. A function for each relation
-tries the relation's alternatives in its order and reads within a bound on the depth of the value; each takes the
-input `s₀` it was called on, and `s`, no longer, where it reads, so that what it leaves is no longer than `s₀`.
-`ExactYAML.ReadLaws` shows that it reads exactly what the relations hold, and `ExactYAML.Simulation` that the reader
-of `ExactYAML.Read` computes what it computes on the rest of the text at each position.
--/
-
 @[expose] public section
 
 namespace ExactJSON.YAML.Model
 
-/-- The rest after the white space and the `:` at the head of `t`, which a key at the head of `s` leaves, if the `:`
-is at most 1024 characters after the head of `s`. -/
 def colon? (s t : List Char) : Option (List Char) :=
   match t.dropWhile white with
   | ':' :: u => if s.length - (':' :: u).length ≤ 1024 then some u else none
@@ -48,14 +37,11 @@ theorem colon?_some {s t u : List Char} :
     · rintro ⟨h, -⟩
       exact absurd h (hd u)
 
-/-- The key of a block mapping entry at the head of `s` (`blockKey?`), the white space and the `:` after it, of at
-most 1024 characters before the `:`: the key and the rest after the `:`. -/
 def mapKey? (s : List Char) : Option (String × List Char) :=
   match blockKey? s with
   | some (key, t) => (colon? s t).map (key, ·)
   | none => none
 
-/-- What `mapKey?` reads, as MapEntry states it. -/
 theorem mapKey?_some {s u : List Char} {key : String} :
     mapKey? s = some (key, u) ↔
       ∃ t, blockKey? s = some (key, t) ∧ t.dropWhile white = ':' :: u ∧ s.length - (':' :: u).length ≤ 1024 := by
@@ -83,7 +69,6 @@ theorem mapKey?_length {s u : List Char} {key : String} (h : mapKey? s = some (k
 
 mutual
 
-/-- `FlowNode n inFlow` at the head of `s`, within depth `d`: the value and the rest. -/
 def flowNode (n : Int) (inFlow : Bool) (d : Nat) (s₀ s : List Char) (hs : s.length ≤ s₀.length) :
     Option (Value × Rest s₀) :=
   match s, hs with
@@ -119,7 +104,6 @@ def flowNode (n : Int) (inFlow : Bool) (d : Nat) (s₀ s : List Char) (hs : s.le
 termination_by (s.length, 0)
 decreasing_by all_goals exact lex_left hw
 
-/-- `FlowEntries n` at the head of `s`, within depth `d`, after the entries `acc`, reversed. -/
 def flowEntries (n : Int) (d : Nat) (s₀ s : List Char) (hs : s.length ≤ s₀.length) (acc : List Value) :
     Option (List Value × Rest s₀) :=
   match flowNode n true d s s (Nat.le_refl _) with
@@ -142,7 +126,6 @@ decreasing_by
   · exact lex_right (Nat.le_refl _) (by decide)
   · exact lex_left hw
 
-/-- `FlowPairs n` at the head of `s`, within depth `d`, after the members `acc`, reversed. -/
 def flowPairs (n : Int) (d : Nat) (s₀ s : List Char) (hs : s.length ≤ s₀.length) (acc : List (String × Value)) :
     Option (List (String × Value) × Rest s₀) :=
   match flowPair n d s s (Nat.le_refl _) with
@@ -165,7 +148,6 @@ decreasing_by
   · exact lex_right (Nat.le_refl _) (by decide)
   · exact lex_left hw
 
-/-- `FlowPair n` at the head of `s`, within depth `d`: the member and the rest. -/
 def flowPair (n : Int) (d : Nat) (s₀ s : List Char) (hs : s.length ≤ s₀.length) :
     Option ((String × Value) × Rest s₀) :=
   ((match hq : quoted? s with
@@ -203,7 +185,6 @@ def flowPair (n : Int) (d : Nat) (s₀ s : List Char) (hs : s.length ≤ s₀.le
 termination_by (s.length, 0)
 decreasing_by all_goals exact lex_left hw
 
-/-- `BlockAfter n out` at the head of `s`, within depth `d`: the value and the rest. -/
 def blockAfter (n : Int) (out : Bool) (d : Nat) (s₀ s : List Char) (hs : s.length ≤ s₀.length) :
     Option (Value × Rest s₀) :=
   ((if hw : s.head?.any white = true then
@@ -236,7 +217,6 @@ def blockAfter (n : Int) (out : Bool) (d : Nat) (s₀ s : List Char) (hs : s.len
 termination_by (s.length, 2)
 decreasing_by all_goals first | exact lex_left hlt | exact lex_right hlt (by decide)
 
-/-- `BlockLines n out` at the head of `s`, within depth `d`: the value and the rest. -/
 def blockLines (n : Int) (out : Bool) (d : Nat) (s₀ s : List Char) (hs : s.length ≤ s₀.length) :
     Option (Value × Rest s₀) :=
   ((match hp : linePrefix? (n + 1) s with
@@ -273,7 +253,6 @@ def blockLines (n : Int) (out : Bool) (d : Nat) (s₀ s : List Char) (hs : s.len
 termination_by (s.length, 1)
 decreasing_by all_goals exact lex_right hlt (by decide)
 
-/-- `SeqFrom k` at the head of `s`, within depth `d`, after the entries `acc`, reversed. -/
 def seqFrom (k d : Nat) (s₀ s : List Char) (hs : s.length ≤ s₀.length) (acc : List Value) :
     Option (List Value × Rest s₀) :=
   match s, hs with
@@ -295,7 +274,6 @@ decreasing_by
   · exact lex_left hlt
   · exact lex_left hlt'
 
-/-- `SeqEntry k` at the head of `s`, within depth `d`: the value and the rest. -/
 def seqEntry (k d : Nat) (s₀ s : List Char) (hs : s.length ≤ s₀.length) : Option (Value × Rest s₀) :=
   ((if h : 1 ≤ indentOf s ∧ seqStart (s.drop (indentOf s)) = true ∧ d ≠ 0 then
      have hlt : (s.drop (indentOf s)).length < s.length := drop_indentOf_length h.1
@@ -314,7 +292,6 @@ decreasing_by
   · exact lex_left hlt
   · exact lex_right (Nat.le_refl _) (by decide)
 
-/-- `MapFrom k` at the head of `s`, within depth `d`, after the members `acc`, reversed. -/
 def mapFrom (k d : Nat) (s₀ s : List Char) (hs : s.length ≤ s₀.length) (acc : List (String × Value)) :
     Option (List (String × Value) × Rest s₀) :=
   match h : mapKey? s with
@@ -336,11 +313,9 @@ decreasing_by
 
 end
 
-/-- The value that `o` reads, if it leaves only blank and comment lines. -/
 def finish {s₀ : List Char} (o : Option (Value × Rest s₀)) : Option Value :=
   o.bind fun p => if commentLines p.2.1 = [] then some p.1 else none
 
-/-- `Document`, within depth `d`. -/
 def document (d : Nat) (s : List Char) : Option Value :=
   if marker s then
     match s with
@@ -349,7 +324,6 @@ def document (d : Nat) (s : List Char) : Option Value :=
   else if s = [] then none
   else finish (blockLines (-1) false d s s (Nat.le_refl _))
 
-/-- `Ends`. -/
 def ends (s : List Char) : Bool :=
   match s with
   | [] => true
@@ -366,12 +340,10 @@ def ends (s : List Char) : Bool :=
   | _ => false
 termination_by s.length
 
-/-- The text after the byte order mark that starts it, if any. -/
 def dropBom : List Char → List Char
   | '\uFEFF' :: t => t
   | t => t
 
-/-- `Text`, within depth `d`: the value of the text `cs`. -/
 def text (d : Nat) (cs : List Char) : Option Value :=
   if ends (splitDocument (commentLines (dropBom cs))).2 then document d (splitDocument (commentLines (dropBom cs))).1
   else none

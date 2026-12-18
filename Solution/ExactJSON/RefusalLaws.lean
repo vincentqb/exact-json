@@ -3,26 +3,6 @@ module
 public import Solution.ExactJSON.ScannerLaws
 public import Solution.ExactJSON.PairedLaws
 
-/-!
-What the scanner refuses for the bound, a JSON text of a value deeper than it goes on with; what it refuses as a name
-that its table has, a JSON text whose strings pair goes on with, but no JSON text of a value; and what it refuses as
-leaving a surrogate unpaired, a JSON text goes on with: the reasons `refusal` and `refusalRange` give, that
-`reader_run` needs of `readSpec`'s `depth`, `name` and `surrogate`.
-
-The bound: only opening a frame looks at the budget, so from more budget each step goes as it went (`step_shift`), and
-where no frame opens refuses what it refused (`step_shift_eq`); a run from a higher bound reaches the state with that
-much more budget (`run_shift`). With one more, the frame that the bound refuses opens, and some characters after it
-complete a JSON text (`alive_run`). A name: the scanner refuses it still from as much more budget as a JSON text of a
-value that went on with it would need (`text_run`), so there is none.
-
-The JSON texts that go on are built by RFC 8259's grammar from what the scanner holds of the characters read (`Inv`):
-the string that they end in, closed, then `:null` and the object's closer when it is a name (`string_plain`), then
-each frame's closer, with the items or members before it, which pair as they hold values (`outer_plain`). Any escape
-`\uXXXX` is a unit by RFC 8259's grammar, surrogates included: the escape that `c` goes on with takes zeros for its
-other hex digits; after a high surrogate, `c` is a character of the string or closes it; after its backslash, `c` is
-an escape's.
--/
-
 public section
 
 namespace ExactJSON
@@ -32,9 +12,6 @@ namespace Scan
 open Rfc8259 (Tree Units Quoted Node Items Fields Plain Paired PairedItems PairedFields Text Ws decodeUtf16 hexValue?
   unescape? utf16 items_of_elements fields_of_pairs quoted_of_str units_of_chars)
 
-/-! ### More budget -/
-
-/-- The state with `k` more budget. -/
 private def shift (k : Nat) (st : State) : State := { st with budget := st.budget + k }
 
 @[simp] private theorem shift_mk (k b : Nat) (fs : List Frame) (r : Option Value) (m : Mode) :
@@ -247,8 +224,6 @@ private theorem stepValue_shift (k : Nat) {st st' : State} {c : Char} (h : stepV
     · simp only [stepValue, hg, h1, Bool.false_eq_true, ite_false] at h ⊢
       exact startValue_shift k h
 
-/-- Where no frame opens, a step goes from `k` more budget as it went, to the state with `k` more budget, and refuses
-what it refused. -/
 private theorem step_shift_eq (k : Nat) {st : State} (hm : st.mode ≠ .value) (c : Char) :
     step (shift k st) c = (step st c).map (shift k) := by
   rcases st with ⟨b, fs, r, m⟩
@@ -261,7 +236,6 @@ private theorem step_shift_eq (k : Nat) {st : State} (hm : st.mode ≠ .value) (
   | number n => exact stepNumber_shift k _ n c
   | string key held e => exact stepString_shift k _ key held e c
 
-/-- Each step that the scanner takes, it takes from `k` more budget, to the state with `k` more budget. -/
 private theorem step_shift (k : Nat) {st st' : State} {c : Char} (h : step st c = some st') :
     step (shift k st) c = some (shift k st') := by
   by_cases hm : st.mode = .value
@@ -272,7 +246,6 @@ private theorem step_shift (k : Nat) {st st' : State} {c : Char} (h : step st c 
   · rw [step_shift_eq k hm, h]
     rfl
 
-/-- So does each run. -/
 private theorem run_shift (k : Nat) : ∀ {cs : List Char} {st st' : State}, run st cs = some st' →
     run (shift k st) cs = some (shift k st')
   | [], st, st', h => by
@@ -289,8 +262,6 @@ private theorem run_shift (k : Nat) : ∀ {cs : List Char} {st st' : State}, run
       exact run_shift k h
 
 private theorem start_shift (d k : Nat) : start (d + k) = shift k (start d) := rfl
-
-/-! ### The frames, closed -/
 
 private theorem units_append : ∀ {t : List Char} {us : List Nat}, Units t us → ∀ {t' : List Char} {us' : List Nat},
     Units t' us' → Units (t ++ t') (us ++ us')
@@ -347,8 +318,6 @@ private theorem keyPos_node {ms : List (String × Value)} {t₀ : List Char} (h 
     exact ⟨.object (fs ++ [(us, x)]), by simpa using Node.object ha (fields_snoc hfs hb' hc' hq hb hc hx) gap_nil,
       fun hu h => .object (pairedFields_snoc hff.paired hu h)⟩
 
-/-- After the characters `pre` that open the frames `fs`, a value, and each frame's closer, the innermost first, make a
-JSON text; its strings pair if the value's do, as the items and members before it hold values. -/
 private theorem outer_plain {B : Nat} {r : Option Value} : ∀ {fs : List Frame} {pre : List Char}, Outer B fs r pre →
     ∀ {inner : List Char} {x : Tree}, Node inner x →
       ∃ t, Plain (pre ++ inner ++ fs.map closer) t ∧ (Paired x → Paired t) := by
@@ -372,16 +341,11 @@ private theorem outer_plain {B : Nat} {r : Option Value} : ∀ {fs : List Frame}
       obtain ⟨t, ht, hpt⟩ := ih ho hy
       exact ⟨t, by simpa [closer] using ht, fun h => hpt (hp (by simp [hd]) h)⟩
 
-/-! ### The string, closed -/
-
 private theorem cons_mid {c : Char} {rest₀ mid : List Char} (hc : c :: rest₀ = mid ++ ['"']) (x : List Char) :
     c :: (rest₀ ++ x) = mid ++ '"' :: x := by
   rw [← List.cons_append, hc, List.append_assoc]
   rfl
 
-/-- In a string, the characters read, then what the string's text `tok` goes on with to units `us` and its closing
-quote, then `:null` and the object's closer if it is a name, then the closers of the frames, make a JSON text; its
-strings pair if `us` decodes. -/
 private theorem string_plain {cs : List Char} {st : State} {key : Bool} {held : String} {e : Escape}
     (h : Inv cs st) (hm : st.mode = .string key held e) :
     ∃ tok, StrPre tok held e ∧ ∀ {c : Char} {mid rest₀ : List Char} {us : List Nat}, Units (tok ++ mid) us →
@@ -440,8 +404,6 @@ private theorem pad_units {ds : List Char} {code : Nat} (h : hexOf ds = some cod
   have := hex_units hu (by simp; omega) ht
   simpa using this
 
-/-- In a string's text, after an escape's backslash, `u` and fewer than four hex digits, a hex digit `c` goes on to
-units, the escape's other digits zeros. -/
 private theorem unicode_mid {tok : List Char} {held : String} {n code : Nat} (hp : StrPre tok held (.unicode n code))
     {c : Char} {x : Nat} (hc : hexValue? c = some x) :
     ∃ mid us rest₀, Units (tok ++ mid) us ∧ c :: rest₀ = mid ++ ['"'] := by
@@ -453,7 +415,6 @@ private theorem unicode_mid {tok : List Char} {held : String} {n code : Nat} (hp
   have := units_append hu₀ hu
   simpa using this
 
-/-- After a high surrogate's escape, a character of a string goes on to units, or `"` closes it. -/
 private theorem high_mid {tok : List Char} {held : String} {h : Nat} (hp : StrPre tok held (.high h)) {c : Char}
     (h20 : 0x20 ≤ c.toNat) (hb : c ≠ '\\') : ∃ mid us rest₀, Units (tok ++ mid) us ∧ c :: rest₀ = mid ++ ['"'] := by
   obtain ⟨t, ds, rfl, ht, hds, hlen, -⟩ := hp
@@ -467,7 +428,6 @@ private theorem high_mid {tok : List Char} {held : String} {h : Nat} (hp : StrPr
     have := units_append hu₀ (hex_units hds hlen (Units.plain h20 hq hb Units.nil))
     simpa using this
 
-/-- After a high surrogate's escape and a backslash, an escape's character goes on to units. -/
 private theorem highBackslash_mid {tok : List Char} {held : String} {h : Nat}
     (hp : StrPre tok held (.highBackslash h)) {c d : Char} (hd : unescape? c = some d) :
     ∃ mid us rest₀, Units (tok ++ mid) us ∧ c :: rest₀ = mid ++ ['"'] := by
@@ -477,8 +437,6 @@ private theorem highBackslash_mid {tok : List Char} {held : String} {h : Nat}
   have := units_append hu₀ (hex_units hds hlen (Units.escape hd Units.nil))
   simpa using this
 
-/-- After a high surrogate's escape, a backslash, `u` and fewer than four hex digits, a hex digit `c` goes on to
-units, the escape's other digits zeros. -/
 private theorem low_mid {tok : List Char} {held : String} {h n code : Nat} (hp : StrPre tok held (.low h n code))
     {c : Char} {x : Nat} (hc : hexValue? c = some x) :
     ∃ mid us rest₀, Units (tok ++ mid) us ∧ c :: rest₀ = mid ++ ['"'] := by
@@ -490,10 +448,6 @@ private theorem low_mid {tok : List Char} {held : String} {h n code : Nat} (hp :
   have := units_append hu₀ (hex_units hds hlen hu)
   simpa using this
 
-/-! ### The refusals -/
-
-/-- A character that the scanner refuses for the bound, which it names, begins a JSON text of a value after the
-characters before it. -/
 theorem refusal_depth {d : Nat} {cs : List Char} {st : State} {c : Char} {k : Nat} (hr : run (start d) cs = some st)
     (hs : step st c = none) (hw : refusal st c = .depth k) : k = d ∧ ∃ rest v, Text (cs ++ c :: rest) v := by
   rcases st with ⟨b, fs, r, m⟩
@@ -518,8 +472,6 @@ theorem refusal_depth {d : Nat} {cs : List Char} {st : State} {c : Char} {k : Na
     cases e <;> simp only [refusal] at hw <;> first | cases hw | (split at hw <;> cases hw)
   | _ => cases hw
 
-/-- A character that the scanner refuses as ending a name that its table has begins a JSON text whose strings pair
-after the characters before it, but no JSON text of a value. -/
 theorem refusal_name {d : Nat} {cs : List Char} {st : State} {c : Char} (hr : run (start d) cs = some st)
     (hs : step st c = none) (hw : refusal st c = .name) :
     (∃ rest t, Plain (cs ++ c :: rest) t ∧ Paired t) ∧ ¬ ∃ rest v, Text (cs ++ c :: rest) v := by
@@ -550,8 +502,6 @@ theorem refusal_name {d : Nat} {cs : List Char} {st : State} {c : Char} (hr : ru
       step_shift_eq v.depth (by simp [hm]) _, hs] at this
     simp at this
 
-/-- A character that the scanner refuses as leaving a surrogate unpaired begins a JSON text after the characters
-before it. -/
 theorem refusal_surrogate {d : Nat} {cs : List Char} {st : State} {c : Char} (hr : run (start d) cs = some st)
     (hs : step st c = none) (hw : refusal st c = .surrogate) : ∃ rest t, Plain (cs ++ c :: rest) t := by
   have hinv : Inv cs st := by simpa using run_inv (inv_start d) hr
@@ -600,8 +550,6 @@ theorem refusal_surrogate {d : Nat} {cs : List Char} {st : State} {c : Char} (hr
   | value => simp only [refusal] at hw; split at hw <;> cases hw
   | _ => cases hw
 
-/-- When the scanner refuses the characters past ASCII as leaving a surrogate unpaired, each begins a JSON text after
-the characters before it. -/
 theorem refusalRange_surrogate {d : Nat} {cs : List Char} {st : State} (hr : run (start d) cs = some st)
     (hw : refusalRange st = .surrogate) {c : Char} (h80 : 0x80 ≤ c.toNat) : ∃ rest t, Plain (cs ++ c :: rest) t := by
   have hinv : Inv cs st := by simpa using run_inv (inv_start d) hr

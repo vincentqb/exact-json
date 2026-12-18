@@ -5,18 +5,9 @@ public import Solution.ExactJSON.YAML.Unique
 public import ExactJSON.ValueLaws
 public import Solution.ExactJSON.StreamLaws
 
-/-!
-The reader of `ExactYAML.Read` reads a text exactly when the text holds a value by the relations of
-`ExactYAML.Grammar` within the bound on depth (`read_text`), as it computes what the model of `ExactYAML.Model`
-computes (`ExactYAML.Simulation`): what each of the model's functions reads holds by its relation, and each reads
-whatever holds within the bound, as the one value that `ExactYAML.Unique` leaves.
--/
-
 public section
 
 namespace ExactJSON.YAML
-
-/-! ### Options, tables and depth -/
 
 theorem orElse_eq_some {α : Type} {a : Option α} {f : Unit → Option α} {x : α} (h : a.orElse f = some x) :
     a = some x ∨ (a = none ∧ f () = some x) := by
@@ -113,8 +104,6 @@ theorem resolve_depth {t : List Char} {v : Value} (h : resolve t = some v) : v.d
           exact numberOf_depth _ _ _ _
 
 namespace Model
-
-/-! ### Soundness: what the reader reads holds -/
 
 theorem cons_depth {d : Nat} {x : Value} {xs : List Value} (hx : x.depth ≤ d) (hxs : ∀ y ∈ xs, y.depth ≤ d) :
     ∀ y ∈ x :: xs, y.depth ≤ d := by
@@ -566,8 +555,6 @@ decreasing_by
     | exact lex_right (Nat.le_refl _) (by decide)
 
 end
-
-/-! ### Completeness: what holds, the reader reads -/
 
 theorem flowNode_eq {n : Int} {inFlow : Bool} {d : Nat} {s₀ s r : List Char} {hs : s.length ≤ s₀.length}
     {v : Value} (h : FlowNode n inFlow s v r) (hsome : (flowNode n inFlow d s₀ s hs).isSome) :
@@ -1210,8 +1197,6 @@ decreasing_by
 
 end
 
-/-! ### Documents and texts -/
-
 theorem finish_some {s₀ : List Char} {o : Option (Value × Rest s₀)} {v : Value} (h : finish o = some v) :
     ∃ r : Rest s₀, o = some (v, r) ∧ commentLines r.1 = [] := by
   unfold finish at h
@@ -1323,10 +1308,6 @@ theorem text_complete {cs : List Char} {v : Value} (h : Text cs v) {d : Nat} (hd
 
 end Model
 
-/-! ### The reader -/
-
-/-- Bytes read as a value exactly when they are the UTF-8 encoding of a YAML text that holds it, no deeper than
-the bound. -/
 theorem read_text (maxDepth : Nat) (b : ByteArray) (v : Value) :
     read maxDepth b = .ok v ↔ Holds b v ∧ v.depth ≤ maxDepth := by
   refine readUtf8_iff fun {t w} => ?_
@@ -1340,8 +1321,6 @@ theorem read_text (maxDepth : Nat) (b : ByteArray) (v : Value) :
     · cases h
   · intro ⟨hT, hd⟩
     rw [Model.text_complete hT hd]
-
-/-! ### Kills of read_text -/
 
 theorem not_holds_empty (v : Value) : ¬ Holds ByteArray.empty v := by
   rintro ⟨s, hs, ht⟩

@@ -9,33 +9,19 @@ public import Solution.ExactJSON.ReadSpecLaws
 
 namespace ExactJSON.CLI
 
-/-- What `exactjson` writes for the value of a line, or of the one text: its canonical text and a line feed. -/
 @[inline] def asLine (o : Except (FrameError ReadError) Value) : Except (FrameError ReadError) String :=
   o.map (lineText Value.render)
 
-/-- What `exactjson` writes for the value of an element of a JSON text sequence: a record separator, its canonical
-text and a line feed. -/
 @[inline] def asElement (o : Except (FrameError ReadError) Value) : Except (FrameError ReadError) String :=
   o.map (elementText Value.render)
 
-/-- Where `normalizer` is in its input, with the state of what reads it there. -/
 inductive Reading where
-  /-- Before the first byte. -/
   | start
-  /-- In the first line, which does not start with a record separator: `Value.reader`'s state after its bytes so
-  far. -/
   | first (s : (Value.reader maxDepth).State)
-  /-- In one JSON text, as the first line does not read as a value: `Value.reader`'s state after the bytes so far,
-  or why it refuses them. -/
   | text (s : Except ReadError (Value.reader maxDepth).State)
-  /-- In JSON Lines, after the first line, which reads as a value: the state of `Value.reader`'s line reader. -/
   | lines (s : (Value.reader maxDepth).lines.State)
-  /-- In a JSON text sequence, as the first byte is a record separator: the state of `Value.reader`'s reader of
-  sequences. -/
   | seq (s : (Value.reader maxDepth).seq.State)
 
-/-- A byte of the first line. At the line feed that ends it, the line's text, and JSON Lines from there on, when the
-line reads as a value; otherwise one JSON text, the line feed in it. Any other byte goes to the line. -/
 @[inline] def stepFirst (s : (Value.reader maxDepth).State) (x : UInt8) :
     Reading × Option (Except (FrameError ReadError) String) :=
   if x = 10 then
@@ -47,20 +33,16 @@ line reads as a value; otherwise one JSON text, the line feed in it. Any other b
     | .ok s => (.first s, none)
     | .error e => (.text (.error e), none)
 
-/-- A byte of JSON Lines, by the line reader. -/
 @[inline] def stepLines (s : (Value.reader maxDepth).lines.State) (x : UInt8) :
     Reading × Option (Except (FrameError ReadError) String) :=
   let r := (Value.reader maxDepth).lines.step s x
   (.lines r.1, r.2.map asLine)
 
-/-- A byte of a JSON text sequence, by the reader of sequences. -/
 @[inline] def stepSeq (s : (Value.reader maxDepth).seq.State) (x : UInt8) :
     Reading × Option (Except (FrameError ReadError) String) :=
   let r := (Value.reader maxDepth).seq.step s x
   (.seq r.1, r.2.map asElement)
 
-/-- A byte of the input: the first byte starts a JSON text sequence when it is a record separator, and the first
-line otherwise. -/
 def step : Reading → UInt8 → Reading × Option (Except (FrameError ReadError) String)
   | .start, x => if x = 30 then stepSeq (Value.reader maxDepth).seq.start x else stepFirst (Value.reader maxDepth).start x
   | .first s, x => stepFirst s x
@@ -68,12 +50,10 @@ def step : Reading → UInt8 → Reading × Option (Except (FrameError ReadError
   | .lines s, x => stepLines s x
   | .seq s, x => stepSeq s x
 
-/-- The index of the first line feed in `b` at `i` or after it, or the size of `b` when there is none. -/
 def lineEnd (b : ByteArray) (i : Nat) : Nat :=
   if h : i < b.size then (if b[i] = 10 then i else lineEnd b (i + 1)) else i
 termination_by b.size - i
 
-/-- `lineEnd` by `USize` indices, which the compiled code steps without boxing them: `n` is the size of `b`. -/
 def lineEndAt (b : ByteArray) (n : USize) (hn : n.toNat = b.size) (i : USize) : USize :=
   if h : i < n then (if b.uget i (hn ▸ h) = 10 then i else lineEndAt b n hn (i + 1)) else i
 termination_by n.toNat - i.toNat
@@ -84,33 +64,26 @@ decreasing_by
     rw [USize.toNat_add, USize.toNat_one, Nat.mod_eq_of_lt (by rw [← USize.size_eq_two_pow]; omega)]
   omega
 
-/-- The index of the first line feed in `b`, or the size of `b` when there is none; by `USize` indices when
-`USize` counts the bytes of `b`, as it does every array in memory. -/
 @[inline] def firstLineFeed (b : ByteArray) : Nat :=
   if h : b.size < USize.size then
     (lineEndAt b b.usize (by rw [ByteArray.usize, Nat.toUSize, USize.toNat_ofNat', ← USize.size_eq_two_pow,
       Nat.mod_eq_of_lt h]) 0).toNat
   else lineEnd b 0
 
-/-- Bytes of JSON Lines, at once, by the line reader. -/
 @[inline] def feedLines (s : (Value.reader maxDepth).lines.State) (b : ByteArray) :
     Reading × Array (Except (FrameError ReadError) String) :=
   let r := (Value.reader maxDepth).lines.feed s b
   (.lines r.1, r.2.map asLine)
 
-/-- Bytes of a JSON text sequence, at once, by the reader of sequences. -/
 @[inline] def feedSeq (s : (Value.reader maxDepth).seq.State) (b : ByteArray) :
     Reading × Array (Except (FrameError ReadError) String) :=
   let r := (Value.reader maxDepth).seq.feed s b
   (.seq r.1, r.2.map asElement)
 
-/-- Bytes of one JSON text, at once, by `Value.reader`. -/
 @[inline] def feedText (s : Except ReadError (Value.reader maxDepth).State) (b : ByteArray) :
     Reading × Array (Except (FrameError ReadError) String) :=
   (.text (s.bind ((Value.reader maxDepth).feed · b)), #[])
 
-/-- Bytes of the first line and on, at once: those before the first line feed by `Value.reader`; at the line feed,
-what `stepFirst` does; and the bytes after it by the reader of what that starts. -/
 def feedFirst (s : (Value.reader maxDepth).State) (b : ByteArray) :
     Reading × Array (Except (FrameError ReadError) String) :=
   let j := firstLineFeed b
@@ -128,10 +101,6 @@ def feedFirst (s : (Value.reader maxDepth).State) (b : ByteArray) :
     | .ok s => (.first s, #[])
     | .error e => (.text (.error e), #[])
 
-/-- The first bytes of the input, at once, when they do not start with a record separator: what `feedFirst` does
-from `Value.reader`'s start, but when they hold the first line feed, all of them are read again from the start, by
-the line reader when the first line reads as a value, and as one JSON text otherwise, rather than the bytes after
-the line feed alone. -/
 def feedStart (b : ByteArray) : Reading × Array (Except (FrameError ReadError) String) :=
   if firstLineFeed b < b.size then
     match (Value.reader maxDepth).run (b.extract 0 (firstLineFeed b)) with
@@ -139,7 +108,6 @@ def feedStart (b : ByteArray) : Reading × Array (Except (FrameError ReadError) 
     | .error _ => feedText (.ok (Value.reader maxDepth).start) b
   else feedFirst (Value.reader maxDepth).start b
 
-/-- Bytes of the input, at once, as `step` takes them one at a time. -/
 def feed : Reading → ByteArray → Reading × Array (Except (FrameError ReadError) String)
   | .start, b =>
     if h : 0 < b.size then
@@ -150,8 +118,6 @@ def feed : Reading → ByteArray → Reading × Array (Except (FrameError ReadEr
   | .lines s, b => feedLines s b
   | .seq s, b => feedSeq s b
 
-/-- What the end of the input yields: nothing when there are no bytes; the one text's value, or why it has none; or
-what the end of the last line or element yields, if anything. -/
 def finish : Reading → Option (Except (FrameError ReadError) String)
   | .start => none
   | .first s => some (asLine (((Value.reader maxDepth).finish s).mapError .refused))
@@ -166,8 +132,6 @@ end
 public section
 
 namespace ExactJSON.CLI
-
-/-! ### Feeding a chunk is stepping on its bytes -/
 
 private theorem outputs_map {σ τ ο π : Type} (f : σ → UInt8 → σ × Option ο) (g : τ → UInt8 → τ × Option π)
     (w : σ → τ) (m : ο → π) (h : ∀ s x, g (w s) x = (w (f s x).1, (f s x).2.map m)) :
@@ -197,8 +161,6 @@ private theorem outputs_text : ∀ (xs : List UInt8) (s : Except ReadError (Valu
     simp only [FramedReader.outputs, step, outputs_text xs, Option.toList_none, List.nil_append]
     cases s <;> rfl
 
-/-- What the bytes of the first line leave, but for its line feed: the first line read on, or one JSON text that
-`Value.reader` refuses. -/
 private def firstAfter : Except ReadError (Value.reader maxDepth).State → Reading
   | .ok s => .first s
   | .error e => .text (.error e)
@@ -285,7 +247,6 @@ private theorem extract_toList (b : ByteArray) (i j : Nat) :
     (b.extract i j).data.toList = (b.data.toList.drop i).take (j - i) := by
   simp [ByteArray.extract, ByteArray.copySlice, Array.toList_extract, List.extract]
 
-/-- The bytes of `b` at its first line feed, if any: those before it, and those after it. -/
 private theorem lineEnd_split (b : ByteArray) (h : lineEnd b 0 < b.size) :
     b.data.toList = (b.extract 0 (lineEnd b 0)).data.toList ++ 10 :: (b.extract (lineEnd b 0 + 1) b.size).data.toList ∧
       (10 : UInt8) ∉ (b.extract 0 (lineEnd b 0)).data.toList := by
@@ -324,8 +285,6 @@ private theorem feedFirst_eq (s : (Value.reader maxDepth).State) (b : ByteArray)
   · rw [ite_eq_right h, outputs_first _ s (lineEnd_none b h), (Value.reader maxDepth).feed_eq]
     cases b.data.toList.foldlM (Value.reader maxDepth).step s <;> rfl
 
-/-- The line reader on a line, its line feed, and bytes after it: the line's result at the line feed, then what it
-yields on the bytes after from its start. -/
 private theorem lines_line (pre rest : List UInt8) (h : (10 : UInt8) ∉ pre) :
     FramedReader.outputs (Value.reader maxDepth).lines.step (Value.reader maxDepth).lines.start (pre ++ 10 :: rest) =
       ((FramedReader.outputs (Value.reader maxDepth).lines.step (Value.reader maxDepth).lines.start rest).1,
@@ -413,9 +372,6 @@ end
 
 namespace ExactJSON.CLI
 
-/-- What `exactjson` writes for its input as it arrives: `Value.reader`'s steps on the first line, then, by what the
-first byte and the first line show, the line reader of `Value.reader`, its reader of sequences, or `Value.reader`
-itself on the one text, each output as `exactjson` writes it. -/
 def normalizer : FramedReader.{0} (FrameError ReadError) String where
   State := Reading
   start := .start
@@ -431,8 +387,6 @@ end
 public section
 
 namespace ExactJSON.CLI
-
-/-! ### What `normalizer` yields is what `exactjson` writes -/
 
 private theorem size_eq (b : ByteArray) : b.size = b.data.toList.length := (Array.length_toList (xs := b.data)).symm
 
@@ -453,7 +407,6 @@ private theorem first_sep : ∀ l : List UInt8, (10 : UInt8) ∈ l → ∃ pre r
     · obtain ⟨pre, rest, hl, hpre⟩ := first_sep l ((List.mem_cons.mp h).resolve_left (Ne.symm hx))
       exact ⟨x :: pre, rest, by rw [hl]; rfl, fun hm => (List.mem_cons.mp hm).elim (fun e => hx e.symm) hpre⟩
 
-/-- The lines of `pre`, a line feed, then `rest`: the line `pre`, then the lines of `rest`. -/
 private theorem readEachLine_line {β : Type} (f : ByteArray → Except ReadError β) (b : ByteArray)
     (pre rest : List UInt8) (hb : b.data.toList = pre ++ 10 :: rest) (h : (10 : UInt8) ∉ pre) :
     readEachLine f b = #[(f ⟨pre.toArray⟩).mapError .refused] ++ readEachLine f ⟨rest.toArray⟩ := by
@@ -559,7 +512,6 @@ private theorem normalizer_run_reader (b : ByteArray) : normalizer.run b = outpu
           output_text b (framing_text b x rest hb hx (by rw [hb]; exact hlf)), run_bytes, hb]
         rfl
 
-/-- `exactjson` writes what the framing rule says, reading by `readSpec` and writing by `write`. -/
 theorem normalizer_run (b : ByteArray) : normalizer.run b = output (readSpec maxDepth) write b := by
   rw [normalizer_run_reader, show (Value.reader maxDepth).run = readSpec maxDepth from funext (reader_run maxDepth),
     show Value.render = write from funext Value.render_eq_write]

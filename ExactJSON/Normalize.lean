@@ -49,7 +49,6 @@ theorem normal_of_mod {c : Nat} (hc : c % 10 ≠ 0) (q : Int) : Normal c q := by
   rw [ite_eq_right (by omega)]
   exact hc
 
-/-- The sign and the digits of a decimal make its mantissa. -/
 theorem signed_digits (d : Decimal) : (if d.negative then -(d.digits : Int) else d.digits) = d.mantissa := by
   unfold negative digits
   split <;> rename_i h <;> simp only [decide_eq_true_eq] at h <;> omega
@@ -75,15 +74,12 @@ private theorem normalize_mul_pow (c : Int) (hc : c.natAbs % 10 ≠ 0) (j : Nat)
 theorem eq_zero {d : Decimal} (hd : d.digits = 0) : d = ⟨0, 0, by decide⟩ :=
   eq_of_parts (Int.natAbs_eq_zero.mp hd) (exponent_zero hd)
 
-/-- A decimal is the normal form of its mantissa times any power of ten, with the power taken off its exponent. -/
 theorem normalize_of_normal (d : Decimal) (j : Nat) : normalize (d.mantissa * 10 ^ j) (d.exponent - j) = d := by
   by_cases hd : d.digits = 0
   · rw [Int.natAbs_eq_zero.mp hd, Int.zero_mul, eq_zero hd]
     rfl
   · exact normalize_mul_pow _ (digits_mod hd) j d.exponent
 
-/-- The decimal of a sign and digits that do not end in 0, times a power of ten, has that sign, those digits and that
-exponent. -/
 theorem normalize_signed (neg : Bool) {c : Nat} (hc : c % 10 ≠ 0) (q : Int) :
     (normalize (if neg then -(c : Int) else c) q).negative = neg ∧
       (normalize (if neg then -(c : Int) else c) q).digits = c ∧

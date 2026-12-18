@@ -47,10 +47,6 @@ def adversarialAt (n : Nat) : List (String × Bool × Nat × String) :=
 
 def refusedFamilies : List String := ["early failure any", "late failure any"]
 
-/-- Reads the text `b` of a family within `maxDepth`: it reads unless the family is one of those refused, and when it
-is at the depth limit, it is refused one level under it. For a `canonical` family, the canonical text of the value
-read, which the canonical check compares with `b`, reads back as that value, and is canonical: the text it compares
-with is itself. -/
 def checkFamily (name : String) (canonical : Bool) (maxDepth : Nat) (b : ByteArray) : IO Unit := do
   let meant : Bool := !refusedFamilies.any (name.startsWith ·)
   let read := (Value.reader maxDepth).run b
@@ -97,14 +93,12 @@ def streamInputs : List (String × Nat × Nat × String) :=
   [(1000, 100), (10, 10), (0, 1)].flatMap fun (n, lines) =>
     ((inputsAt n).filter (!·.2.1)).map fun (name, _, maxDepth, text) => (s!"{name} at {n}, {lines} texts", maxDepth, lines, text)
 
-/-- Each family of inputs reads as `checkFamily` says, at each size. -/
 def familiesRead : IO Unit := do
   for (name, canonical, maxDepth, text) in familyInputs do
     checkFamily name canonical maxDepth text.toUTF8
 
 #eval familiesRead
 
-/-- A framed reader fed `n` copies of a text, each framed, reads each copy as the text alone. -/
 def streamsReadEachPart : IO Unit := do
   for (name, maxDepth, n, text) in streamInputs do
     let alone := ((Value.reader maxDepth).run text.toUTF8).mapError FrameError.refused
@@ -119,32 +113,25 @@ def streamsReadEachPart : IO Unit := do
 
 #eval streamsReadEachPart
 
-/-- `2 ^ k` copies of `s`. -/
 def doubled (s : String) : Nat → String
   | 0 => s
   | k + 1 => let t := doubled s k; t ++ t
 
-/-- The lines of `b` decoded as strings, within depth 10. -/
 def stringLines (b : ByteArray) : Array (Except (FrameError DecodeError) String) :=
   ((Value.reader 10).decode (α := String)).lines.run b
 
-/-- The lines of `b` decoded as natural numbers, within depth 10. -/
 def natLines (b : ByteArray) : Array (Except (FrameError DecodeError) Nat) :=
   ((Value.reader 10).decode (α := Nat)).lines.run b
 
-/-- The elements of `b` decoded as natural numbers, within depth 10. -/
 def natSeq (b : ByteArray) : Array (Except (FrameError DecodeError) Nat) :=
   ((Value.reader 10).decode (α := Nat)).seq.run b
 
-/-- Whether there are `m` parts, each of which `ok` accepts. -/
 def allOf {α : Type} (parts : Array α) (m : Nat) (ok : α → Bool) : Bool := parts.size == m && parts.all ok
 
 def isNatOne : Except (FrameError DecodeError) Nat → Bool
   | .ok 1 => true
   | _ => false
 
-/-- The typed readers decode a line of 4 MiB as a string, and 512 Ki lines, and as many elements, as natural numbers.
-The checks of the program run the reader on parts of 24 MiB and on 4 Mi parts, compiled; these run interpreted. -/
 def decodedAtScale : IO Unit := do
   let n := 4 * 1024 * 1024
   let decodedLong : Bool := match stringLines ("\"".pushn 'a' n ++ "\"\n").toUTF8 with

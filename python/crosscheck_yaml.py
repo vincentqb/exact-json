@@ -1,19 +1,3 @@
-"""Cross-check exactjson yaml against the YAML test suite (https://github.com/yaml/yaml-test-suite).
-
-    lake build exactjson && python3 python/crosscheck_yaml.py SUITE
-
-SUITE is the suite's data (its ``data`` branch, or the data of a release, unpacked), or a directory
-above it. Each case is a directory ``<id>`` or ``<id>/<n>`` with an ``in.yaml``, and either an
-``error`` file, when the text is not YAML, or most often an ``in.json`` of the values of its
-documents.
-
-1. No text that the suite marks as an error is read.
-2. Each text that exactjson yaml reads and the suite has an ``in.json`` for holds the one value of that
-   ``in.json``: numbers equal exactly, an integer to the decimal of the same number.
-3. The valid texts that exactjson yaml refuses, the texts outside the subset, are counted, and so are the
-   texts it reads that the suite has no ``in.json`` for.
-"""
-
 import decimal
 import json
 import subprocess
@@ -24,8 +8,6 @@ EXE = Path(__file__).resolve().parent.parent / ".lake" / "build" / "bin" / "exac
 
 
 def cases(root):
-    """The case directories under ``root`` and their ids, ``<id>`` or ``<id>/<n>``, each once, however many
-    links (the suite's ``tags/`` and ``name/``) lead to it."""
     seen = set()
     for path in sorted(root.rglob("in.yaml")):
         case = path.parent.resolve()
@@ -35,7 +17,6 @@ def cases(root):
 
 
 def documents(text):
-    """The JSON values of ``text``, one after another, with decimals for numbers with a point."""
     decoder = json.JSONDecoder(parse_float=decimal.Decimal)
     values, i = [], 0
     while True:
@@ -48,7 +29,6 @@ def documents(text):
 
 
 def same(a, b):
-    """Equal as JSON values: numbers by their exact value, booleans apart from numbers."""
     if isinstance(a, bool) or isinstance(b, bool):
         return type(a) is type(b) and a == b
     if isinstance(a, (int, decimal.Decimal)) and isinstance(b, (int, decimal.Decimal)):
@@ -63,7 +43,6 @@ def same(a, b):
 
 
 def read(case):
-    """What exactjson yaml writes for the case's ``in.yaml``, or None when it refuses it."""
     with (case / "in.yaml").open("rb") as text:
         p = subprocess.run([str(EXE), "yaml"], stdin=text, capture_output=True)
     if p.returncode == 1:

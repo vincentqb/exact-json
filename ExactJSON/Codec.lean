@@ -29,8 +29,6 @@ end Value
 def withContext {α : Type u} (context : String) (x : Except String α) : Except String α :=
   x.mapError fun e => s!"{context}: {e}"
 
-/-- What a value is, as an error shows it: a value that holds no other its kind and text (`integer 5`, `string "a"`,
-`null`); an array or a table its kind alone, as its text may be long. -/
 def Value.shown : Value → String
   | .null => "null"
   | .boolean b => s!"boolean {write (.boolean b)}"
@@ -138,7 +136,6 @@ instance {α : Type u} [ToValue α] [FromValue α] [NotNull α] : FromValue (Opt
     | v => some <$> fromValue? v
   view := FromValue.view (α := α)
 
-/-- A map's entries are in key order, so its table holds them as they are, with no sorting. -/
 instance {α : Type u} [ToValue α] : ToValue (Std.ExtTreeMap String α) :=
   ⟨fun m => .table (Members.ofSorted none (m.toList.map fun (k, v) => (k, toValue v)))⟩
 instance {α : Type u} [FromValue α] : FromValue (Std.ExtTreeMap String α) where

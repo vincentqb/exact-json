@@ -4,36 +4,24 @@ import ExactJSON.RPC.Demo
 import ExactJSONTests.Common
 import ExactJSONTests.Random
 
-/-!
-# The checks of the program
-
-`lake test` runs `main` here on the `exactjson` that it builds, so that these checks run the compiled program as its
-users do: what each mode writes, reports and returns, on inputs of megabytes, of 10⁵ entries and at the depth limit,
-and on random values. The checks of the other modules of `Tests` run, interpreted, as they build.
--/
-
 open ExactJSON
 
 namespace ProgramChecks
 
-/-- What a run of `exactjson` wrote to standard output and to standard error, and its exit status. -/
 structure Ran where
   out : String
   err : String
   code : UInt32
 
-/-- Writes the bytes to the handle, which closes when it is let go of. -/
 def feed (h : IO.FS.Handle) (b : ByteArray) : IO Unit := do
   h.write b
   h.flush
 
-/-- The text that a run wrote, which is UTF-8. -/
 def written (t : Task (Except IO.Error ByteArray)) : IO String := do
   match String.fromUTF8? (← IO.ofExcept t.get) with
   | some s => pure s
   | none => throw (IO.userError "the program wrote bytes that are not UTF-8")
 
-/-- Runs `exe` with the arguments on the bytes, reading what it writes as it runs, so that no pipe fills. -/
 def run (exe : String) (args : List String) (input : ByteArray) : IO Ran := do
   let (stdin, child) ← (← IO.Process.spawn
     { cmd := exe, args := args.toArray, stdin := .piped, stdout := .piped, stderr := .piped }).takeStdin
@@ -43,30 +31,20 @@ def run (exe : String) (args : List String) (input : ByteArray) : IO Ran := do
   let code ← child.wait
   return { out := ← written out, err := ← written err, code }
 
-/-- What `exactjson` with the arguments writes for the text, when it returns 0 and reports nothing; else a failure
-that shows the start of what it reported. -/
 def converted (exe : String) (args : List String) (s : String) : IO String := do
   let r ← run exe args s.toUTF8
   unless r.code == 0 && r.err == "" do
     throw (IO.userError s!"exactjson {" ".intercalate args} returned {r.code}: {r.err.take 300}")
   return r.out
 
-/-- `2 ^ k` copies of `s`. -/
 def doubled (s : String) : Nat → String
   | 0 => s
   | k + 1 => let t := doubled s k; t ++ t
 
-/-- Why `exactjson` refuses a byte that no JSON text goes on with, at `offset`. -/
 def refusedAt (offset : Nat) : String := s!"at byte {offset}: no JSON text goes on with this byte"
 
-/-- The depth of the value of a JSON text that `exactjson` wrote. -/
 def depthOf (text : String) : Option Nat := ((Value.reader 100000).run text.toUTF8).toOption.map Value.depth
 
-/-! ## JSON -/
-
-/-- `exactjson` numbers the parts that have no value, by their place among all parts, says why each has none, and
-returns 1 when there is one; it returns 0 when every part has a value, an empty input among them; with arguments
-that name no mode, it writes its usage and returns 2. -/
 def partsNumbered (exe : String) : IO Unit := do
   let r ← run exe [] "1\nx\n3\n[\n4".toUTF8
   expect (r.out == "1\n3\n") s!"lines: written {r.out}"
@@ -95,7 +73,6 @@ def partsNumbered (exe : String) : IO Unit := do
   expect (r.out == "" && r.err == CLI.usage && r.code == 2)
     s!"an argument: written {r.out}, reported {r.err}, returned {r.code}"
 
-/-- Inputs of more than one read of 64 KiB: many lines, a long first line, one text across reads, and a sequence. -/
 def largeInputs (exe : String) : IO Unit := do
   let line := "{\"b\": [1, 2.50, \"x\"], \"a\": null}\n"
   let out ← converted exe [] (copies 30000 line)
@@ -109,12 +86,9 @@ def largeInputs (exe : String) : IO Unit := do
   expect (out == copies 30000 "\x1e{\"a\":null,\"b\":[1,2.5,\"x\"]}\n")
     "30000 elements are not each written canonically"
 
-/-- A string of `n` bytes `a`, quoted; with a control character at the byte `bad` of the string, when `bad < n`. -/
 def longString (n : Nat) (bad : Nat := n) : String :=
   if bad < n then "\"".pushn 'a' bad ++ "\x01" ++ "".pushn 'a' (n - bad - 1) ++ "\"" else "\"".pushn 'a' n ++ "\""
 
-/-- Lines and elements of 24 MiB are written, and one with a control character is refused at it; a last part with
-no line feed is reported; and 4 Mi lines, and 4 Mi elements, are written. -/
 def framedAtScale (exe : String) : IO Unit := do
   let n := 24 * 1024 * 1024
   let long := longString n
@@ -135,17 +109,12 @@ def framedAtScale (exe : String) : IO Unit := do
   let many := doubled "\x1e1\n" 22
   expect ((← converted exe [] many) == many) "4 Mi elements are not written"
 
-/-! ## YAML -/
-
-/-- `[0,1,…,n-1]`. -/
 def upTo (n : Nat) : String := "[" ++ ",".intercalate ((List.range n).map toString) ++ "]"
 
-/-- The JSON text of the table of the keys `k0` to `k(n-1)`, each of its number. -/
 def keysUpTo (n : Nat) : String :=
   let sorted := ((List.range n).map fun i => (s!"k{i}", i)).mergeSort fun a b => decide (a.1 ≤ b.1)
   "{" ++ ",".intercalate (sorted.map fun (k, i) => s!"\"{k}\":{i}") ++ "}"
 
-/-- Large block and flow collections, of 10⁵ entries, are read. -/
 def yamlCollections (exe : String) : IO Unit := do
   let n := 100000
   let yaml := converted exe ["yaml"]
@@ -160,7 +129,6 @@ def yamlCollections (exe : String) : IO Unit := do
   let seqs ← yaml (String.join ((List.range n).map fun i => s!"k{i}:\n- {i}\n- x\n"))
   expect (seqs.startsWith "{\"k0\":[0,\"x\"],\"k1\":[1,\"x\"],\"k10\":[10,\"x\"]") "the sequences under keys"
 
-/-- Large scalars, of 10⁶ characters, a literal scalar of 10⁵ lines and integers of 10⁵ digits are read. -/
 def yamlScalars (exe : String) : IO Unit := do
   let yaml := converted exe ["yaml"]
   let a := copies 1000000 "a"
@@ -175,7 +143,6 @@ def yamlScalars (exe : String) : IO Unit := do
   expect ((← yaml ("0x" ++ copies 100000 "f" ++ "\n")) == toString (16 ^ 100000 - 1) ++ "\n") "the hexadecimal integer"
   expect ((← yaml ("0o" ++ copies 100000 "7" ++ "\n")) == toString (8 ^ 100000 - 1) ++ "\n") "the octal integer"
 
-/-- Nesting exactly 1000 deep is read, in block and flow, and 1001 deep is refused. -/
 def yamlNesting (exe : String) : IO Unit := do
   let flow (k : Nat) := copies k "[" ++ copies k "]" ++ "\n"
   let block (k : Nat) := copies (k - 1) "- " ++ "[]\n"
@@ -187,21 +154,16 @@ def yamlNesting (exe : String) : IO Unit := do
     expect (r.out == "" && r.code == 1 && r.err == "exactjson yaml: at byte 0: the document is not in the subset of \
       YAML that this reader reads, or nests deeper than 1000\n") s!"the {name} 1001 deep: reported {r.err}"
 
-/-- The JSON text of an array of `n` tables, a line each. -/
 def jsonObjects (n : Nat) : String :=
   "[\n" ++ ",\n".intercalate ((List.range n).map fun i =>
     s!"  \{\"id\": {i}, \"name\": \"n{i}\", \"tags\": [\"a\", \"b\"], \"v\": {i}.5e-3, \"ok\": {i % 2 == 0}}") ++
     "\n]\n"
 
-/-- A JSON text of more than a megabyte is read as `exactjson` reads it. -/
 def yamlJson (exe : String) : IO Unit := do
   let t := jsonObjects 16000
   expect (t.utf8ByteSize > 1000000) "the text has more than a megabyte"
   expect ((← converted exe ["yaml"] t) == (← converted exe [] t)) "the JSON text is not read as exactjson reads it"
 
-/-! ## TOML -/
-
-/-- Tables of 10⁵ key/value pairs, an array of 10⁵ tables, and 10⁵ dotted keys under one table are read. -/
 def tomlTables (exe : String) : IO Unit := do
   let n := 100000
   let toml := converted exe ["toml"]
@@ -215,7 +177,6 @@ def tomlTables (exe : String) : IO Unit := do
   expect ((← toml ("a = {" ++ ", ".intercalate ((List.range n).map fun i => s!"k{i} = {i}") ++ "}\n")) ==
     "{\"a\":" ++ members ++ "}\n") "the inline table"
 
-/-- Strings of 10⁶ characters, of each kind, and integers of 10⁵ digits, in bases 2, 8, 10 and 16, are read. -/
 def tomlScalars (exe : String) : IO Unit := do
   let toml := converted exe ["toml"]
   let a := copies 1000000 "a"
@@ -235,8 +196,6 @@ def tomlScalars (exe : String) : IO Unit := do
     "the decimal integer"
   expect ((← toml ("n = 0x" ++ copies 100000 "f" ++ "\n")) == integer (16 ^ 100000 - 1)) "the hexadecimal integer"
 
-/-- Nesting exactly 1000 deep is read, and 1001 deep refused, in arrays, inline tables, dotted keys, and headers of
-tables and of arrays of tables; and 10⁶ brackets, and keys of 10⁵ names, are refused without exhausting the stack. -/
 def tomlNesting (exe : String) : IO Unit := do
   let array (k : Nat) := "a = " ++ copies (k - 1) "[" ++ copies (k - 1) "]" ++ "\n"
   let inline (k : Nat) := "a = " ++ copies (k - 2) "{b = " ++ "{}" ++ copies (k - 2) "}" ++ "\n"
@@ -256,7 +215,6 @@ def tomlNesting (exe : String) : IO Unit := do
   expect (← deeper (".".intercalate (List.replicate 100000 "a") ++ " = 1\n")) "the dotted key"
   expect (← deeper ("[" ++ ".".intercalate (List.replicate 100000 "a") ++ "]\n")) "the header"
 
-/-- A TOML text of more than a megabyte is read as `exactjson` reads the JSON text of the same table. -/
 def tomlDocument (exe : String) : IO Unit := do
   let n := 16000
   let toml := String.join ((List.range n).map fun i =>
@@ -269,9 +227,6 @@ def tomlDocument (exe : String) : IO Unit := do
   expect ((← converted exe ["toml"] toml) == (← converted exe [] json))
     "the TOML text is not read as exactjson reads the JSON text"
 
-/-! ## JSON-RPC 2.0 -/
-
-/-- A session of every kind of line: requests, notifications, batches, a parse error and an empty line. -/
 def session : String :=
   "{\"jsonrpc\":\"2.0\",\"method\":\"subtract\",\"params\":{\"minuend\":42,\"subtrahend\":23},\"id\":1}\n" ++
     "{\"jsonrpc\":\"2.0\",\"method\":\"update\",\"params\":{\"values\":[1,2]}}\n" ++
@@ -280,8 +235,6 @@ def session : String :=
     "\n" ++
     "{\"jsonrpc\":\"2.0\",\"method\":\"get_data\",\"id\":null}\n"
 
-/-- `exactjson rpc` answers a session as its server does, 10⁴ times over, and returns 1 when the input ends inside a
-line, which goes unanswered. -/
 def rpcSession (exe : String) : IO Unit := do
   let answers := Id.run ((RPC.serveLines RPC.Demo.handle CLI.maxDepth).run [session.toUTF8])
   expect (answers.size == 5) s!"the session has 5 answers, not {answers.size}"
@@ -292,7 +245,6 @@ def rpcSession (exe : String) : IO Unit := do
     r.err == "exactjson rpc: the input ends inside a line, which goes unanswered\n")
     s!"a last line without a line feed: reported {r.err}, returned {r.code}"
 
-/-- The next line that a handle gives, if it gives one within 10 s. -/
 def lineWithin (h : IO.FS.Handle) : IO (Option String) := do
   let line ← IO.asTask h.getLine .dedicated
   for _ in [0:200] do
@@ -300,8 +252,6 @@ def lineWithin (h : IO.FS.Handle) : IO (Option String) := do
     IO.sleep 50
   if ← IO.hasFinished line then return some (← IO.ofExcept line.get) else return none
 
-/-- `exactjson rpc` answers each line as soon as its line feed arrives, while its input stays open, as a client that
-waits for each answer before it asks again needs. -/
 def rpcInteractive (exe : String) : IO Unit := do
   let (stdin, child) ← (← IO.Process.spawn
     { cmd := exe, args := #["rpc"], stdin := .piped, stdout := .piped, stderr := .piped }).takeStdin
@@ -319,26 +269,17 @@ def rpcInteractive (exe : String) : IO Unit := do
   let code ← child.wait
   expect (code == 0) s!"exactjson rpc returned {code} at the end of its input"
 
-/-! ## JSON Patch -/
-
-/-- The line of `exactjson patch` that asks for the diff of two values. -/
 def diffLine (a b : Value) : String := "{\"from\":" ++ a.render ++ ",\"to\":" ++ b.render ++ "}\n"
 
-/-- The line of `exactjson patch` that asks for what a patch, as its JSON text, makes of a document. -/
 def patchLine (doc : Value) (patch : String) : String := "{\"doc\":" ++ doc.render ++ ",\"patch\":" ++ patch ++ "}\n"
 
-/-- The lines that a run of `exactjson patch` wrote, each part one, when it returns 0 and reports nothing. -/
 def patched (exe : String) (lines : Array String) : IO (Array String) := do
   let out ← converted exe ["patch"] (String.join lines.toList)
   return ((out.splitOn "\n").dropLast).toArray
 
-/-- The operations of a patch's JSON text. -/
 def opsOf (text : String) : Option (Array Operation) := do
   (fromValue? (← ((Value.reader 1000).run text.toUTF8).toOption)).toOption
 
-/-- Random values and their random changes, 10⁴ pairs: the diff of `exactjson patch` patches each into the other,
-is empty for a value and itself, is the canonical diff, and reads back as itself; and the diff of a value with a part
-replaced is the diff of the part, below its place. -/
 def randomDiffs (exe : String) : IO Unit := do
   let mut seed := 20261209
   let mut cases := #[]
@@ -367,8 +308,6 @@ def randomDiffs (exe : String) : IO Unit := do
     expect ((opsOf diffs[5 * i + 3]!).map (fun ops => (toValue (ops.map (·.under p))).render) == some diffs[5 * i + 4]!)
       s!"the diff of {a.render} with its part at {p.text} replaced is not the part's diff below it"
 
-/-- Random patches of random operations, of which more than a quarter apply: `exactjson patch` makes of a document
-what the patch's operations make of it in turn, and the diff of what it makes with what it was made of undoes it. -/
 def randomPatches (exe : String) : IO Unit := do
   let mut seed := 7396
   let mut cases := #[]
@@ -401,11 +340,8 @@ def randomPatches (exe : String) : IO Unit := do
     let (v, ops, _) := made[i]
     expect (back[i]! == v.render) s!"the patch {(toValue ops).render} of {v.render}, undone, makes {back[i]!}"
 
-/-- The operations of a diff, as their JSON text. -/
 def opsText (ops : List String) : String := "[" ++ ",".intercalate ops ++ "]"
 
-/-- Values of 10⁵ items and of 10⁵ members are diffed, each way, the members that only the second table has being
-added at the end; and the diffs of arrays of 2000 items and of tables of 2000 members patch each into the other. -/
 def largeDiffs (exe : String) : IO Unit := do
   let n := 100000
   let xs := (List.range n).map fun (i : Nat) => Value.integer i
@@ -447,7 +383,6 @@ def largeDiffs (exe : String) : IO Unit := do
 end ProgramChecks
 
 open ProgramChecks in
-/-- Runs the checks of the program on the `exactjson` that its argument names; returns 1 when one fails. -/
 def main (args : List String) : IO UInt32 := do
   let [exe] := args | do
     IO.eprintln "usage: lean --run Tests/Program.lean <exactjson>, as `lake test` does"

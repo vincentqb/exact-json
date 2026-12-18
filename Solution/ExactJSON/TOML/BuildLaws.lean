@@ -5,31 +5,15 @@ public import ExactJSON.ValueLaws
 public import ExactJSON.NumberText
 public import Solution.ExactJSON.TextReader
 
-/-!
-What the operations of `build` keep, and how deep they make the table, by `ExactTOML.Grammar` alone.
-
-They keep the keys of each table distinct, and whatever holds of the values put in it (`step_wf`). They make the table
-no shallower (`step_mono`), and as deep as what they put in it: a key/value pair as deep as the tables that hold it, its
-names and its value (`put_lower`, `within_lower`), and a header's table as deep as the tables that its names go
-through (`underHeader_path`, `pathDepth_le`). So a text nested deeper than a bound shows it where it goes past the
-bound, which is where the reader refuses it.
-
-And the table that `build` gives has no null in it when the values put in it have none (`Text.clean`).
--/
-
 public section
 
 namespace ExactJSON.TOML
-
-/-! ### Depth of members -/
 
 theorem itemsDepth_append (l₁ l₂ : List Value) : itemsDepth (l₁ ++ l₂) = max (itemsDepth l₁) (itemsDepth l₂) := by
   induction l₁ with
   | nil => simp [itemsDepth]
   | cons v l ih => simp [itemsDepth, ih, Nat.max_assoc]
 
-/-- The depth of the values of the members `ms`: that of their table, less one, when their keys are distinct
-(`depth_table`). -/
 def tableDepth (ms : List (String × Node)) : Nat := itemsDepth (ms.map (·.2.toValue))
 
 theorem tableDepth_append (ms : List (String × Node)) (k : String) (n : Node) :
@@ -59,11 +43,9 @@ theorem pairwise_lt_mergeSort {l : List (String × Value)} (h : (l.map (·.1)).N
   rw [List.pairwise_map]
   exact (hs.and hnd).imp fun hab => Std.lt_of_le_of_ne (of_decide_eq_true hab.1) hab.2
 
-/-- The table of members holds some of them. -/
 theorem tableOf_subset (l : List (String × Value)) : ∃ t, Value.tableOf l = .table t ∧ ∀ m ∈ t.toList, m ∈ l :=
   ⟨_, rfl, fun _ hm => (List.mergeSort_perm l _).subset ((Members.toList_ofSorted_sublist _).subset hm)⟩
 
-/-- The table of members whose keys are distinct holds them all. -/
 theorem tableOf_perm {l : List (String × Value)} (h : (l.map (·.1)).Nodup) :
     ∃ t, Value.tableOf l = .table t ∧ t.toList.Perm l :=
   ⟨_, rfl, by rw [Members.toList_ofSorted_none (pairwise_lt_mergeSort h)]; exact List.mergeSort_perm _ _⟩
@@ -171,8 +153,6 @@ theorem depth_tables_cons {es : List (List (String × Node))} (hnd : ∀ e ∈ e
       omega)
   omega
 
-/-! ### Replacing a member -/
-
 theorem lookup_replace {ms : List (String × Node)} {k : String} {n : Node} (h : ms.lookup k = some n) (n' : Node) :
     (replace ms k n').lookup k = some n' := by
   induction ms with
@@ -226,9 +206,6 @@ theorem tableDepth_replace_mono {ms : List (String × Node)} {k : String} {n₀ 
     rw [replace]
     exact List.mem_map.mpr ⟨p, hp, by simp [hpk]⟩
 
-/-! ### Distinct keys -/
-
-/-- Every table in the node has its keys once each, and every value in it satisfies `P`. -/
 inductive NodeWf (P : Value → Prop) : Node → Prop
   | value {v : Value} : P v → NodeWf P (.value v)
   | table {kind : Kind} {ms : List (String × Node)} :
@@ -236,8 +213,6 @@ inductive NodeWf (P : Value → Prop) : Node → Prop
   | tables {es : List (List (String × Node))} :
       (∀ e ∈ es, (e.map (·.1)).Nodup) → (∀ e ∈ es, ∀ p ∈ e, NodeWf P p.2) → NodeWf P (.tables es)
 
-/-- The members have their keys once each, and every table in them does too, and every value in them satisfies
-`P`. -/
 def MembersWf (P : Value → Prop) (ms : List (String × Node)) : Prop :=
   (ms.map (·.1)).Nodup ∧ ∀ p ∈ ms, NodeWf P p.2
 
@@ -351,8 +326,6 @@ theorem TableGood.wf {ms : Array (String × Tree)} {ix : Index} (h : TableGood m
     obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hp
     exact (hgood q hq).wf
 
-/-! ### Putting a key/value pair -/
-
 theorem put_wf {P : Value → Prop} {n : Nat} {v : Value} (hv : P v) :
     ∀ {ks : List String} {ms ms' : List (String × Node)}, MembersWf P ms → put n ms ks v = some ms' →
       MembersWf P ms'
@@ -441,8 +414,6 @@ theorem put_lower {n : Nat} {v : Value} :
         omega
       · cases h
     · cases h
-
-/-! ### The tables that names go through -/
 
 theorem pathDepth_le {P : Value → Prop} : ∀ (c : List String) {ms : List (String × Node)}, MembersWf P ms →
     pathDepth c ms ≤ tableDepth ms
@@ -697,8 +668,6 @@ theorem appendTable_path {k : String} {ms ms' : List (String × Node)} (h : appe
     simp [pathDepth]
   · cases h
 
-/-! ### Steps -/
-
 theorem step_wf {P : Value → Prop} {st st' : State} {e : Expression} (he : ∀ k v, e = .keyval k v → P v)
     (hw : MembersWf P st.root) (h : st.step e = some st') : MembersWf P st'.root := by
   cases e with
@@ -748,8 +717,6 @@ theorem foldlM_step_mono :
     obtain ⟨st₁, h₁, h₂⟩ := Option.bind_eq_some_iff.mp h
     exact Nat.le_trans (step_mono hw h₁)
       (foldlM_step_mono (step_wf (fun _ _ _ => trivial) hw h₁) h₂)
-
-/-! ### Inline tables -/
 
 theorem foldlM_put_wf {P : Value → Prop} :
     ∀ {kvs : List (List String × Value)} {ms F : List (String × Node)}, (∀ kv ∈ kvs, P kv.2) → MembersWf P ms →
@@ -806,9 +773,6 @@ theorem inlineTable_depth {kvs : List (List String × Value)} {v : Value} (h : i
   rw [depth_table (foldlM_put_wf (P := fun _ => True) (fun _ _ => trivial) MembersWf.nil hF).1]
   omega
 
-/-! ### The values that `build` gives -/
-
-/-- No null is in the value. -/
 abbrev Clean (v : Value) : Prop := noNull v = true
 
 theorem itemsNoNull_iff (l : List Value) : itemsNoNull l = true ↔ ∀ v ∈ l, noNull v = true := by
@@ -980,14 +944,11 @@ theorem Expressions.clean {s : List Char} {es : List Expression} (h : Expression
     · cases he
     · exact ih k v hk
 
-/-! ### What `build` gives -/
-
 theorem build_some {es : List Expression} {v : Value} (h : build es = some v) :
     ∃ st, es.foldlM State.step ⟨[], [], 0⟩ = some st ∧ v = (Node.table .header st.root).toValue := by
   obtain ⟨st, hst, rfl⟩ := Option.map_eq_some_iff.mp h
   exact ⟨st, hst, rfl⟩
 
-/-- A TOML text holds a table with no null in it. -/
 theorem Text.clean {cs : List Char} {v : Value} (h : Text cs v) : (∃ ms, v = .table ms) ∧ noNull v = true := by
   obtain ⟨es, hes, hb⟩ := h
   obtain ⟨st, hst, rfl⟩ := build_some hb

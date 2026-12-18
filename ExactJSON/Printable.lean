@@ -150,7 +150,6 @@ private theorem printable_writeMembers {lo : Option String} : (members : Members
 
 end
 
-/-- `write` escapes each character that `mustEscape` picks out, so none is in the text it writes. -/
 theorem write_no_control (v : Value) : ∀ c ∈ (write v).toList, mustEscape c = false :=
   fun c hc => mustEscape_eq_false (printable_write v c hc)
 

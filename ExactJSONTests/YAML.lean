@@ -11,19 +11,15 @@ open ExactJSON ExactJSON.YAML
 
 public section
 
-/-- The JSON text of the value that the YAML text holds, read within depth `d`; none when it is refused. -/
 def readsWithin (d : Nat) (s : String) : Option String := (read d s.toUTF8).toOption.map Value.render
 
-/-- The JSON text of the value that the YAML text holds, read within depth 1000; none when it is refused. -/
 def reads (s : String) : Option String := readsWithin 1000 s
 
-/-- Why the bytes are refused, as `exactyaml` writes it; none when they are read. -/
 def why (b : ByteArray) : Option String :=
   match read 1000 b with
   | .ok _ => none
   | .error e => some e.text
 
--- Documents: with or without `---` and `...`, the node after `---` on its line, comments, and nothing after.
 #guard reads "a: 1\n" == some "{\"a\":1}"
 #guard reads "a: 1" == some "{\"a\":1}"
 #guard reads "---\na: 1\n" == some "{\"a\":1}"
@@ -43,7 +39,6 @@ def why (b : ByteArray) : Option String :=
 #guard reads "a: 1\n...\n---\nb: 2\n" == none
 #guard reads "%YAML 1.2\n---\na: 1\n" == none
 
--- A byte order mark, CR LF and lone CR line breaks, and tabs as separation, not as indentation.
 #guard reads "\uFEFFa: 1\n" == some "{\"a\":1}"
 #guard reads "\uFEFF# c\n---\n1\n" == some "1"
 #guard reads "a: \uFEFF1\n" == none
@@ -54,7 +49,6 @@ def why (b : ByteArray) : Option String :=
 #guard reads "-\t1\n" == some "[1]"
 #guard reads "a:\n\tb: 1\n" == none
 
--- Block mappings: keys plain or quoted, values on the line or the lines after it, empty values null.
 #guard reads "b: 1\na: two\nc:\n  d: true\n" == some "{\"a\":\"two\",\"b\":1,\"c\":{\"d\":true}}"
 #guard reads "a:\nb: 2\n" == some "{\"a\":null,\"b\":2}"
 #guard reads "a:\n  1\n" == some "{\"a\":1}"
@@ -68,7 +62,6 @@ def why (b : ByteArray) : Option String :=
 #guard reads "a: - b\n" == none
 #guard reads "\"a\":b\n" == none
 
--- Keys that repeat, that are not strings, empty keys and `?` keys are refused.
 #guard reads "a: 1\na: 2\n" == none
 #guard reads "a: 1\n\"a\": 2\n" == none
 #guard reads "1: a\n" == none
@@ -79,8 +72,6 @@ def why (b : ByteArray) : Option String :=
 #guard reads "? a\n: b\n" == none
 #guard reads "[a, b]: c\n" == none
 
--- A block key and the white space after it take at most 1024 characters, its indentation apart; flow keys have no
--- such bound.
 #guard reads (copies 1024 "k" ++ ": 1\n") == some ("{\"" ++ copies 1024 "k" ++ "\":1}")
 #guard reads (copies 1025 "k" ++ ": 1\n") == none
 #guard reads (copies 1023 "k" ++ " : 1\n") == some ("{\"" ++ copies 1023 "k" ++ "\":1}")
@@ -91,7 +82,6 @@ def why (b : ByteArray) : Option String :=
 #guard reads ("a:\n  " ++ copies 1025 "k" ++ ": 1\n") == none
 #guard reads ("{" ++ copies 2000 "k" ++ ": 1}\n") == some ("{\"" ++ copies 2000 "k" ++ "\":1}")
 
--- Block sequences, compact ones, and sequences under a key at its indentation.
 #guard reads "- a\n- b\n" == some "[\"a\",\"b\"]"
 #guard reads "-\n- b\n-\n" == some "[null,\"b\",null]"
 #guard reads "-\n  x\n" == some "[\"x\"]"
@@ -104,7 +94,6 @@ def why (b : ByteArray) : Option String :=
 #guard reads "- a\n - b\n" == none
 #guard reads "- a: 1\n   b: 2\n" == none
 
--- Flow collections, across lines when indented more than their block, with a comma after the last entry.
 #guard reads "[1, two, \"three\", 'four']\n" == some "[1,\"two\",\"three\",\"four\"]"
 #guard reads "{b: 1, a: [2, 3]}\n" == some "{\"a\":[2,3],\"b\":1}"
 #guard reads "[[1, [2]], {a: {b: c}}]\n" == some "[[1,[2]],{\"a\":{\"b\":\"c\"}}]"
@@ -122,7 +111,6 @@ def why (b : ByteArray) : Option String :=
 #guard reads "{a : b}\n" == some "{\"a\":\"b\"}"
 #guard reads "[1, 2\n" == none
 
--- Flow pairs in a sequence, empty flow values and keys, keys that repeat or are not strings are refused.
 #guard reads "[a: b]\n" == none
 #guard reads "[\"a\":b]\n" == none
 #guard reads "[1, , 2]\n" == none
@@ -134,7 +122,6 @@ def why (b : ByteArray) : Option String :=
 #guard reads "{a: 1, a: 2}\n" == none
 #guard reads "{1: a}\n" == none
 
--- Literal block scalars: chomping, indentation indicators, and the comments after them.
 #guard reads "a: |\n  x\n  y\n" == some "{\"a\":\"x\\ny\\n\"}"
 #guard reads "a: |-\n  x\n\n" == some "{\"a\":\"x\"}"
 #guard reads "a: |+\n  x\n\n" == some "{\"a\":\"x\\n\\n\"}"
@@ -153,7 +140,6 @@ def why (b : ByteArray) : Option String :=
 #guard reads "a: |\n  x" == none
 #guard reads "a: >\n  x\n" == none
 
--- Plain scalars by the core schema; infinities and not-a-number are refused, but not when quoted.
 #guard reads "[~, null, Null, NULL, nUll]\n" == some "[null,null,null,null,\"nUll\"]"
 #guard reads "[true, True, TRUE, tRUE, false, False, FALSE, yes, no, on, off]\n" ==
   some "[true,true,true,\"tRUE\",false,false,false,\"yes\",\"no\",\"on\",\"off\"]"
@@ -170,13 +156,11 @@ def why (b : ByteArray) : Option String :=
 #guard reads "a: '.inf'\n" == some "{\"a\":\".inf\"}"
 #guard reads "['1', \"true\", 'null']\n" == some "[\"1\",\"true\",\"null\"]"
 
--- Quoted scalars on one line, with JSON's escapes and YAML's.
 #guard reads "\"a\\tb\\u00e9\\n\\x41\\U0001F600\\/\\\"\\\\\"\n" == some "\"a\\tbé\\nA😀/\\\"\\\\\""
 #guard reads "'it''s'\n" == some "\"it's\""
 #guard reads "\"\\.\"\n" == none
 #guard reads "\"a\n b\"\n" == none
 
--- Anchors, aliases, tags, directives, scalars over more than one line are refused.
 #guard reads "a: &x 1\n" == none
 #guard reads "a: *x\n" == none
 #guard reads "a: !!str 1\n" == none
@@ -185,7 +169,6 @@ def why (b : ByteArray) : Option String :=
 #guard reads "a: b\n  c\n" == none
 #guard reads "a\nb\n" == none
 
--- Depth: exactly at the bound, and one past it, in block and flow.
 #guard readsWithin 2 "- - 1\n" == some "[[1]]"
 #guard readsWithin 1 "- - 1\n" == none
 #guard readsWithin 2 "a:\n  b: 1\n" == some "{\"a\":{\"b\":1}}"
@@ -197,7 +180,6 @@ def why (b : ByteArray) : Option String :=
 #guard readsWithin 0 "a\n" == some "\"a\""
 #guard readsWithin 0 "[]\n" == none
 
-/-- What a YAML text decodes to as a point, as the JSON text of the point, or the error. -/
 def point (s : String) : String :=
   match read 100 s.toUTF8 with
   | .error e => e.text
@@ -206,22 +188,17 @@ def point (s : String) : String :=
     | .ok p => (toValue p).render
     | .error message => message
 
--- A derived type decodes from YAML as `fromValue?` decodes it from the value JSON holds.
 #guard point "# a point\nx: 1\ny: -2\nlabel: origin\n" == "{\"label\":\"origin\",\"x\":1,\"y\":-2}"
 #guard point "{x: 1, y: -2}\n" == "{\"x\":1,\"y\":-2}"
 #guard point "x: 1\ny: [2]\n" == "y: expected an integer, found an array"
 
-/-- What a refusal says of a document outside the subset, or nested deeper than `d`. -/
 def outside (d : Nat) : String :=
   s!"the document is not in the subset of YAML that this reader reads, or nests deeper than {d}"
 
--- Nesting 1001 deep, in flow and block sequences and in block mappings, is refused within 1000 for its depth alone:
--- within 1001 it is read.
 #guard [copies 1001 "[" ++ copies 1001 "]" ++ "\n", copies 1000 "- " ++ "[]\n",
     String.join ((List.range 1000).map fun i => copies i " " ++ "k:\n") ++ copies 1000 " " ++ "k: 1\n"].all fun t =>
   (readsWithin 1000 t).isNone && (readsWithin 1001 t).isSome
 
--- Why a text is refused, at the byte it concerns.
 #guard why "".toUTF8 == some "at byte 0: the text holds no document"
 #guard why "# only a comment\n".toUTF8 == some "at byte 17: the text holds no document"
 #guard why "a: 1\n---\nb: 2\n".toUTF8 == some "at byte 5: the text goes on after its document"
@@ -235,8 +212,6 @@ def outside (d : Nat) : String :=
   some "at byte 5: not UTF-8: this byte does not go on with the character before it"
 #guard why ⟨#[97, 58, 32, 0xE2, 0x82]⟩ == some "at byte 5: not UTF-8: the text ends inside a character"
 
--- Cases of the YAML test suite (https://github.com/yaml/yaml-test-suite), by id: FQ7F, 6JQW, A6F9 and AZ63 are
--- read as their in.json; 236B, 4HVU, 9KBC, 6JTT, CML9, 2G84/00, 55WF and 9MMA are errors.
 #guard reads "- Mark McGwire\n- Sammy Sosa\n- Ken Griffey\n" == some "[\"Mark McGwire\",\"Sammy Sosa\",\"Ken Griffey\"]"
 #guard reads "# ASCII Art\n--- |\n  \\//||\\/||\n  // ||  ||__\n" == some "\"\\\\//||\\\\/||\\n// ||  ||__\\n\""
 #guard reads "strip: |-\n  text\nclip: |\n  text\nkeep: |+\n  text\n" ==

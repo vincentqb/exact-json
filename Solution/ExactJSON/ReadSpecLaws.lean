@@ -5,11 +5,6 @@ public import Solution.ExactJSON.PlainScan
 public import Solution.ExactJSON.RefusalLaws
 public import ExactJSON.ReadSpec
 
-/-!
-`Value.reader` reads as `readSpec` says: the value that the bytes hold within the bound, or the error at the end of
-the longest prefix that such a text begins with, which says why.
--/
-
 public section
 
 namespace ExactJSON
@@ -19,19 +14,15 @@ open Rfc8259 (Plain Paired Text)
 private theorem take_extract (b : ByteArray) (k : Nat) : (b.extract 0 k).data.toList = b.data.toList.take k := by
   simp [ByteArray.data_extract, List.extract_eq_take_drop]
 
-/-! ### Bytes and characters -/
-
 private theorem BeginsAs.mono {P Q : List Char → Prop} {p : ByteArray} (h : BeginsAs P p)
     (hpq : ∀ cs, P cs → Q cs) : BeginsAs Q p :=
   let ⟨rest, s, hs, hp⟩ := h
   ⟨rest, s, hs, hpq _ hp⟩
 
-/-- The bytes begin a UTF-8 text exactly when the decoder takes them. -/
 private theorem utf8Begins_iff (p : ByteArray) : Utf8Begins p ↔ (Utf8.decode p.data.toList).isSome := by
   rw [Utf8.decode_isSome_iff_fromUTF8]
   exact ⟨fun ⟨rest, s, hs, _⟩ => ⟨rest, s, hs⟩, fun ⟨rest, s, hs⟩ => ⟨rest, s, hs, trivial⟩⟩
 
-/-- The bytes are UTF-8 exactly when the decoder ends them outside a character. -/
 private theorem fromUTF8_isSome_iff {p : ByteArray} {cs : List Char} {u : Utf8.State}
     (h : Utf8.decode p.data.toList = some (cs, u)) : (String.fromUTF8? p).isSome ↔ u = .idle := by
   constructor
@@ -42,10 +33,6 @@ private theorem fromUTF8_isSome_iff {p : ByteArray} {cs : List Char} {u : Utf8.S
   · rintro rfl
     rw [(decode_idle_iff p cs).mp h]
     rfl
-
-/-! ### `refusal`'s conditions
-
-The reason that `refusal` gives at `n`, from the conditions that the bytes through the byte `n` meet. -/
 
 section
 
@@ -85,10 +72,6 @@ private theorem refusal_surrogate (hn : n ≠ b.size) (hp : BeginsAs (fun cs => 
 
 end
 
-/-! ### The scanner's reasons -/
-
-/-- The scanner refuses a character by RFC 8259's grammar, for the bound, as a name that its table has, or as
-leaving a surrogate unpaired. -/
 private theorem Scan.refusal_kinds (s : Scan.State) (c : Char) :
     Scan.refusal s c = .grammar ∨ (∃ k, Scan.refusal s c = .depth k) ∨ Scan.refusal s c = .name ∨
       Scan.refusal s c = .surrogate := by
@@ -96,15 +79,11 @@ private theorem Scan.refusal_kinds (s : Scan.State) (c : Char) :
   repeat' split
   all_goals simp
 
-/-- The scanner refuses the characters past ASCII by RFC 8259's grammar, or as leaving a surrogate unpaired. -/
 private theorem Scan.refusalRange_kinds (s : Scan.State) :
     Scan.refusalRange s = .grammar ∨ Scan.refusalRange s = .surrogate := by
   unfold Scan.refusalRange
   split <;> simp
 
-/-! ### The reader's reasons -/
-
-/-- The reader says why it refuses the bytes as `refusal` does, at the byte where it stops. -/
 theorem read_refusal (maxDepth : Nat) (b : ByteArray) (e : ReadError)
     (h : (Value.reader maxDepth).run b = .error e) : e.message = (refusal maxDepth b e.offset).message := by
   have hsize : b.data.toList.length = b.size := Array.length_toList
@@ -130,14 +109,12 @@ theorem read_refusal (maxDepth : Nat) (b : ByteArray) (e : ReadError)
       rw [take_extract, htake, Utf8.decode_append, hd]
       rfl
     rcases hr with ⟨hu, hm⟩ | ⟨bytes, lo, hi, k, hu, hw, hm⟩ | ⟨c, hu, hc, hm⟩
-    · -- The decoder refuses the byte: no character begins with it, or it does not go on with the one before it.
-      rw [hu, Option.map_none] at hd₁
+    · rw [hu, Option.map_none] at hd₁
       rw [hm, refusal_utf8 hn (by rw [utf8Begins_iff, hd₁]; simp)]
       cases u with
       | idle => rw [ite_eq_left ((fromUTF8_isSome_iff hd₀).mpr rfl)]; rfl
       | pending => rw [ite_eq_right (fun h' => nomatch (fromUTF8_isSome_iff hd₀).mp h')]; rfl
-    · -- The byte begins or goes on with a character, none of which the scanner takes.
-      rw [hu, Option.map_some] at hd₁
+    · rw [hu, Option.map_some] at hd₁
       simp only [Option.toList, List.append_nil] at hd₁
       have hbeg := fun (P : List Char → Prop) => beginsAs_pending (P := P) hd₁ nofun
       have hlo := Utf8.pending_low hd₁
@@ -152,8 +129,7 @@ theorem read_refusal (maxDepth : Nat) (b : ByteArray) (e : ReadError)
       · obtain ⟨c, hc, -⟩ := (hbeg _).mp hu8
         rw [hw', refusal_surrogate hn ((hbeg _).mpr ⟨c, hc, Scan.refusalRange_surrogate hs hw' (h80 c hc)⟩)
           (mt (hbeg _).mp fun ⟨c, hc, h⟩ => Scan.refusalRange_unpaired hs hw' (h80 c hc) h)]
-    · -- The byte ends a character, which the scanner refuses.
-      rw [hu, Option.map_some] at hd₁
+    · rw [hu, Option.map_some] at hd₁
       simp only [Option.toList] at hd₁
       have hbeg : ∀ P : List Char → Prop, BeginsAs P (b.extract 0 (e.offset + 1)) ↔ ∃ more, P (cs ++ c :: more) := by
         intro P
@@ -170,7 +146,6 @@ theorem read_refusal (maxDepth : Nat) (b : ByteArray) (e : ReadError)
       · rw [hw, refusal_surrogate hn ((hbeg _).mpr (Scan.refusal_surrogate hs hc hw))
           (mt (hbeg _).mp (Scan.refusal_unpaired hs hc hw))]
 
-/-- `Value.reader` reads as `readSpec` says. -/
 theorem reader_run (maxDepth : Nat) (b : ByteArray) : (Value.reader maxDepth).run b = readSpec maxDepth b := by
   cases h : (Value.reader maxDepth).run b with
   | ok v => exact (readSpec_ok.mpr ((read_text maxDepth b v).mp h)).symm

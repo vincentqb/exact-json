@@ -12,8 +12,6 @@ namespace ExactJSON
   | .idle => true
   | .pending _ lo hi _ => Scan.stepRange s lo hi
 
-/-- Why UTF-8 bytes stop at a byte that `Utf8.step` refuses from this state: no character begins with it, or it does not
-go on with the character that the state holds the first bytes of. -/
 def Utf8.State.refusal : Utf8.State → Refusal
   | .idle => .lead
   | .pending .. => .continuation
@@ -27,9 +25,6 @@ abbrev Reader : Type := ReaderState
 
 def Reader.start (maxDepth : Nat) : Reader := ⟨0, .idle, Scan.start maxDepth⟩
 
-/-- A byte. The state is taken apart before the scanner steps, so that the scanner's state is not shared, and the
-scanner can update it in place; why a step would refuse is read before it, so that no state is used after the step
-that takes it. -/
 @[inline] def Reader.step (r : Reader) (x : UInt8) : Except ReadError Reader :=
   match r with
   | ⟨offset, utf8, scan⟩ =>
@@ -136,7 +131,6 @@ private theorem usize_succ {i n : USize} (h : i < n) : (i + 1).toNat = i.toNat +
   have hs := n.toNat_lt_size
   rw [USize.toNat_add, USize.toNat_one, Nat.mod_eq_of_lt (by rw [← USize.size_eq_two_pow]; omega)]
 
-/-- `strLoop` by `USize` indices, which the compiled code steps without boxing them: `n` is the size of `b`. -/
 private def strLoopAt (b : ByteArray) (n : USize) (hn : n.toNat = b.size) (i : USize) (u : Utf8.State) (held : String)
     (e : Scan.Escape) : StrEnd :=
   if h : i < n then
@@ -196,7 +190,6 @@ private theorem strLoopAt_eq (b : ByteArray) (n : USize) (hn : n.toNat = b.size)
     have hi : ¬ i.toNat < b.size := fun h' => h (by rw [USize.lt_iff_toNat_lt, hn]; exact h')
     rw [strLoop, dite_eq_right hi]
 
-/-- `strLoop` from `i`, by `USize` indices when `USize` counts the bytes of `b`, as it does every array in memory. -/
 @[inline] private def strRun (b : ByteArray) (i : Nat) (u : Utf8.State) (held : String) (e : Scan.Escape) : StrEnd :=
   if h : b.size < USize.size ∧ i ≤ b.size then
     strLoopAt b b.usize (by rw [ByteArray.usize, Nat.toUSize, USize.toNat_ofNat', ← USize.size_eq_two_pow,
@@ -211,8 +204,6 @@ private theorem strRun_eq (b : ByteArray) (i : Nat) (u : Utf8.State) (held : Str
     rw [strLoopAt_eq, Nat.toUSize, USize.toNat_ofNat', ← USize.size_eq_two_pow, Nat.mod_eq_of_lt (by omega)]
   · rfl
 
-/-- Where a run of bytes ends: at an index, with the reader's state there; or at the error of a step. A run that
-fails gives the step's error rather than the state before it, so that it does not keep that state while it steps. -/
 private inductive Ran where
   | ok (j : Nat) (r : Reader)
   | stuck (e : ReadError)
@@ -249,8 +240,6 @@ private def Reader.slowRun (b : ByteArray) (i : Nat) (r : Reader) : Ran :=
   else .ok i r
 termination_by b.size - i
 
-/-- What a run from `i` in `b` from the state `r` says: the steps on its bytes go from `r` to the state where it
-ends; or the steps on the bytes from `i` on stop at its error. -/
 private def Runs (b : ByteArray) (i : Nat) (r : Reader) : Ran → Prop
   | .ok j r' => i ≤ j ∧ j ≤ max i b.size ∧ ((b.data.toList.drop i).take (j - i)).foldlM Reader.step r = .ok r'
   | .stuck e => (b.data.toList.drop i).foldlM Reader.step r = .error e
@@ -292,8 +281,6 @@ decreasing_by all_goals omega
     else Reader.slowRun b i r
   else .ok i r
 
-/-- The reader's steps on all of `b`, a run of bytes at a time where it can take one at once: its state after them,
-or the error of its step on the first byte that no text goes on with. -/
 def Reader.feed (r : Reader) (b : ByteArray) : Except ReadError Reader :=
   match Reader.runString b 0 r with
   | .ok j r' => Reader.fuse dispatch b j r'
@@ -434,7 +421,6 @@ private theorem take_drop (b : ByteArray) {i j : Nat} (hij : i ≤ j) :
   rw [List.drop_drop, show i + (j - i) = j by omega] at this
   exact this.symm
 
-/-- The steps on the bytes from `i` on, from `r`, are those up to `j` and then those from `j` on. -/
 private theorem fold_split (b : ByteArray) {i j : Nat} (hij : i ≤ j) {r r' : Reader}
     (hf : ((b.data.toList.drop i).take (j - i)).foldlM Reader.step r = .ok r') {x : Except ReadError Reader}
     (h : (b.data.toList.drop j).foldlM Reader.step r' = x) : (b.data.toList.drop i).foldlM Reader.step r = x := by
@@ -629,7 +615,6 @@ end
 
 namespace ExactJSON
 
-/-- The reader of one JSON text, of a value nested at most `maxDepth` deep. -/
 @[inline] def Value.reader (maxDepth : Nat) : ByteReader.{0} ReadError Value where
   State := Reader
   start := Reader.start maxDepth

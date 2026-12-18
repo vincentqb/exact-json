@@ -1,25 +1,3 @@
-"""Cross-check ``exactjson patch`` against json-patch-tests (https://github.com/json-patch/json-patch-tests).
-
-    lake build exactjson && python3 -I python/crosscheck_patch.py SUITE...
-
-Each SUITE is a file of json-patch-tests, such as its ``tests.json`` and ``spec_tests.json``: an array of cases, each
-a document ``doc`` and a JSON Patch ``patch``, with the result ``expected`` of applying it or the ``error`` that
-applying it gives, a ``comment``, and ``disabled`` when the case is not run. The script writes each case as a line
-``{"doc": …, "patch": …}`` for ``exactjson patch``, each document as the suite writes it: members in their order, a
-member twice where the suite has it twice, and each number as its text.
-
-1. A case that expects a result is applied as expected when ``exactjson patch`` writes the canonical text of that
-   result, which it writes for the result patched by ``[]``: so ``1`` and ``1.0`` differ.
-2. A case that expects an error is refused when ``exactjson patch`` reports its line: the JSON reader refuses its
-   document or its patch, the patch is not read, or it does not apply.
-3. A disabled case is skipped.
-4. Any other case diverges, and is listed.
-
-And for each case with an expected result, disabled or not, the diffs that ``exactjson patch`` writes for
-``{"from": …, "to": …}`` of the document and the expected result, each way, patch each into the other, and the diff
-of each with itself is empty.
-"""
-
 import json
 import subprocess
 import sys
@@ -29,26 +7,22 @@ EXE = Path(__file__).resolve().parent.parent / ".lake" / "build" / "bin" / "exac
 
 
 class Number:
-    """A number, as its text in the suite."""
 
     def __init__(self, text):
         self.text = text
 
 
 class Members:
-    """The members of a table, in the suite's order, each as many times as the suite writes it."""
 
     def __init__(self, pairs):
         self.pairs = pairs
 
 
 def no_constant(name):
-    """Refuses NaN and Infinity, which are not JSON."""
     raise ValueError(f"{name} is not JSON")
 
 
 def text(value):
-    """The JSON text of a value of the suite, as the suite writes it."""
     if isinstance(value, Members):
         return "{" + ",".join(json.dumps(k) + ":" + text(v) for k, v in value.pairs) + "}"
     if isinstance(value, list):
@@ -59,8 +33,6 @@ def text(value):
 
 
 def cases(path):
-    """The cases of the suite at ``path``, each as its name, its comment, the JSON texts of its document, its patch
-    and the result it expects (or None), the error it expects (or None), and whether it is disabled."""
     with open(path, encoding="utf-8") as suite:
         listed = json.load(suite, object_pairs_hook=Members, parse_float=Number, parse_int=Number,
                            parse_constant=no_constant)
@@ -79,17 +51,14 @@ def cases(path):
 
 
 def patch_line(doc, patch):
-    """The line that asks ``exactjson patch`` for what the patch makes of the document."""
     return '{"doc":' + doc + ',"patch":' + patch + "}"
 
 
 def diff_line(a, b):
-    """The line that asks ``exactjson patch`` for the diff of two values."""
     return '{"from":' + a + ',"to":' + b + "}"
 
 
 def run(lines):
-    """What ``exactjson patch`` makes of each line: the text it writes, and None; or None, and why it has none."""
     p = subprocess.run([str(EXE), "patch"], input="".join(line + "\n" for line in lines).encode(),
                        capture_output=True)
     if p.returncode not in (0, 1):
@@ -108,8 +77,6 @@ def run(lines):
 
 
 def outcome(made, canonical, error):
-    """The outcome of a case, and its detail, from what its line makes, the canonical text of the result it expects
-    (or what refuses it, or None), and the error it expects."""
     out, why = made
     if out is None:
         return ("refused", why) if error is not None else ("diverges", why)

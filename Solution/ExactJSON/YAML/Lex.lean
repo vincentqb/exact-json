@@ -3,18 +3,6 @@ module
 public import ExactJSON.YAML.Grammar
 public import Solution.ExactJSON.TextReader
 
-/-!
-The lexical functions that the reader runs, over the positions of a text (`ExactJSON.TextReader`). Each reads, from a
-position, what a function of `ExactYAML.Grammar` reads from the rest of the text there, and gives the position after it:
-mapped to rests, it is that function (`quotedAt?_rest`, `plainAt?_rest`, `literalAt?_rest`, and the like). Each runs in
-time linear in what it reads, without deep recursion, and builds only what it gives: a scalar as a `String`. A plain
-scalar is resolved by the core schema from its text (`resolveS`), which goes through its characters as a list only when
-it could be other than a string and is short: a longer one it reads at its positions (`decimalAt?_eq`, `basedAt?_eq`),
-pushing the digits of a number into a `DigitAcc`, in time about linear in them. What the grammar's functions leave is
-shorter than what they read, which the reader of lists of `ExactYAML.Model` needs, and so each function here gives a
-position no earlier than where it starts.
--/
-
 @[expose] public section
 
 namespace ExactJSON.YAML
@@ -27,9 +15,6 @@ theorem restOfLine?_length_le {sol : Bool} {s r : List Char} (h : restOfLine? so
     simp [← h]
   | cons c t => exact Nat.le_of_lt (restOfLine?_length h (List.cons_ne_nil c t))
 
-/-! ### Equal to the grammar's functions -/
-
-/-- The condition on which a plain scalar goes on with the white space and character `c` after it, then `u`. -/
 abbrev plainGoes (inFlow : Bool) (s : List Char) (c : Char) (u : List Char) : Bool :=
   (plainSafe inFlow c && c != ':' && c != '#') || (c == '#' && !s.head?.any white) ||
     (c == ':' && u.head?.any (plainSafe inFlow))
@@ -199,8 +184,6 @@ theorem splitDocument_none {s l : List Char} (h : line s = (l, none)) : splitDoc
     cases h'
   · rfl
 
-/-! ### What the lexical functions leave of their input -/
-
 theorem commentLines_length (s : List Char) : (commentLines s).length ≤ s.length := by
   match s with
   | [] => simp [commentLines]
@@ -283,12 +266,10 @@ theorem blockKey?_length {s t : List Char} {key : String} (h : blockKey? s = som
         omega
       · cases h
 
-/-- The indentation indicator of a block header at the head of `s`, and the rest. -/
 def headerDigit : List Char → Option Nat × List Char
   | c :: r => if '1' ≤ c ∧ c ≤ '9' then (some (c.toNat - 48), r) else (none, c :: r)
   | [] => (none, [])
 
-/-- The chomping indicator of a block header at the head of `s`, and the rest. -/
 def headerChomping : List Char → Chomping × List Char
   | '-' :: r => (.strip, r)
   | '+' :: r => (.keep, r)
@@ -432,15 +413,10 @@ theorem drop_indentOf_le (s : List Char) : (s.drop (indentOf s)).length ≤ s.le
   rw [List.length_drop]
   omega
 
-/-! ## At a position of the text -/
-
 open String
 
 variable {s : Slice}
 
-/-! ### Lines -/
-
-/-- `lineBreak?` at `p`. -/
 def lineBreakAt? (p : s.Pos) : Option s.Pos :=
   match next? p with
   | some (c, q) =>
@@ -484,7 +460,6 @@ theorem lineBreakAt?_rest (p : s.Pos) : (lineBreakAt? p).map (·.rest) = lineBre
     rw [next?_none.mp h]
     rfl
 
-/-- `lineEnd?` at `p`. -/
 def lineEndAt? (p : s.Pos) : Option s.Pos := if p = s.endPos then some p else lineBreakAt? p
 
 theorem lineEndAt?_rest (p : s.Pos) : (lineEndAt? p).map (·.rest) = lineEnd? p.rest := by
@@ -498,7 +473,6 @@ theorem lineEndAt?_rest (p : s.Pos) : (lineEndAt? p).map (·.rest) = lineEnd? p.
       exact absurd (rest_eq_nil.mp e) h
     · exact lineBreakAt?_rest p
 
-/-- `restOfLine? sol` at `p`. -/
 def restOfLineAt? (sol : Bool) (p : s.Pos) : Option s.Pos :=
   match next? (dropWhileAt white p) with
   | some (c, u) =>
@@ -549,7 +523,6 @@ theorem lt_of_restOfLineAt? {sol : Bool} {p r : s.Pos} (h : restOfLineAt? sol p 
   rw [lt_iff_length]
   exact restOfLine?_length (restOfLineAt?_some h) (fun e => hp (rest_eq_nil.mp e))
 
-/-- `commentLines` at `p`. -/
 def commentLinesAt (p : s.Pos) : s.Pos :=
   if hp : p = s.endPos then p
   else
@@ -596,8 +569,6 @@ theorem le_commentLinesAt (p : s.Pos) : p ≤ commentLinesAt p := by
   rw [le_iff_length, commentLinesAt_rest]
   exact commentLines_length _
 
-/-! ### Indentation and separation -/
-
 theorem drop_indentOf (l : List Char) : l.drop (indentOf l) = l.dropWhile (· == ' ') := by
   have h := List.takeWhile_append_dropWhile (p := (· == ' ')) (l := l)
   calc l.drop (indentOf l)
@@ -605,13 +576,11 @@ theorem drop_indentOf (l : List Char) : l.drop (indentOf l) = l.dropWhile (· ==
         rw [h]; rfl
     _ = l.dropWhile (· == ' ') := List.drop_left
 
-/-- `indentOf` at `p`. -/
 def indentAt (p : s.Pos) : Nat := countAt (· == ' ') p 0
 
 theorem indentAt_eq (p : s.Pos) : indentAt p = indentOf p.rest := by
   simp [indentAt, countAt_eq, indentOf]
 
-/-- The position after the spaces at `p`, where the text after its indentation starts. -/
 def spacesAt (p : s.Pos) : s.Pos := dropWhileAt (· == ' ') p
 
 theorem spacesAt_rest (p : s.Pos) : (spacesAt p).rest = p.rest.drop (indentOf p.rest) := by
@@ -619,7 +588,6 @@ theorem spacesAt_rest (p : s.Pos) : (spacesAt p).rest = p.rest.drop (indentOf p.
 
 theorem le_spacesAt (p : s.Pos) : p ≤ spacesAt p := le_dropWhileAt _ p
 
-/-- `linePrefix? n` at `p`. -/
 def linePrefixAt? (n : Int) (p : s.Pos) : Option s.Pos :=
   if n ≤ indentAt p then some (dropWhileAt white p) else none
 
@@ -628,7 +596,6 @@ theorem linePrefixAt?_rest (n : Int) (p : s.Pos) : (linePrefixAt? n p).map (·.r
   rw [indentAt_eq]
   split <;> simp [dropWhileAt_rest]
 
-/-- `separate? n` at `p`. -/
 def separateAt? (n : Int) (p : s.Pos) : Option s.Pos :=
   match restOfLineAt? false p with
   | some r => linePrefixAt? n (commentLinesAt r)
@@ -643,7 +610,6 @@ theorem separateAt?_rest (n : Int) (p : s.Pos) : (separateAt? n p).map (·.rest)
     rw [restOfLineAt?_none h, anyAt_rest]
     split <;> simp [dropWhileAt_rest]
 
-/-- `sep n` at `p`. -/
 def sepAt (n : Int) (p : s.Pos) : s.Pos := (separateAt? n p).getD p
 
 theorem sepAt_rest (n : Int) (p : s.Pos) : (sepAt n p).rest = sep n p.rest := by
@@ -655,13 +621,10 @@ theorem le_sepAt (n : Int) (p : s.Pos) : p ≤ sepAt n p := by
   rw [le_iff_length, sepAt_rest]
   exact sep_length n _
 
-/-! ### Quoted scalars -/
-
 theorem consText_push (c : Char) (o : Option (List Char × List Char)) (acc : String) :
     (consText c o).map (fun x => (acc.toList ++ x.1, x.2)) = o.map (fun x => ((acc.push c).toList ++ x.1, x.2)) := by
   cases o <;> simp [consText, String.toList_push]
 
-/-- `singleQuoted?` at `p`, after the text `acc`. -/
 def singleAt (p : s.Pos) (acc : String) : Option (String × s.Pos) :=
   match _h : next? p with
   | some (c, q) =>
@@ -717,7 +680,6 @@ theorem singleAt_rest (p : s.Pos) (acc : String) :
 termination_by p
 decreasing_by all_goals assumption
 
-/-- The two hexadecimal digits of `\x`, as the character they give. -/
 def hexTwo? : List Char → Option Char
   | [a, b] =>
     match Rfc8259.hexValue? a, Rfc8259.hexValue? b with
@@ -725,7 +687,6 @@ def hexTwo? : List Char → Option Char
     | _, _ => none
   | _ => none
 
-/-- The eight hexadecimal digits of `\U`, as the character they give. -/
 def hexEight? : List Char → Option Char
   | [a, b, c, d, e, f, g, h] =>
     match Rfc8259.hex4? a b c d, Rfc8259.hex4? e f g h with
@@ -736,12 +697,10 @@ def hexEight? : List Char → Option Char
     | _, _ => none
   | _ => none
 
-/-- The four hexadecimal digits of `\u`, as a code unit. -/
 def hexFour? : List Char → Option Nat
   | [a, b, c, d] => Rfc8259.hex4? a b c d
   | _ => none
 
-/-- The character of the surrogate pair whose high surrogate is `u`, from the low one's `\u` at `r`. -/
 def lowAt? (u : Nat) (r : s.Pos) : Option (Char × s.Pos) :=
   match matchAt? r ['\\', 'u'] with
   | some r' =>
@@ -755,7 +714,6 @@ def lowAt? (u : Nat) (r : s.Pos) : Option (Char × s.Pos) :=
     | none => none
   | none => none
 
-/-- The character that the escape after a backslash at `q` stands for, and the position after the escape. -/
 def escAt? (q : s.Pos) : Option (Char × s.Pos) :=
   match next? q with
   | some (e, q') =>
@@ -804,7 +762,6 @@ theorem takeAt_short {p : s.Pos} {k : Nat} (h : takeAt p k = none) {l t : List C
   rw [e, List.length_append] at this
   omega
 
-/-- A high surrogate `u`'s pair, with the escape of its low surrogate at `r`, as `doubleQuoted?` reads it. -/
 theorem lowAt?_cons (u : Nat) (r : s.Pos) :
     (match r.rest with
       | '\\' :: 'u' :: e :: f :: g :: h :: r' =>
@@ -1013,7 +970,6 @@ theorem lt_of_escAt? {q r : s.Pos} {c : Char} (h : escAt? q = some (c, r)) : q <
           cases he
           exact h1
 
-/-- `doubleQuoted?` at `p`, after the text `acc`. -/
 def doubleAt (p : s.Pos) (acc : String) : Option (String × s.Pos) :=
   match _h : next? p with
   | some (c, q) =>
@@ -1069,7 +1025,6 @@ theorem doubleAt_rest (p : s.Pos) (acc : String) :
 termination_by p
 decreasing_by all_goals assumption
 
-/-- `quoted?` at `p`. -/
 def quotedAt? (p : s.Pos) : Option (String × s.Pos) :=
   match next? p with
   | some (c, q) => if c = '\'' then singleAt q "" else if c = '"' then doubleAt q "" else none
@@ -1109,9 +1064,6 @@ theorem lt_of_quotedAt? {p r : s.Pos} {t : String} (h : quotedAt? p = some (t, r
   rw [lt_iff_length]
   exact quoted?_length (quotedAt?_some h)
 
-/-! ### Plain scalars -/
-
-/-- `plainFirst inFlow` at `p`. -/
 def plainFirstAt (inFlow : Bool) (p : s.Pos) : Bool :=
   match next? p with
   | some (c, q) => (nsChar c && !indicator c) || ((c == '?' || c == ':' || c == '-') && anyAt (plainSafe inFlow) q)
@@ -1126,7 +1078,6 @@ theorem plainFirstAt_eq (inFlow : Bool) (p : s.Pos) : plainFirstAt inFlow p = pl
     rw [next?_none.mp h]
     rfl
 
-/-- Where `plainRest inFlow` at `p` stops. -/
 def plainEndAt (inFlow : Bool) (p : s.Pos) : s.Pos :=
   match _h : next? (dropWhileAt white p) with
   | some (c, u) =>
@@ -1165,14 +1116,12 @@ theorem le_plainEndAt (inFlow : Bool) (p : s.Pos) : p ≤ plainEndAt inFlow p :=
   rw [List.length_append] at h
   omega
 
-/-- The text from `a` to `b`, empty when `b` is before `a`. -/
 def textBetween (a b : s.Pos) : String := if h : a ≤ b then (s.slice a b h).copy else ""
 
 theorem rest_textBetween {a b : s.Pos} (h : a ≤ b) : a.rest = (textBetween a b).toList ++ b.rest := by
   rw [textBetween, dite_eq_left h]
   exact rest_append h
 
-/-- Where `plain? inFlow` at `p` stops: the position after the plain scalar there, if there is one. -/
 def plainSpanAt? (inFlow : Bool) (p : s.Pos) : Option s.Pos :=
   if plainFirstAt inFlow p then
     match next? p with
@@ -1227,7 +1176,6 @@ theorem lt_of_plainSpanAt? {inFlow : Bool} {p r : s.Pos} (h : plainSpanAt? inFlo
   rw [lt_iff_length]
   exact plain?_length (plainSpanAt?_some h)
 
-/-- `plain? inFlow` at `p`: its text and where it stops. -/
 def plainAt? (inFlow : Bool) (p : s.Pos) : Option (String × s.Pos) :=
   (plainSpanAt? inFlow p).map fun r => (textBetween p r, r)
 
@@ -1249,9 +1197,6 @@ theorem lt_of_plainAt? {inFlow : Bool} {p r : s.Pos} {t : String} (h : plainAt? 
   rw [lt_iff_length]
   exact plain?_length (plainAt?_some h)
 
-/-! ### Resolving plain scalars -/
-
-/-- Whether `c` is a character of a number of the core schema in base 10. -/
 def numeric (c : Char) : Bool := c.isDigit || c == '+' || c == '-' || c == '.' || c == 'e' || c == 'E'
 
 theorem sign_all (t : List Char) : t.all numeric = (sign t).2.all numeric := by
@@ -1292,7 +1237,6 @@ theorem all_split (f : Char → Bool) (l : List Char) :
   conv => lhs; rw [← List.takeWhile_append_dropWhile (p := f) (l := l)]
   rw [List.all_append]
 
-/-- A number of the core schema in base 10 has only the characters of one. -/
 theorem decimal?_all {t : List Char} {v : Value} (h : decimal? t = some v) : t.all numeric = true := by
   unfold decimal? at h
   dsimp only at h
@@ -1311,7 +1255,6 @@ theorem decimal?_all {t : List Char} {v : Value} (h : decimal? t = some v) : t.a
     · obtain ⟨x, hx, -⟩ := Option.map_eq_some_iff.mp h
       exact exponent?_all hx
 
-/-- `sign` at `p`. -/
 @[inline] def signAt (p : s.Pos) : Bool × s.Pos :=
   match next? p with
   | some (c, q) => if c = '-' then (true, q) else if c = '+' then (false, q) else (false, p)
@@ -1341,7 +1284,6 @@ theorem signAt_fst (p : s.Pos) : (signAt p).1 = (sign p.rest).1 := by
 theorem signAt_snd (p : s.Pos) : (signAt p).2.rest = (sign p.rest).2 := by
   rw [← signAt_rest]
 
-/-- `exponent?` at `p`: the exponent that the text from `p` on is, if it is one. -/
 def exponentAt? (p : s.Pos) : Option (Option Int) :=
   match next? p with
   | some (e, r) =>
@@ -1378,7 +1320,6 @@ theorem exponentAt?_eq (p : s.Pos) : exponentAt? p = exponent? p.rest := by
     rw [next?_none.mp h]
     rfl
 
-/-- Whether `c` is a digit in base `base`, 16 or less. -/
 @[inline] def isDigitIn (base : Nat) (c : Char) : Bool := (Rfc8259.hexValue? c).any (· < base)
 
 theorem foldlM_digitsIn (base : Nat) (ds : List Char) (x : Nat) :
@@ -1395,7 +1336,6 @@ theorem foldlM_digitsIn (base : Nat) (ds : List Char) (x : Nat) :
       · simp [isDigitIn, hc, hd, ih, DigitAcc.hexValue]
       · simp [isDigitIn, hc, hd]
 
-/-- `digitsIn base` at `p`: the digits from `p` to the end of the text, pushed, if they are all digits in `base`. -/
 @[inline] def digitsInAt (base : Nat) (p : s.Pos) : Option DigitAcc :=
   pushAllAt? (isDigitIn base) DigitAcc.hexValue base p .empty
 
@@ -1403,7 +1343,6 @@ theorem digitsInAt_eq (base : Nat) (p : s.Pos) : (digitsInAt base p).map (·.val
   rw [digitsInAt, pushAllAt?_eq, digitsIn, foldlM_digitsIn]
   by_cases h : p.rest.all (isDigitIn base) = true <;> simp [h, DigitAcc.value_foldl, DigitAcc.value_empty]
 
-/-- `based?` at `p`. -/
 def basedAt? (p : s.Pos) : Option Value :=
   match matchAt? p ['0', 'o'] with
   | some q => if q = s.endPos then none else (digitsInAt 8 q).map fun a => .integer (a.value 8)
@@ -1450,7 +1389,6 @@ theorem basedAt?_eq (p : s.Pos) : basedAt? p = based? p.rest := by
       · intro d ds e
         exact matchAt?_none.mp hx (d :: ds) e
 
-/-- `decimal?` at `p`: the number in base 10 that the text from `p` on is, if it is one. -/
 def decimalAt? (p : s.Pos) : Option Value :=
   let w := pushWhileAt Char.isDigit DigitAcc.digitValue 10 (signAt p).2 .empty
   match next? w.2 with
@@ -1493,15 +1431,10 @@ theorem decimalAt?_eq (p : s.Pos) : decimalAt? p = decimal? p.rest := by
       simp only [hc, ↓reduceIte]
     · rfl
 
-/-- Whether a plain scalar that starts with `c` may resolve to something other than a string: `c` starts a null, a
-boolean, a number, an infinity or a not-a-number. -/
 def resolvable (c : Char) : Bool :=
   c.isDigit || c == '~' || c == 'n' || c == 'N' || c == 't' || c == 'T' || c == 'f' || c == 'F' || c == '+' ||
     c == '-' || c == '.'
 
-/-- Whether the text `t` of a plain scalar resolves to itself, as a string, told without the list of its characters:
-it starts with a character that starts no other value, or it has more than five characters, does not start with `0o`
-or `0x`, and has a character that no number in base 10 has. -/
 def stringAt (t : String) : Bool :=
   (match next? t.toSlice.startPos with
     | some (c, _) => !resolvable c
@@ -1509,8 +1442,6 @@ def stringAt (t : String) : Bool :=
   (decide (5 < t.length) && (matchAt? t.toSlice.startPos ['0', 'o']).isNone &&
     (matchAt? t.toSlice.startPos ['0', 'x']).isNone && !t.all numeric)
 
-/-- `resolve`, of the text `t`, which needs the list of its characters only when it may not be a string and has at most
-five characters: a longer one it reads at its positions, a number's digits into a `DigitAcc`. -/
 def resolveS (t : String) : Option Value :=
   if stringAt t then some (.string t)
   else if t.length ≤ 5 then resolve t.toList
@@ -1524,7 +1455,6 @@ theorem contains_long {n : Nat} {k : List Char} {L : List (List Char)} (hL : ∀
     have := hL k (List.contains_iff_mem.mp e)
     omega
 
-/-- A text of more than five characters is no null, boolean, infinity or not-a-number. -/
 theorem resolve_long {t : List Char} (h : 5 < t.length) :
     resolve t = some (((based? t).or (decimal? t)).getD (.string (String.ofList t))) := by
   have hs : (sign t).2.length + 1 ≥ t.length := by
@@ -1598,9 +1528,6 @@ theorem resolveS_eq (t : String) : resolveS t = resolve t.toList := by
       rw [resolve_long (by rw [String.length_toList]; omega), basedAt?_eq, decimalAt?_eq, rest_toSlice,
         String.ofList_toList]
 
-/-! ### Keys, markers and lines -/
-
-/-- Whether `q`, no earlier than `p`, is at most `k` characters after it. -/
 def withinAt (p q : s.Pos) : Nat → Bool
   | 0 => p == q
   | k + 1 =>
@@ -1664,7 +1591,6 @@ theorem withinAt_iff {p q : s.Pos} (hpq : p ≤ q) (k : Nat) :
         rw [ih hp', e1, List.length_cons]
         omega
 
-/-- `marker` at `p`. -/
 def markerAt (p : s.Pos) : Bool :=
   match takeAt p 3 with
   | some ([a, b, c], q) =>
@@ -1690,7 +1616,6 @@ theorem markerAt_eq (p : s.Pos) : markerAt p = marker p.rest := by
     dsimp only
     rw [allAt_rest]
 
-/-- `seqStart` at `p`. -/
 def seqStartAt (p : s.Pos) : Bool :=
   match next? p with
   | some (c, q) => c == '-' && !anyAt nsChar q
@@ -1711,7 +1636,6 @@ theorem seqStartAt_eq (p : s.Pos) : seqStartAt p = seqStart p.rest := by
     rw [next?_none.mp h]
     rfl
 
-/-- `lineAt k` at `p`. -/
 def lineAtAt (k : Nat) (p : s.Pos) : Option s.Pos :=
   if indentAt p = k ∧ anyAt nsChar (dropAt p k) then some (dropAt p k) else none
 
@@ -1720,9 +1644,6 @@ theorem lineAtAt_rest (k : Nat) (p : s.Pos) : (lineAtAt k p).map (·.rest) = lin
   rw [indentAt_eq, anyAt_rest, dropAt_rest]
   split <;> simp [dropAt_rest]
 
-/-! ### Literal scalars -/
-
-/-- `headerDigit` at `p`. -/
 def headerDigitAt (p : s.Pos) : Option Nat × s.Pos :=
   match next? p with
   | some (c, q) => if '1' ≤ c ∧ c ≤ '9' then (some (c.toNat - 48), q) else (none, p)
@@ -1739,7 +1660,6 @@ theorem headerDigitAt_rest (p : s.Pos) :
     rw [next?_none.mp h]
     rfl
 
-/-- `headerChomping` at `p`. -/
 def headerChompingAt (p : s.Pos) : Chomping × s.Pos :=
   match next? p with
   | some (c, q) => if c = '-' then (.strip, q) else if c = '+' then (.keep, q) else (.clip, p)
@@ -1763,7 +1683,6 @@ theorem headerChompingAt_rest (p : s.Pos) :
     rw [next?_none.mp h]
     rfl
 
-/-- `header` at `p`. -/
 def headerAt (p : s.Pos) : Option Nat × Chomping × s.Pos :=
   match headerDigitAt p with
   | (some m, r) => (some m, (headerChompingAt r).1, (headerChompingAt r).2)
@@ -1786,8 +1705,6 @@ theorem headerAt_rest (p : s.Pos) :
       dsimp only
       rw [← headerDigitAt_rest]
 
-/-- The characters of the line at `p`, before its line break, satisfy `f`, which no line break does, exactly when
-the first character from `p` on that does not satisfy `f` is a line break or there is none. -/
 theorem line_all {f : Char → Bool} (hf : ∀ c, f c = true → breakChar c = false) (l : List Char) :
     (l.takeWhile (!breakChar ·)).all f = (l.dropWhile f).head?.all breakChar := by
   induction l with
@@ -1807,14 +1724,12 @@ theorem line_all {f : Char → Bool} (hf : ∀ c, f c = true → breakChar c = f
         simp only [Bool.not_eq_true] at hb hc
         simp [hb, hc]
 
-/-- Whether the line at `p` has only spaces. -/
 def blankAt (p : s.Pos) : Bool := allAt breakChar (spacesAt p)
 
 theorem blankAt_eq (p : s.Pos) : blankAt p = (p.rest.takeWhile (!breakChar ·)).all (· == ' ') := by
   rw [blankAt, allAt_rest, spacesAt_rest, drop_indentOf,
     line_all (fun c h => by simp only [beq_iff_eq] at h; subst h; rfl)]
 
-/-- Whether the characters of the line at `p` are all nb-chars. -/
 def nbLineAt (p : s.Pos) : Bool := allAt breakChar (dropWhileAt nbChar p)
 
 theorem nbLineAt_eq (p : s.Pos) : nbLineAt p = (p.rest.takeWhile (!breakChar ·)).all nbChar := by
@@ -1822,7 +1737,6 @@ theorem nbLineAt_eq (p : s.Pos) : nbLineAt p = (p.rest.takeWhile (!breakChar ·)
     simp only [nbChar, Bool.and_eq_true, Bool.not_eq_true'] at h
     exact h.1.2)]
 
-/-- The end of the line at `p`, before its line break. -/
 def lineEndPosAt (p : s.Pos) : s.Pos := dropWhileAt (!breakChar ·) p
 
 theorem le_lineEndPosAt (p : s.Pos) : p ≤ lineEndPosAt p := le_dropWhileAt _ p
@@ -1839,7 +1753,6 @@ theorem lt_of_lineBreakAt? {p r : s.Pos} (h : lineBreakAt? p = some r) : p < r :
   rw [lt_iff_length]
   exact lineBreak?_length (lineBreakAt?_some h)
 
-/-- The line at `p` as `line` gives it. -/
 theorem line_at {p r : s.Pos} (h : lineBreakAt? (lineEndPosAt p) = some r) :
     line p.rest = (p.rest.takeWhile (!breakChar ·), some r.rest) := by
   rw [line, ← lineBreakAt?_some h, lineEndPosAt, dropWhileAt_rest]
@@ -1861,7 +1774,6 @@ theorem indentOf_line (l : List Char) : indentOf (l.takeWhile (!breakChar ·)) =
       · simp [hb, hc]
       · simp [hb, hc]
 
-/-- The length of a line of only spaces. -/
 theorem blank_length {l : List Char} (h : (l.takeWhile (!breakChar ·)).all (· == ' ') = true) :
     (l.takeWhile (!breakChar ·)).length = indentOf l := by
   rw [← indentOf_line]
@@ -1903,7 +1815,6 @@ theorem detect_none {n : Int} {l₀ l : List Char} {most : Nat} (h : line l₀ =
     cases h'
     rfl
 
-/-- `detect n` at `p`. -/
 def detectAt (n : Int) (p : s.Pos) (most : Nat) : Option Nat :=
   match _h : lineBreakAt? (lineEndPosAt p) with
   | some r =>
@@ -1931,7 +1842,6 @@ theorem detectAt_eq (n : Int) (p : s.Pos) (most : Nat) : detectAt n p most = det
 termination_by p
 decreasing_by assumption
 
-/-- `acc` after `k` line feeds. -/
 def newlines (acc : String) : Nat → String
   | 0 => acc
   | k + 1 => newlines (acc.push '\n') k
@@ -1942,7 +1852,6 @@ theorem newlines_toList (acc : String) (k : Nat) :
   | zero => simp [newlines]
   | succ k ih => rw [newlines, ih, String.toList_push, List.replicate_succ, List.append_assoc]; rfl
 
-/-- `acc` does not end with a line feed. -/
 def Stripped (acc : String) : Prop := acc.toList.getLast? ≠ some '\n'
 
 theorem strip_stripped {acc : String} (h : Stripped acc) (k : Nat) :
@@ -1957,7 +1866,6 @@ theorem strip_stripped {acc : String} (h : Stripped acc) (k : Nat) :
     have hc : c ≠ '\n' := fun hc => h (by rw [← List.head?_reverse, e, hc]; rfl)
     rw [List.dropWhile_cons_of_neg (by simpa using hc), ← e, List.reverse_reverse]
 
-/-- `chomp c` of the text `acc` and the `nl` line feeds after it, `text` when it has a line of text. -/
 def chompS (c : Chomping) (acc : String) (nl : Nat) (text : Bool) : String :=
   match c with
   | .strip => acc
@@ -1973,7 +1881,6 @@ theorem chompS_toList {acc : String} (h : Stripped acc) (c : Chomping) (nl : Nat
     cases text <;> simp [String.toList_push]
   | keep => rw [chompS, chomp, newlines_toList]
 
-/-- Whether the line at `p` holds a line of text at indentation `ind` of a literal scalar. -/
 def textLineAt (ind : Nat) (p : s.Pos) : Bool :=
   decide (ind ≤ indentAt p) && anyAt (!breakChar ·) (dropAt p ind) && nbLineAt p
 
@@ -2049,8 +1956,6 @@ theorem blankAt_iff (ind : Nat) (p : s.Pos) :
     rw [blank_length hb, ← indentAt_eq] at hi
     exact ⟨hb, hi⟩
 
-/-- `literalLines ind` at `p`, after the text `acc` and `nl` line feeds, `text` when a line of text came before:
-the text, the line feeds after it, whether a line of text came, and where the lines stop. -/
 def literalLinesAt (ind : Nat) (p : s.Pos) (acc : String) (nl : Nat) (text : Bool) :
     Option (String × Nat × Bool × s.Pos) :=
   match _h : lineBreakAt? (lineEndPosAt p) with
@@ -2170,7 +2075,6 @@ theorem literalLinesAt_stripped (ind : Nat) (p : s.Pos) {acc : String} {nl : Nat
 termination_by p
 decreasing_by all_goals assumption
 
-/-- `trail ind` at `p`. -/
 def trailAt (ind : Nat) (p : s.Pos) : s.Pos :=
   if indentAt p < ind ∧ (next? (spacesAt p)).map (·.1) = some '#' then
     match restOfLineAt? true p with
@@ -2189,8 +2093,6 @@ theorem trailAt_rest (ind : Nat) (p : s.Pos) : (trailAt ind p).rest = trail ind 
       rw [restOfLineAt?_none h]
   · rfl
 
-/-- The content indentation of a literal scalar of a node at indentation `n` with indentation indicator `m`, if any,
-from the line at `u`. -/
 def indentFor (n : Int) (m : Option Nat) (u : s.Pos) : Option Nat :=
   match m with
   | some m => if 0 ≤ n then some (n.toNat + m) else none
@@ -2214,7 +2116,6 @@ theorem literal?_eq (n : Int) (l : List Char) : literal? n l =
       · simp [h]
     | none => rfl
 
-/-- `literal? n` at `p`, after the `|`. -/
 def literalAt? (n : Int) (p : s.Pos) : Option (String × s.Pos) :=
   match restOfLineAt? false (headerAt p).2.2 with
   | some u =>
@@ -2266,8 +2167,6 @@ theorem literalAt?_rest (n : Int) (p : s.Pos) :
         refine ⟨?_, trailAt_rest ind r⟩
         rw [← chompS_toList hc, String.ofList_toList]
 
-/-! ### Documents -/
-
 theorem lineBreak?_eq {l r : List Char} (h : lineBreak? l = some r) : ∃ b, l = b ++ r := by
   unfold lineBreak? at h
   split at h <;> cases h
@@ -2300,7 +2199,6 @@ theorem splitDocument_append (l : List Char) : (splitDocument l).1 ++ (splitDocu
         exact e.symm
 termination_by l.length
 
-/-- Where `splitDocument` at `p` splits the text: where the rest starts. -/
 def splitAt (p : s.Pos) : s.Pos :=
   match _h : lineBreakAt? (lineEndPosAt p) with
   | some r => if markerAt r then r else splitAt r
@@ -2334,8 +2232,6 @@ theorem splitAt_document (p : s.Pos) :
   rw [splitAt_rest] at h
   conv at h => lhs; rw [← splitDocument_append p.rest]
   exact (List.append_cancel_right h).symm
-
-/-! ### Where the lexical functions stop -/
 
 theorem separateAt?_some {n : Int} {p x : s.Pos} (h : separateAt? n p = some x) : separate? n p.rest = some x.rest := by
   rw [← separateAt?_rest, h]

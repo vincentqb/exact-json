@@ -6,7 +6,6 @@ public import ExactJSON.Canonical
 
 namespace ExactJSON
 
-/-- The characters that `escapeChar` writes for the characters `cs`, one after another. -/
 def escapeList (cs : List Char) : List Char := cs.flatMap fun c => (escapeChar c).toList
 
 theorem escapeList_nil : escapeList [] = [] := by simp [escapeList]
@@ -25,7 +24,6 @@ def itemsText (items : List Value) : List Char := (writeItems items).toList
 def memberText (key : String) (v : Value) : List Char :=
   '"' :: (escapeList key.toList ++ '"' :: ':' :: (write v).toList)
 
-/-- The text of a table's members, each key's text, a colon and its value's text, with commas between them. -/
 def membersText : List (String × Value) → List Char
   | [] => []
   | [(k, v)] => memberText k v

@@ -4,18 +4,9 @@ public import ExactJSON.Patch.Spec
 public import ExactJSON.ValueLaws
 public import ExactJSON.PartLaws
 
-/-!
-A table is known by its lookups: two tables whose members have the same value at every key are the same table
-(`Members.ext`), as each holds its members in key order, each key once. And the lookups of the tables that the
-operations make are those of the lists they are made of: `Value.tableOf` keeps the first member of each key
-(`get?_tableOf`), and `Value.keepWith` the members of the keys it keeps (`get?_keepWith`).
--/
-
 public section
 
 namespace ExactJSON
-
-/-! ### Lookups in lists of members -/
 
 theorem lookup_cons_ne {β : Type} {k k' : String} {v : β} {l : List (String × β)} (h : k ≠ k') :
     ((k', v) :: l).lookup k = l.lookup k := by
@@ -51,12 +42,10 @@ theorem mem_of_lookup {β : Type} {l : List (String × β)} {k : String} {v : β
   obtain ⟨l₁, l₂, rfl, -⟩ := List.lookup_eq_some_iff.mp h
   simp
 
-/-- A key below every key of a list is not in it. -/
 theorem lookup_eq_none_of_lt {β : Type} {l : List (String × β)} {k : String} (h : ∀ m ∈ l, k < m.1) :
     l.lookup k = none :=
   lookup_eq_none_of fun m hm hk => Std.lt_irrefl (hk ▸ h m hm)
 
-/-- Lists of members whose keys strictly increase are the same when they have the same lookups. -/
 theorem eq_of_lookup : ∀ {l₁ l₂ : List (String × Value)}, (l₁.map (·.1)).Pairwise (· < ·) →
     (l₂.map (·.1)).Pairwise (· < ·) → (∀ k, l₁.lookup k = l₂.lookup k) → l₁ = l₂
   | [], [], _, _, _ => rfl
@@ -88,9 +77,6 @@ theorem eq_of_lookup : ∀ {l₁ l₂ : List (String × Value)}, (l₁.map (·.1
         rwa [lookup_cons_ne hk, lookup_cons_ne hk] at this
     rw [eq_of_lookup h₁.2 h₂.2 hr]
 
-/-! ### Tables by their lookups -/
-
-/-- Two tables whose members have the same value at every key are the same. -/
 theorem Members.ext {lo : Option String} {ms ns : Members lo} (h : ∀ k, ms.toList.lookup k = ns.toList.lookup k) :
     ms = ns :=
   Members.toList_inj (eq_of_lookup (Members.toList_sorted ms) (Members.toList_sorted ns) h)
@@ -99,7 +85,6 @@ theorem Members.lookup_of_mem {lo : Option String} (ms : Members lo) {m : String
     ms.toList.lookup m.1 = some m.2 :=
   ExactJSON.lookup_of_mem (Members.toList_nodup ms) h
 
-/-- `ofSorted` keeps, of a list sorted by key, the first member of each key above `lo`. -/
 theorem lookup_ofSorted : ∀ {lo : Option String} {l : List (String × Value)}, l.Pairwise (fun a b => a.1 ≤ b.1) →
     ∀ k, (Members.ofSorted lo l).toList.lookup k = if lo.all (· < k) = true then l.lookup k else none
   | lo, [], _, k => by simp [Members.ofSorted, Members.toList]
@@ -130,7 +115,6 @@ theorem lookup_ofSorted : ∀ {lo : Option String} {l : List (String × Value)},
         simp [hlo]
       · rw [ite_eq_right hk]
 
-/-- Sorting by key keeps the first member of each key first among those of its key. -/
 theorem lookup_mergeSort : ∀ (l : List (String × Value)) (k : String),
     (l.mergeSort fun a b => decide (a.1 ≤ b.1)).lookup k = l.lookup k
   | [], _ => by simp
@@ -155,7 +139,6 @@ theorem lookup_mergeSort : ∀ (l : List (String × Value)) (k : String),
       simp
     · rw [ite_eq_right hk, ← List.lookup_append, ih, lookup_cons, ite_eq_right hk]
 
-/-- `tableOf` keeps the first member of each key. -/
 theorem get?_tableOf (l : List (String × Value)) (k : String) : (Value.tableOf l).get? k = l.lookup k := by
   have hs : (l.mergeSort fun a b => decide (a.1 ≤ b.1)).Pairwise (fun a b => a.1 ≤ b.1) :=
     (List.pairwise_mergeSort (le := fun a b : String × Value => decide (a.1 ≤ b.1))
@@ -180,8 +163,6 @@ theorem tableOf_eq {l : List (String × Value)} {ms : Members none} (h : ∀ k, 
 theorem table_eq_iff {ms ns : Members none} :
     Value.table ms = .table ns ↔ ∀ k, ms.toList.lookup k = ns.toList.lookup k :=
   ⟨fun h => by cases h; exact fun _ => rfl, fun h => by rw [Members.ext h]⟩
-
-/-! ### Views -/
 
 theorem lookup_map_id {keys : List String} {k : String} :
     (keys.map fun k => (k, (id : Value → Value))).lookup k = if k ∈ keys then some id else none := by

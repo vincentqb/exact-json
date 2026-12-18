@@ -10,12 +10,8 @@ def digitsExactly : Nat → Nat → List Char
   | 0, _ => []
   | k + 1, r => digitsExactly k (r / 10) ++ [(r % 10).digitChar]
 
-/-- Each `(e, p)` of `ps` is a power of ten and its exponent: `p = 10 ^ e`. -/
 def TenPowers (ps : List (Nat × Nat)) : Prop := ∀ x ∈ ps, x.2 = 10 ^ x.1
 
-/-- The powers of ten that the digits of `n` are split at, each with its exponent: `(e, p)`, then the square of `p`
-and twice `e`, as long as that square is at most `n`, the greatest first, before `ps`. The square is computed only if
-its bits allow it to be at most `n`. -/
 def tenPowersTo (n e p : Nat) (ps : List (Nat × Nat)) : List (Nat × Nat) :=
   if _h : 1 < p ∧ 2 * p.log2 ≤ n.log2 ∧ p * p ≤ n then tenPowersTo n (2 * e) (p * p) ((e, p) :: ps)
   else (e, p) :: ps
@@ -25,12 +21,8 @@ decreasing_by
   have := _h.2.2
   omega
 
-/-- The last `k` digits of `r` in base 10, as `Nat.repr` writes `10 ^ k + r % 10 ^ k`, after its first. -/
 def lastDigits (k r : Nat) : String := ((10 ^ k + r % 10 ^ k).repr.drop 1).copy
 
-/-- `s`, then the last `k` digits of `r` in base 10: for the first `(e, 10 ^ e)` of `ps` with `e` below `k`, the last
-`k - e` digits of `r / 10 ^ e`, then the last `e` of `r`, each split so in turn by the powers after it; as `lastDigits`
-writes them when no power is left. -/
 def pushExactDigits (s : String) : List (Nat × Nat) → Nat → Nat → String
   | [], k, r => s ++ lastDigits k r
   | (e, p) :: rest, k, r =>
@@ -40,9 +32,6 @@ def pushExactDigits (s : String) : List (Nat × Nat) → Nat → Nat → String
       pushExactDigits (pushExactDigits s rest (k - e) q) rest e r'
     else pushExactDigits s rest k r
 
-/-- `s`, then the digits of `n` in base 10: as `Nat.repr` writes them below `USize.size`, where it is fast; else, for
-the first `(e, 10 ^ e)` of `ps` at most `n`, those of `n / 10 ^ e`, split by the powers after it, then the last `e` of
-`n`, split so too. -/
 def pushDigitsWith (s : String) : List (Nat × Nat) → Nat → String
   | ps, n =>
     if n < USize.size then (if s.isEmpty then n.repr else s ++ n.repr)
@@ -56,9 +45,6 @@ def pushDigitsWith (s : String) : List (Nat × Nat) → Nat → String
           pushExactDigits (pushDigitsWith s rest q) rest e r
         else pushDigitsWith s rest n
 
-/-- `s`, then the digits of `n` in base 10, written into the text in pieces, with no list of them all: as `Nat.repr`
-writes them below `USize.size`; else split at powers of ten `10 ^ (16 * 2 ^ i)`, each computed once, from the square
-of the one before, down to pieces of 16. -/
 def pushDigits (s : String) (n : Nat) : String :=
   if n < USize.size then (if s.isEmpty then n.repr else s ++ n.repr)
   else pushDigitsWith s (tenPowersTo n 16 (10 ^ 16) []) n
@@ -188,7 +174,6 @@ theorem intText_eq (n : Int) : intText n = toString n := by
   · rw [pushDigits_eq, String.empty_append]
   · rw [pushDigits_eq]
 
-/-- `Decimal.text`, with the digits written into a text, not a list. -/
 def decimalText (d : Decimal) : String :=
   let ds := pushDigits "" d.digits
   let point : Int := ds.length + d.exponent

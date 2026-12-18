@@ -3,22 +3,10 @@ module
 public import Solution.ExactJSON.Patch.PointerLaws
 public import Solution.ExactJSON.Patch.Lookup
 
-/-!
-What the operations of a diff do. A diff is made of edits (`Operation.Edit`): an `add` or a `remove` below the root,
-or a `replace`. An edit done below a token is the edit done to the part there, which then takes the part's place
-(`Operation.apply_under`), and so is a patch of edits (`Value.patchList_under`): the part at the token is patched, and
-the patched part replaces it. For that, a part replaced by itself leaves its container as it is (`replaceAt?_self`),
-and a part replaced by another can be replaced again as if it had not been (`replaceAt?_of_child`). In a table, an
-`add` at a key sets its member (`apply_add_table`), and a `remove` takes it away (`apply_remove_table`).
--/
-
 public section
 
 namespace ExactJSON
 
-/-! ### Patches as lists of operations -/
-
-/-- The operations `ops` applied to `v` in turn, as `Value.patch` applies an array of them. -/
 @[expose] def Value.patchList (v : Value) (ops : List Operation) : Option Value := ops.foldlM (fun v op => op.apply v) v
 
 theorem Value.patch_toArray (v : Value) (ops : List Operation) : v.patch ops.toArray = v.patchList ops := by
@@ -37,8 +25,6 @@ theorem Value.patchList_append (v : Value) (ops ops' : List Operation) :
   simp only [Value.patchList, List.foldlM_append]
   rfl
 
-/-! ### Operations below a token -/
-
 theorem Operation.under_nil (op : Operation) : op.under ⟨[]⟩ = op := by
   cases op <;> rfl
 
@@ -46,8 +32,6 @@ theorem Operation.under_under (p q : Pointer) (op : Operation) :
     (op.under q).under p = op.under ⟨p.tokens ++ q.tokens⟩ := by
   cases op <;> simp [Operation.under, List.append_assoc]
 
-/-- An edit: an `add` or a `remove` below the root, or a `replace`, which is what a diff is made of. Done below a
-token, an edit is done to the part there (`apply_under`). -/
 @[expose] def Operation.Edit : Operation → Prop
   | .add p _ => p.tokens ≠ []
   | .remove p => p.tokens ≠ []
@@ -56,8 +40,6 @@ token, an edit is done to the part there (`apply_under`). -/
 
 theorem Operation.Edit.under {op : Operation} (h : op.Edit) (p : Pointer) : (op.under p).Edit := by
   cases op <;> simp_all [Operation.Edit, Operation.under]
-
-/-! ### Parts at a token -/
 
 namespace Value
 
@@ -85,7 +67,6 @@ theorem tableOf_congr {l₁ l₂ : List (String × Value)} (h : ∀ k, l₁.look
   rw [hms]
   exact tableOf_eq fun k => (h k).trans (by have := get?_tableOf l₂ k; rw [hms] at this; exact this.symm)
 
-/-- Where no part is at the token, none can be replaced. -/
 theorem replaceAt?_of_child? {v : Value} {t : String} (h : v.child? t = none) (x : Value) :
     v.replaceAt? t x = none := by
   cases v with
@@ -104,7 +85,6 @@ theorem replaceAt?_of_child? {v : Value} {t : String} (h : v.child? t = none) (x
       simp [Nat.not_lt.mpr h]
   | _ => rfl
 
-/-- A part replaced by itself leaves the value as it is. -/
 theorem replaceAt?_self {v : Value} {t : String} {c : Value} (h : v.child? t = some c) : v.replaceAt? t c = some v := by
   cases v with
   | table ms =>
@@ -126,8 +106,6 @@ theorem replaceAt?_self {v : Value} {t : String} {c : Value} (h : v.child? t = s
     rw [ite_eq_left hlt, List.set_getElem_self]
   | _ => cases h
 
-/-- Where a part is at the token, it can be replaced by any value, which is then the part there, and which a second
-replacement replaces in turn. -/
 theorem replaceAt?_of_child {v : Value} {t : String} {c : Value} (h : v.child? t = some c) (x : Value) :
     ∃ w, v.replaceAt? t x = some w ∧ w.child? t = some x ∧ ∀ y, w.replaceAt? t y = v.replaceAt? t y := by
   cases v with
@@ -163,8 +141,6 @@ theorem replaceAt?_of_child {v : Value} {t : String} {c : Value} (h : v.child? t
 
 end Value
 
-/-! ### Edits below a token -/
-
 theorem editAt?_cons_cons (f : Value → String → Option Value) (v : Value) (t t' : String) (ts : List String) :
     Value.editAt? f v (t :: t' :: ts) =
       (v.child? t).bind fun c => (Value.editAt? f c (t' :: ts)).bind (v.replaceAt? t) := by
@@ -172,7 +148,6 @@ theorem editAt?_cons_cons (f : Value → String → Option Value) (v : Value) (t
   · rfl
   · exact List.cons_ne_nil _ _
 
-/-- An edit done below the token `t` of `v` is the edit done to the part at `t`, put in its place. -/
 theorem Operation.apply_under {op : Operation} (h : op.Edit) (v : Value) (t : String) :
     (op.under ⟨[t]⟩).apply v = (v.child? t).bind fun c => (op.apply c).bind (v.replaceAt? t) := by
   cases op with
@@ -193,8 +168,6 @@ theorem Operation.apply_under {op : Operation} (h : op.Edit) (v : Value) (t : St
     · exact editAt?_cons_cons _ v t t' ts
   | move | copy | test => exact absurd h id
 
-/-- A patch of edits done below the token `t` of `v`, where a part is, is the patch done to that part, put in its
-place. -/
 theorem Value.patchList_under : ∀ {ops : List Operation}, (∀ op ∈ ops, op.Edit) → ∀ {v c : Value} {t : String},
     v.child? t = some c → v.patchList (ops.map (·.under ⟨[t]⟩)) = (c.patchList ops).bind (v.replaceAt? t)
   | [], _, v, c, t, h => by
@@ -211,8 +184,6 @@ theorem Value.patchList_under : ∀ {ops : List Operation}, (∀ op ∈ ops, op.
       congr 1
       funext y
       exact hwr y
-
-/-! ### Edits of a table -/
 
 namespace Value
 

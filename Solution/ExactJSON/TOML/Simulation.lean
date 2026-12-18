@@ -2,15 +2,6 @@ module
 
 public import Solution.ExactJSON.TOML.Model
 
-/-!
-The reader of `ExactTOML.Read` computes, at each position, what the model of `ExactTOML.Model` computes on the rest of
-the text from there: the same values, stopping where the model stops, and refusing the text where the model refuses
-it, for the same reason (`text_rest`). Each function of the reader is matched with the model's function by a lemma
-that maps positions to their rests: a lexical function by the lemmas of `ExactTOML.Lex`, which match it with the
-function of `ExactTOML.Grammar`, and a function of the parser by the lemmas below, which follow the two functions
-together, case by case, through the same recursion.
--/
-
 @[expose] public section
 
 namespace ExactJSON.TOML
@@ -19,10 +10,8 @@ open String
 
 variable {s : Slice}
 
-/-- A failure of the reader as one of the model: at the rest of the text from its position. -/
 def Fail.toModel (f : Fail s) : Model.Fail := ⟨f.pos.rest, f.problem⟩
 
-/-- Names, each with its position, as names, each with the rest of the text from it. -/
 def names (ps : List (String × s.Pos)) : List (String × List Char) := ps.map fun x => (x.1, x.2.rest)
 
 theorem names_fst (ps : List (String × s.Pos)) : (names ps).map (·.1) = ps.map (·.1) := by
@@ -30,7 +19,6 @@ theorem names_fst (ps : List (String × s.Pos)) : (names ps).map (·.1) = ps.map
 
 theorem names_length (ps : List (String × s.Pos)) : (names ps).length = ps.length := List.length_map _
 
-/-- Where the reader reads a value, the model reads one that it matches. -/
 theorem sim_ok {α β γ : Type} {x : Except (Fail s) α} {y : Except Model.Fail β} {f : α → γ} {g : β → γ}
     (e : (x.mapError Fail.toModel).map f = y.map g) {a : α} (hx : x = .ok a) : ∃ b, y = .ok b ∧ g b = f a := by
   subst hx
@@ -38,7 +26,6 @@ theorem sim_ok {α β γ : Type} {x : Except (Fail s) α} {y : Except Model.Fail
   | error e' => simp [Except.map, Except.mapError] at e
   | ok b => exact ⟨b, rfl, by simp [Except.map, Except.mapError] at e; exact e.symm⟩
 
-/-- Where the reader refuses, the model refuses at the rest of the reader's position. -/
 theorem sim_error {α β γ : Type} {x : Except (Fail s) α} {y : Except Model.Fail β} {f : α → γ} {g : β → γ}
     (e : (x.mapError Fail.toModel).map f = y.map g) {e₁ : Fail s} (hx : x = .error e₁) :
     y = .error e₁.toModel := by
@@ -79,8 +66,6 @@ theorem endOfLine?_of_none {p : s.Pos} (h : endOfLineAt? p = none) : endOfLine? 
   rw [h] at this
   exact this.symm
 
-/-! ### What the reader and the model compute -/
-
 theorem infNanAt_rest (p : s.Pos) : infNanAt p = Model.infNan p.rest := by
   unfold infNanAt Model.infNan
   rw [← signAt_snd]
@@ -102,8 +87,6 @@ theorem nameAt_rest (ps : List (String × s.Pos)) (why : Why) (p : s.Pos) :
   unfold nameAt Model.nameAt names
   rw [List.length_map, ← List.map_drop, List.head?_map, Option.map_map]
   cases (ps.drop (ps.length - why.rest)).head? <;> rfl
-
-/-! ### Keys and values -/
 
 theorem keyLoop_rest (n : Nat) {p₀ p : s.Pos} {hp : p₀ ≤ p} (acc : List (String × s.Pos)) {l₀ l : List Char}
     (h₀ : p₀.rest = l₀) (h : p.rest = l) (hl : l.length ≤ l₀.length) :
@@ -153,7 +136,6 @@ theorem keyLoop_rest (n : Nat) {p₀ p : s.Pos} {hp : p₀ ≤ p} (acc : List (S
 termination_by p
 decreasing_by all_goals assumption
 
-/-- The model reads a scalar where no array or inline table starts. -/
 theorem Model.val_scalar {d : Nat} {l₀ l : List Char} {hl : l.length ≤ l₀.length}
     (h₁ : ∀ t, l ≠ '[' :: t) (h₂ : ∀ t, l ≠ '{' :: t) :
     (Model.val d l₀ l hl).map (fun x => (x.1, x.2.1)) =
@@ -163,7 +145,6 @@ theorem Model.val_scalar {d : Nat} {l₀ l : List Char} {hl : l.length ≤ l₀.
   rw [Model.val.eq_3 _ _ _ _ (fun t _ e _ => h₁ t e) (fun t _ e _ => h₂ t e)]
   split <;> rename_i hv <;> simp [hv, Except.map]
 
-/-- The reader reads a scalar as the model does. -/
 theorem scalarVal_rest {p₀ p : s.Pos} {hp : p₀ ≤ p} :
     ((scalarVal p₀ p hp).mapError Fail.toModel).map (fun x => (x.1, x.2.1.rest)) =
       match scalar? p.rest with
@@ -426,8 +407,6 @@ decreasing_by all_goals exact lex_left (by assumption)
 
 end
 
-/-! ### Expressions -/
-
 theorem exprs_rest (d : Nat) {p : s.Pos} (root : Array (String × Tree)) (index : Index) (current : List String)
     (headers : Nat) {l : List Char} (h : p.rest = l) :
     (exprs d p root index current headers).mapError Fail.toModel = Model.exprs d l root index current headers := by
@@ -657,8 +636,6 @@ theorem exprs_rest (d : Nat) {p : s.Pos} (root : Array (String × Tree)) (index 
 termination_by p
 decreasing_by all_goals assumption
 
-/-- What the reader reads of a text is what the model reads of its characters, and where the reader refuses it, the
-model refuses it at the rest of the text from there, for the same reason. -/
 theorem text_rest (d : Nat) (s : Slice) : (text d s).mapError Fail.toModel = Model.text d s.startPos.rest := by
   rw [text, Model.text]
   have ih := exprs_rest d (p := s.startPos) #[] ∅ [] 0 rfl

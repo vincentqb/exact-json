@@ -1,15 +1,3 @@
-"""Time the exactjson program on texts built to load one part of it each, at two sizes.
-
-    lake build exactjson && python3 python/bench.py [--scale K] [--runs R] [--limit X]
-
-Nothing proved says how long the library takes, so this measures it, outside Lean Software
-Challenge: each family below is written at n bytes and at 4n, the program reads it as its framing
-rule says (one JSON text, JSON Lines, or a JSON text sequence), and the best time of R runs at 4n
-must stay within X times the best at n (by default 8: time in proportion to the bytes gives 4,
-n·log²n about 5, and n² gives 16). A run must also end with the exit code its family expects, so a
-crash, or a stack that overflows at scale, fails too. --scale multiplies every family's n.
-"""
-
 import argparse
 import subprocess
 import sys
@@ -22,7 +10,6 @@ MIB = 1 << 20
 
 
 def keys(n: int, ascending: bool) -> bytes:
-    """A table of about n bytes whose keys share a 64-byte prefix."""
     count = n // 80
     order = range(count) if ascending else range(count, 0, -1)
     return b"{" + b",".join(b'"' + b"p" * 64 + b"%010d" % i + b'":0' for i in order) + b"}"
@@ -33,18 +20,15 @@ def numbers(n: int) -> bytes:
 
 
 def nesting(n: int) -> bytes:
-    """An array of about n bytes of arrays nested 999 deep in it, so 1000 deep, the most that is read."""
     return b"[" + b",".join([b"[" * 999 + b"]" * 999] * max(1, n // 2000)) + b"]"
 
 
 def pretty(n: int) -> bytes:
-    """A table of about n bytes written over lines, one member a line, as a pretty-printer writes it."""
     return b"{\n" + b",\n".join(b'  "k%07d": [1, 2.50, "x"]' % i for i in range(n // 30)) + b"\n}\n"
 
 
 LINE = b'{"a":[1,2,3],"b":"xyz"}\n'
 
-# name, base n, the text of n bytes, the exit code that exactjson ends with
 FAMILIES = [
     ("a long string", 4 * MIB, lambda n: b'"' + b"a" * n + b'"', 0),
     ("a string of escapes", 4 * MIB, lambda n: b'"' + b"\\n\\u00e9\\ud83d\\ude00\\\\" * (n // 22) + b'"', 0),
@@ -73,7 +57,7 @@ def best(program: Path, text: Path, runs: int) -> tuple[float, int]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser()
     parser.add_argument("--program", type=Path, default=Path(".lake/build/bin/exactjson"))
     parser.add_argument("--scale", type=float, default=1.0)
     parser.add_argument("--runs", type=int, default=3)

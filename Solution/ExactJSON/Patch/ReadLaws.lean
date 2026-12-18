@@ -6,21 +6,12 @@ public import Solution.ExactJSON.Patch.Lookup
 public import ExactJSON.Lawful
 public import ExactJSON.ShapesCodec
 
-/-!
-Reading an operation is lawful (`lawful_operation`). An operation is written as a table of its members
-(`Operation.members`), and both the reader and the view are known by the members of a table at the operation's keys
-(`Operation.keys`): a value reads as the operation exactly when it is a table that holds the operation's members at
-those keys (`read_eq_ok_iff`), whatever else it holds, and its view is the operation's table exactly then
-(`view_eq_toValue_iff`), as the view keeps the keys `op`, `path`, and the `from` or `value` that the `op` takes.
--/
-
 public section
 
 namespace ExactJSON
 
 namespace Operation
 
-/-- The name of the operation, as its `op` member writes it. -/
 @[expose] def name : Operation → String
   | .add .. => "add"
   | .remove .. => "remove"
@@ -29,7 +20,6 @@ namespace Operation
   | .copy .. => "copy"
   | .test .. => "test"
 
-/-- The members that the operation is written as. -/
 @[expose] def members : Operation → List (String × Value)
   | .add p x => [("op", .string "add"), ("path", .string p.text), ("value", x)]
   | .remove p => [("op", .string "remove"), ("path", .string p.text)]
@@ -38,13 +28,11 @@ namespace Operation
   | .copy f p => [("from", .string f.text), ("op", .string "copy"), ("path", .string p.text)]
   | .test p x => [("op", .string "test"), ("path", .string p.text), ("value", x)]
 
-/-- The keys of the members that the operation is written as. -/
 @[expose] def keys (a : Operation) : List String := a.members.map (·.1)
 
 theorem toValue_eq (a : Operation) : toValue a = Value.tableOf a.members := by
   cases a <;> rfl
 
-/-- The keys that the view of a table keeps, by its `op` member. -/
 @[expose] def viewKeys (op : Option Value) : List String :=
   ["op", "path"] ++ match op with
     | some (.string "add") | some (.string "replace") | some (.string "test") => ["value"]
@@ -69,7 +57,6 @@ theorem lookup_eq_none_of_not_mem {a : Operation} {k : String} (h : k ∉ a.keys
 theorem get?_toValue (a : Operation) (k : String) : (toValue a).get? k = a.members.lookup k := by
   rw [toValue_eq, get?_tableOf]
 
-/-- Two values are the same table when both are tables with the same lookups. -/
 theorem eq_of_get? {v w : Value} (hv : ∃ ms, v = .table ms) (hw : ∃ ns, w = .table ns)
     (h : ∀ k, v.get? k = w.get? k) : v = w := by
   obtain ⟨ms, rfl⟩ := hv
@@ -78,7 +65,6 @@ theorem eq_of_get? {v w : Value} (hv : ∃ ms, v = .table ms) (hw : ∃ ns, w = 
 
 theorem toValue_table (a : Operation) : ∃ ms, toValue a = .table ms := ⟨_, toValue_eq a⟩
 
-/-- A table holds the operation's members at the operation's keys. -/
 @[expose] def Holds (a : Operation) (w : Value) : Prop :=
   ∃ ms, w = .table ms ∧ ∀ k ∈ a.keys, ms.toList.lookup k = a.members.lookup k
 
@@ -211,13 +197,10 @@ theorem read_eq_ok_iff (a : Operation) (w : Value) : Operation.read w = .ok a �
       simp [Operation.read, Value.get?, hop, pointerAt, hp, Pointer.parse_text, valueAt, hx]
       rfl
 
-/-! ### Parts -/
-
 theorem holds_toValue (a : Operation) : a.Holds (toValue a) := by
   rw [toValue_eq]
   exact ⟨_, rfl, fun k _ => get?_tableOf a.members k⟩
 
-/-- A part of a list of members has each of its members in the list, below its key. -/
 theorem membersPart_mem : ∀ {A B : List (String × Value)}, MembersPart A B → ∀ m ∈ A, ∃ v, (m.1, v) ∈ B ∧ m.2.Part v
   | _, _, .nil, _, hm => nomatch hm
   | _, _, .keep (k := k) (w := w) h t, m, hm => by
@@ -229,7 +212,6 @@ theorem membersPart_mem : ∀ {A B : List (String × Value)}, MembersPart A B �
     obtain ⟨v, hv, hp⟩ := membersPart_mem t m hm
     exact ⟨v, List.mem_cons_of_mem _ hv, hp⟩
 
-/-- A part of a list of members whose keys `keep` keeps is a part of the members of the list that it keeps. -/
 theorem membersPart_filter {keep : String → Bool} : ∀ {A B : List (String × Value)}, MembersPart A B →
     (∀ m ∈ A, keep m.1 = true) → MembersPart A (B.filter fun m => keep m.1)
   | _, _, .nil, _ => .nil

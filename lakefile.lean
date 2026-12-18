@@ -14,17 +14,12 @@ meta if (get_config? challenge).isSome then do
   lean_lib «Challenge» where
     leanOptions := #[⟨`warn.sorry, false⟩]
 
-/-- What the challenge states: the specs, the typed layer that reads and writes Lean values, and the program's
-input and output. `import ExactJSON` gives them with the solution. -/
 @[default_target]
 lean_lib «ExactJSON»
 
-/-- The solution: the readers, the writer and the programs that the challenge leaves open, and their proofs. -/
 lean_lib «Solution» where
   globs := #[.andSubmodules `Solution]
 
-/-- The checks: those of the library, which run, interpreted, as `ExactJSONTests` builds, and those of the program,
-in `ExactJSONTests/Program.lean`, which `lake test` runs on the `exactjson` that it builds. -/
 lean_lib «ExactJSONTests» where
   globs := #[.submodules `ExactJSONTests]
 
@@ -32,8 +27,6 @@ lean_lib «ExactJSONTests» where
 lean_exe «exactjson» where
   root := `Main
 
-/-- `lake test`: builds `ExactJSONTests`, whose checks run as it builds, and `exactjson`; then runs the checks of
-`ExactJSONTests/Program.lean` on that `exactjson`. -/
 script test do
   let pkg ← getRootPackage
   let exe ← runBuild do

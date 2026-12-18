@@ -2,21 +2,10 @@ module
 
 public import Solution.ExactJSON.TOML.Table
 
-/-!
-Each operation on the reader's tables agrees with the operation of `build` that it stands for (`tput_agrees`,
-`twithin_agrees`, `tunderHeader_agrees`, `tdefine_agrees`, `tappend_agrees`, `tpathDepth_eq`): on members whose index is
-right, it fails exactly where that fails, and otherwise gives members, again rightly indexed, that stand for what that
-gives. And the values that the reader takes from a tree are those of the node it stands for (`toValue_abs`), and
-their depths are as `depthF` finds them (`depthF_eq`).
--/
-
 public section
 
 namespace ExactJSON.TOML
 
-/-! ### What trees stand for -/
-
-/-- The members that the members `ms` stand for. -/
 abbrev absM (ms : Array (String × Tree)) : List (String × Node) := absMembers ms.toList
 
 theorem absMembers_eq (l : List (String × Tree)) : absMembers l = l.map fun p => (p.1, p.2.abs) := by
@@ -52,14 +41,10 @@ theorem absM_push (ms : Array (String × Tree)) (k : String) (t : Tree) :
     absM (ms.push (k, t)) = absM ms ++ [(k, t.abs)] := by
   simp [absM_eq]
 
-/-! ### Indexes -/
-
-/-- The index `ix` gives the position of each key of the members `ms`, which are distinct. -/
 structure Indexed (ms : Array (String × Tree)) (ix : Index) : Prop where
   nodup : (ms.toList.map (·.1)).Nodup
   index : ∀ (k : String) (i : Nat), ix[k]? = some i ↔ ∃ h : i < ms.size, ms[i].1 = k
 
-/-- Every table in the tree is rightly indexed. -/
 inductive Tree.Good : Tree → Prop
   | value (v : Value) : Tree.Good (.value v)
   | table {kind : Kind} {ms : Array (String × Tree)} {ix : Index} :
@@ -67,7 +52,6 @@ inductive Tree.Good : Tree → Prop
   | tables {es : List Entries} :
       (∀ e ∈ es, Indexed e.1 e.2) → (∀ e ∈ es, ∀ p ∈ e.1.toList, Tree.Good p.2) → Tree.Good (.tables es)
 
-/-- The members `ms` are rightly indexed by `ix`, and so is every table in them. -/
 @[expose] def TableGood (ms : Array (String × Tree)) (ix : Index) : Prop :=
   Indexed ms ix ∧ ∀ p ∈ ms.toList, Tree.Good p.2
 
@@ -166,8 +150,6 @@ theorem Indexed.set {ms : Array (String × Tree)} {ix : Index} {k : String} {i :
       rw [← he, hk]
     · exact he
 
-/-! ### Looking up and replacing -/
-
 theorem lookup_eq_none {β : Type} {l : List (String × β)} {k : String} (h : ∀ p ∈ l, p.1 ≠ k) : l.lookup k = none := by
   induction l with
   | nil => rfl
@@ -241,10 +223,6 @@ theorem modifyAt_eq {ms : Array (String × Tree)} {i : Nat} (hi : i < ms.size)
   show (f ms[i] >>= fun v => pure (ms.set i v)) = _
   cases f ms[i] <;> rfl
 
-/-! ### Agreement -/
-
-/-- What a tree operation gives agrees with what the node operation gives: it fails where that fails, and otherwise
-gives rightly indexed members that stand for what that gives. -/
 @[expose] def Agrees (r : Except Why Entries) (o : Option (List (String × Node))) : Prop :=
   match r with
   | .ok (ms, ix) => o = some (absM ms) ∧ TableGood ms ix
@@ -292,7 +270,6 @@ theorem Tree.Good.tables_cons {e : Entries} {older : List Entries} (h : Tree.Goo
       · exact hr.2
       · exact hmem e' (List.mem_cons_of_mem _ he')
 
-/-- Replacing the member at `i` by what `f` makes of it agrees with `o`, when it does for that member. -/
 theorem agrees_modify {ms : Array (String × Tree)} {ix : Index} (h : TableGood ms ix) {i : Nat} (hi : i < ms.size)
     {f : String × Tree → Except Why (String × Tree)} {o : Option (List (String × Node))}
     (hf : match f ms[i] with
@@ -634,8 +611,6 @@ theorem tpathDepth_eq : ∀ (ks : List String) {ms : Array (String × Tree)} {ix
           rw [abs_tables, List.map_cons]
           dsimp only
           rw [tpathDepth_eq ks hgood.newest_good]
-
-/-! ### Values -/
 
 theorem membersValue_eq (l : List (String × Node)) :
     Node.membersValue l = l.map fun p => (p.1, p.2.toValue) := by

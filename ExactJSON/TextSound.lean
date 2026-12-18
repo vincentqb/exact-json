@@ -178,7 +178,6 @@ private theorem numberValue_sound {token : List Char} {v : Value} (h : numberVal
   · unfold numberOf
     cases fraction <;> cases exponent <;> simp only at h <;> exact (Except.ok.inj h).symm
 
-/-- What the reader's table of members gives is a table of those members. -/
 theorem table_sound {l : List (String × Value)} {t : Value} (h : table l = .ok t) :
     ∃ ms : Members none, t = .table ms ∧ ms.toList.Perm l := by
   unfold table at h

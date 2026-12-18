@@ -64,9 +64,6 @@ inductive Phase where
   | sign
   | power
 
-/-- A number read so far: its sign; the digits of its whole part and then of its fraction, pushed; how many of these
-the fraction has, once its point is read; whether its exponent is negative; the digits of its exponent, pushed, once
-its `e` is read; and where it is in the grammar. -/
 structure Num where
   negative : Bool
   digits : DigitAcc
@@ -197,8 +194,6 @@ def keysDescend : List (String × Value) → Bool
   | a :: b :: rest => decide (b.1 < a.1) && keysDescend (b :: rest)
   | _ => true
 
-/-- The table of `rest.reverse ++ (k, v) :: acc`, members whose keys strictly decrease in `(k, v) :: rest`: each member
-waits for the next to give its lower bound, so the table is built from its last member up, in constant stack. -/
 def buildDown (k : String) (v : Value) (acc : Members (some k)) :
     (rest : List (String × Value)) → keysDescend ((k, v) :: rest) = true → Members none
   | [], _ => .cons k rfl v acc
@@ -206,8 +201,6 @@ def buildDown (k : String) (v : Value) (acc : Members (some k)) :
     have h' := (Bool.and_eq_true _ _).mp h
     buildDown k' v' (.cons k h'.1 v acc) rest h'.2
 
-/-- The table of a table's members `ms`, the last read first: as they are when their keys came in increasing order,
-sorted first otherwise. -/
 def tableOfReversed : List (String × Value) → Members none
   | [] => .nil
   | (k, v) :: rest =>
@@ -336,11 +329,6 @@ def done (st : State) : Option Value :=
 
 def finish (st : State) : Option Value := (flush st).bind done
 
-/-- Why `step st c` refuses `c`, when it does: the bound, `frames.length` then, when `c` opens an array or a table with
-the budget spent; the name, when `c` ends a name that the table has; a surrogate, when RFC 8259's grammar takes `c` but
-it leaves one unpaired: a character from U+0020 on after a high surrogate, the character of an escape that `unescape?`
-takes after the backslash that follows a high surrogate, a hex digit that makes no low surrogate after a high one, the
-second hex digit of a low surrogate after no high one; else RFC 8259's grammar. -/
 @[inline] def refusal (st : State) (c : Char) : Refusal :=
   match st.mode with
   | .value => if (c = '[' ∨ c = '{') ∧ st.budget = 0 then .depth st.frames.length else .grammar
@@ -356,8 +344,6 @@ second hex digit of a low surrogate after no high one; else RFC 8259's grammar. 
     | .backslash => .grammar
   | _ => .grammar
 
-/-- Why the scanner refuses each character past ASCII that UTF-8 bytes may go on to make, when it does: a surrogate
-when a high one is before them, else RFC 8259's grammar. -/
 def refusalRange (st : State) : Refusal :=
   match st.mode with
   | .string _ _ (.high _) => .surrogate

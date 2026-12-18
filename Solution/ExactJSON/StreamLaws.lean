@@ -261,8 +261,6 @@ private theorem holds_iff (b : ByteArray) (v : Value) :
   · rintro ⟨cs, hs, ht⟩
     exact ⟨_, hs, by simpa using ht⟩
 
-/-- Bytes that decode to the characters `cs`, then to the decoder's state `u`, begin a UTF-8 text whose characters
-`P` holds of exactly when some characters after `cs` make one, the first of which the bytes of `u` begin. -/
 private theorem beginsAs_iff {P : List Char → Prop} {p : ByteArray} {cs : List Char} {u : Utf8.State}
     (h : Utf8.decode p.data.toList = some (cs, u)) :
     BeginsAs P p ↔
@@ -279,8 +277,6 @@ private theorem beginsAs_iff {P : List Char → Prop} {p : ByteArray} {cs : List
     obtain ⟨rest, hrest⟩ := (Utf8.decode_extend_fromUTF8 h more).mpr hm
     exact ⟨rest, _, hrest, by rwa [String.toList_ofList]⟩
 
-/-- Bytes that decode to the characters `cs`, outside a character, begin a UTF-8 text whose characters `P` holds of
-exactly when some characters after `cs` make one. -/
 theorem beginsAs_idle {P : List Char → Prop} {p : ByteArray} {cs : List Char}
     (h : Utf8.decode p.data.toList = some (cs, .idle)) : BeginsAs P p ↔ ∃ more, P (cs ++ more) := by
   rw [beginsAs_iff h]
@@ -293,9 +289,6 @@ theorem beginsAs_idle {P : List Char → Prop} {p : ByteArray} {cs : List Char}
     | nil => exact .inl ⟨rfl, rfl⟩
     | cons c more' => exact .inr ⟨c, more', rfl, List.nil_prefix⟩
 
-/-- Bytes that decode to the characters `cs`, then to the first bytes of a character, begin a UTF-8 text whose
-characters `P` holds of exactly when a character whose bytes those begin, and some characters after it, make one after
-`cs`. -/
 theorem beginsAs_pending {P : List Char → Prop} {p : ByteArray} {cs : List Char} {u : Utf8.State}
     (h : Utf8.decode p.data.toList = some (cs, u)) (hu : u ≠ .idle) :
     BeginsAs P p ↔ ∃ c, u.Allows c ∧ ∃ more, P (cs ++ c :: more) := by
@@ -391,9 +384,6 @@ private theorem fold_error (d : Nat) (p : List UInt8) (e : ReadError)
         rw [h'] at hr
         cases hr
 
-/-- Why the reader refuses a byte: for the decoder's reason, when the decoder refuses it; else for the scanner's, for
-the characters past ASCII that the decoder may go on to make, when the byte begins or goes on with one; else for the
-character that the byte ends. -/
 private theorem Reader.step_refusal {n : Nat} {u : Utf8.State} {s : Scan.State} {x : UInt8} {e : ReadError}
     (h : Reader.step ⟨n, u, s⟩ x = .error e) :
     (Utf8.step u x = none ∧ e.message = u.refusal.message) ∨
@@ -422,10 +412,6 @@ private theorem Reader.step_refusal {n : Nat} {u : Utf8.State} {s : Scan.State} 
       obtain rfl := utf8_step_char hu
       exact .inr (.inr ⟨c, hu, hs, rfl⟩)
 
-/-- Where and why the steps refuse bytes: at a byte after the bytes before it, which decode to characters that the
-scanner takes, and to the decoder's state; for the decoder's reason, when the decoder refuses the byte; else for the
-scanner's, for the characters past ASCII that the decoder may go on to make, when the byte begins or goes on with one;
-else for the character that the byte ends. -/
 theorem fold_refusal (d : Nat) (p : List UInt8) (e : ReadError)
     (h : p.foldlM Reader.step (Reader.start d) = .error e) :
     e.offset < p.length ∧ ∃ x cs u s, p.take (e.offset + 1) = p.take e.offset ++ [x] ∧
@@ -451,8 +437,6 @@ theorem fold_refusal (d : Nat) (p : List UInt8) (e : ReadError)
     cases h
     exact Reader.step_refusal hstep
 
-/-- Why the reader refuses at the end of the bytes, after its steps on all of them: as the text ending early when the
-decoder ends them outside a character, else as ending inside one. -/
 theorem finish_refusal (d : Nat) (p : List UInt8) (r : Reader) (e : ReadError)
     (hf : p.foldlM Reader.step (Reader.start d) = .ok r) (h : Reader.finish r = .error e) :
     e.offset = p.length ∧ ∃ cs u, Utf8.decode p = some (cs, u) ∧
@@ -481,7 +465,6 @@ private theorem finish_ok {n : Nat} {u : Utf8.State} {s : Scan.State} {v : Value
     | none => simp
     | some w => simp [eq_comm]
 
-/-- The reader reads the bytes as its steps on them from its start, then its finish. -/
 theorem Value.run_eq (d : Nat) (b : ByteArray) :
     (Value.reader d).run b = (b.data.toList.foldlM Reader.step (Reader.start d)).bind Reader.finish := by
   rw [ByteReader.run, (Value.reader d).feed_eq]
@@ -516,8 +499,6 @@ private theorem read_ok (d : Nat) (b : ByteArray) (v : Value) :
       rw [hs, Option.bind_some] at hfin
       exact ⟨rfl, hfin⟩
 
-/-- The decoder ends bytes outside a character, with the characters `cs`, exactly when the bytes are the UTF-8 text
-of `cs`. -/
 theorem decode_idle_iff (b : ByteArray) (cs : List Char) :
     Utf8.decode b.data.toList = some (cs, .idle) ↔ String.fromUTF8? b = some (String.ofList cs) := by
   constructor
@@ -541,7 +522,6 @@ theorem read_text (maxDepth : Nat) (b : ByteArray) (v : Value) :
 theorem holds_render (v : Value) : Holds v.render.toUTF8 v :=
   Value.render_eq_write v ▸ holds_write v
 
-/-- The reader reads back what the writer writes: the text of a value within the bound reads as it. -/
 theorem read_render {d : Nat} {v : Value} (hd : v.depth ≤ d) : (Value.reader d).run v.render.toUTF8 = .ok v :=
   (read_text d _ v).mpr ⟨holds_render v, hd⟩
 
@@ -571,7 +551,6 @@ private theorem not_begins_close (d : Nat) : ¬ Begins d ⟨#[93]⟩ := by
 private theorem not_holds_close (v : Value) : ¬ Holds ⟨#[93]⟩ v := fun h =>
   not_begins_close v.depth ⟨.empty, v, by simpa using h, Nat.le_refl _⟩
 
-/-- A reader that takes every byte and reads any bytes as null. -/
 private def constant : ByteReader.{0} ReadError Value :=
   { State := Unit, start := (), step := fun r _ => .ok r, finish := fun _ => .ok .null }
 

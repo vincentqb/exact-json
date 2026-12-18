@@ -7,7 +7,6 @@ public section
 
 namespace ExactJSON
 
-/-- Parsing is the grammar of dates and times kept to the canonical texts. -/
 private theorem parse?_eq_some (s : String) (d : DateTime) :
     DateTime.parse? s = some d ↔ DateTime.read? s.toList = some (d, []) ∧ d.text = s := by
   constructor

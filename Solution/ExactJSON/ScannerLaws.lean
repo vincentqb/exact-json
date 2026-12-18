@@ -276,8 +276,6 @@ private theorem digit_ne {c d : Char} (hc : c.isDigit = true) (hd : d.isDigit = 
   rw [hc] at hd
   cases hd
 
-/-- The scanner's number on lists, the model that its proofs are about: `Num` with the digits read so far as lists,
-the last first. -/
 structure NumL where
   negative : Bool
   whole : List Char
@@ -318,12 +316,10 @@ private def NumL.value (n : NumL) : Value :=
   numberOf n.negative n.whole.reverse (n.fraction.map List.reverse)
     (n.power.map fun ds => if n.minus then -(digitsValue ds.reverse : Int) else (digitsValue ds.reverse : Int))
 
-/-- The scanner's number that `n` stands for: its digits pushed. -/
 @[expose] def NumL.acc (n : NumL) : Num :=
   ⟨n.negative, DigitAcc.ofDigits (n.whole.reverse ++ (n.fraction.map List.reverse).getD []),
     n.fraction.map List.length, n.minus, n.power.map fun ds => DigitAcc.ofDigits ds.reverse, n.phase⟩
 
-/-- What the numbers that the scanner reads have: no fraction before the point, and one from it on. -/
 private def NumL.Ok (n : NumL) : Prop :=
   match n.phase with
   | .minus | .zero | .whole => n.fraction = none
@@ -590,7 +586,6 @@ private theorem buildDown_eq {k : String} {v : Value} {rest : List (String × Va
     buildDown k v .nil rest h = Members.ofSorted none ((k, v) :: rest).reverse :=
   Members.toList_inj (by rw [toList_buildDown, Members.toList_ofSorted_none (reverse_sorted h)]; simp [Members.toList])
 
-/-- The reader's table of members is the one its sorted members give. -/
 theorem tableOfReversed_eq (ms : List (String × Value)) :
     tableOfReversed ms = Members.ofSorted none (sortMembers ms.reverse) := by
   match ms with
@@ -889,8 +884,6 @@ private theorem chars_append : ∀ {t held : List Char}, Chars t held → ∀ {t
         body = n.whole.reverse ++ fracText n.fraction ++ e :: s ++ p.reverse ∧ Whole n.whole.reverse ∧
         FracOk n.fraction ∧ Digits p.reverse
 
-/-- What the scanner's number `n` holds after the characters `tok` of a number: what one on lists that it stands for
-holds. -/
 @[expose] def NumPre (tok : List Char) (n : Num) : Prop := ∃ nl : NumL, nl.acc = n ∧ NumPreL tok nl
 
 private theorem numPreL_ok {tok : List Char} {n : NumL} (h : NumPreL tok n) : n.Ok := by

@@ -58,8 +58,6 @@ theorem MembersPart.length_le : ∀ {ms ns : List (String × Value)}, MembersPar
 
 mutual
 
-/-- A part of a value that the value is a part of is the value: a part keeps or drops members, and only dropping
-none gives a part back. -/
 theorem Value.Part.antisymm : ∀ {v w : Value}, v.Part w → w.Part v → v = w
   | _, _, .null, _ => rfl
   | _, _, .string _, _ => rfl
@@ -108,7 +106,6 @@ private theorem filterMap_part {keys : List (String × (Value → Value))} (h : 
       simp only [List.filterMap_cons, hl, Option.map_some]
       exact .keep (h (k, f) (lookup_mem hl) v) (filterMap_part h ms)
 
-/-- The members that a view keeps of a table are in key order, so the table it gives holds them as they are. -/
 theorem Value.keepWith_members (keys : List (String × (Value → Value))) (ms : Members none) :
     (Members.ofSorted none (ms.toList.filterMap fun (k, v) => (List.lookup k keys).map fun f => (k, f v))).toList =
       ms.toList.filterMap fun (k, v) => (List.lookup k keys).map fun f => (k, f v) := by

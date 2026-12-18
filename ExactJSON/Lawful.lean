@@ -14,15 +14,12 @@ theorem LawfulValue.exactCodec {α : Type u} [ToValue α] [FromValue α] [Lawful
     (h : ∀ w, FromValue.view (α := α) w = w) : ExactCodec (toValue : α → Value) :=
   fun a => ⟨rfl, fun w => by rw [LawfulValue.fromValue_iff, h], h⟩
 
-/-- A lawful writer is one to one: its reader reads each value's text back as that value alone. -/
 theorem LawfulValue.toValue_inj {α : Type u} [ToValue α] [FromValue α] [LawfulValue α] {a b : α}
     (h : toValue a = toValue b) : a = b := by
   have := LawfulValue.fromValue_toValue (α := α) a
   rw [h, LawfulValue.fromValue_toValue] at this
   exact (Except.ok.inj this).symm
 
-/-- Readers are forced by writers: two readers lawful for one writer read each value that both accept as the same
-thing, since each finds in it the greatest part that the writer writes. -/
 theorem LawfulValue.agree {α : Type u} [ToValue α] (r₁ r₂ : FromValue α) [@LawfulValue α _ r₁]
     [@LawfulValue α _ r₂] {w : Value} {a b : α} (ha : r₁.fromValue? w = .ok a) (hb : r₂.fromValue? w = .ok b) :
     a = b := by
@@ -297,7 +294,6 @@ private theorem member_lawful {α : Type u} [ToValue α] [FromValue α] [LawfulV
     simp only [Functor.map, Except.map, Except.ok.injEq, Prod.mk.injEq]
     rw [← LawfulValue.fromValue_iff a v, hv, Except.ok.injEq]
 
-/-- A map's table holds its entries, each written by `toValue`, in their order. -/
 private theorem toList_extTreeMap {α : Type u} [ToValue α] (m : Std.ExtTreeMap String α) :
     ∃ t : Members none, toValue m = .table t ∧ t.toList = m.toList.map fun (k, a) => (k, toValue a) := by
   refine ⟨_, rfl, Members.toList_ofSorted_none ?_⟩

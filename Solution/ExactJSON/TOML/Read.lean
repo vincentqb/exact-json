@@ -5,38 +5,18 @@ public import Solution.ExactJSON.TOML.Table
 public import ExactJSON.Canonical
 public import Solution.ExactJSON.TextReader
 
-/-!
-The reader of the TOML texts of `ExactTOML.Grammar`. A function for each relation reads what it relates, within a
-bound on depth, at a position of the text; each takes the position `p₀` it was called at, and `p`, no earlier, where it
-reads, so that what it leaves is no earlier than `p₀`. The expressions are read one at a time, each built into the
-table as it is read, by the operations of `ExactTOML.Table`.
-
-The bound on depth is spent as it is used: an array or inline table spends one level, a key one level a name, and
-each table or array of tables that the current table is in spends what it adds to the depth of the root. So the
-reader refuses a text nested deeper than the bound where it goes past the bound, and never recurses deeper than the
-bound, whatever the text.
--/
-
 @[expose] public section
 
 namespace ExactJSON.TOML
 
 open String
 
-/-! ### Why a text is refused -/
-
-/-- What a key belongs to, when building its table fails. -/
 inductive Op where
-  /-- A key/value pair of a section. -/
   | keyval
-  /-- A key/value pair of an inline table. -/
   | inline
-  /-- The header of a table. -/
   | header
-  /-- The header of an array of tables. -/
   | arrayHeader
 
-/-- What the reader expected, or what it refuses. -/
 inductive Problem where
   | value
   | infNan
@@ -50,12 +30,10 @@ inductive Problem where
   | deep
   | clash (why : Why) (op : Op)
 
-/-- Why the reader refuses a text, at the position `pos` of it. -/
 structure Fail (s : Slice) where
   pos : s.Pos
   problem : Problem
 
-/-- What a node is, as a phrase. -/
 def Clash.noun : Clash → String
   | .value => "a value"
   | .inlineTable => "an inline table"
@@ -65,7 +43,6 @@ def Clash.noun : Clash → String
   | .dotted => "a table that dotted keys made"
   | .tables => "an array of tables"
 
-/-- Why a key does not build its table, as a sentence. -/
 def Why.message (why : Why) : Op → String
   | .keyval | .inline =>
     if why.defines then "the key is defined twice"
@@ -81,7 +58,6 @@ def Why.message (why : Why) : Op → String
     if why.defines then s!"the header appends to {why.clash.noun}, not to an array of tables"
     else s!"the header's key goes through {why.clash.noun}"
 
-/-- What the reader expected, or what it refuses, as a sentence, within depth `d`. -/
 def Problem.message (d : Nat) : Problem → String
   | .value => "expected a value"
   | .infNan => "inf and nan have no exact decimal value"
@@ -97,18 +73,12 @@ def Problem.message (d : Nat) : Problem → String
 
 variable {s : Slice}
 
-/-- The position of the name of the names `ps` that `why` is at, each name with its position; `p` when none is. -/
 def nameAt (ps : List (String × s.Pos)) (why : Why) (p : s.Pos) : s.Pos :=
   ((ps.drop (ps.length - why.rest)).head?.map (·.2)).getD p
 
-/-- Whether `inf` or `nan` is at `p`, after a sign if there is one: floats that no value holds. -/
 def infNanAt (p : s.Pos) : Bool :=
   (matchAt? (signAt p).2 ['i', 'n', 'f']).isSome || (matchAt? (signAt p).2 ['n', 'a', 'n']).isSome
 
-/-! ### Keys and values -/
-
-/-- `Key` at `p`, after the names `acc`, reversed, with at most `n` more names: the names, each with its position,
-and where it stops. -/
 def keyLoop (n : Nat) (p₀ p : s.Pos) (hp : p₀ ≤ p) (acc : List (String × s.Pos)) :
     Except (Fail s) (List (String × s.Pos) × After p₀) :=
   match hk : simpleKeyAt? p with
@@ -129,7 +99,6 @@ decreasing_by
   exact Std.lt_of_lt_of_le (Std.lt_trans (Std.lt_of_lt_of_le (lt_of_simpleKeyAt? hk) (le_wsAt r)) (lt_of_next? hw))
     (le_wsAt t)
 
-/-- A scalar at `p`: its value and where it stops. -/
 def scalarVal (p₀ p : s.Pos) (hp : p₀ ≤ p) : Except (Fail s) (Value × After p₀) :=
   match hv : scalarAt? p with
   | some (v, r) => .ok (v, ⟨r, Std.le_trans hp (le_of_scalarAt? hv)⟩)
@@ -137,7 +106,6 @@ def scalarVal (p₀ p : s.Pos) (hp : p₀ ≤ p) : Except (Fail s) (Value × Aft
 
 mutual
 
-/-- `Val` at `p`, within depth `d`: the value and where it stops. -/
 def val (d : Nat) (p₀ p : s.Pos) (hp : p₀ ≤ p) : Except (Fail s) (Value × After p₀) :=
   match hn : next? p with
   | some (c, t) =>
@@ -161,7 +129,6 @@ termination_by (p.rest.length, 0)
 decreasing_by
   all_goals exact lex_left (rest_length_lt (Std.lt_of_lt_of_le (lt_of_next? hn) (le_wscnAt t)))
 
-/-- `Values` at `p`, within depth `d`, after the values `acc`, reversed: the values and where they stop. -/
 def values (d : Nat) (p₀ p : s.Pos) (hp : p₀ ≤ p) (acc : List Value) :
     Except (Fail s) (List Value × After p₀) :=
   match hm : matchAt? p [']'] with
@@ -187,8 +154,6 @@ decreasing_by
   · exact lex_left (rest_length_lt (Std.lt_of_le_of_lt ht (Std.lt_of_le_of_lt (le_wscnAt t)
       (Std.lt_of_lt_of_le (lt_of_next? hw) (le_wscnAt u)))))
 
-/-- `KeyVals` at `p`, within depth `d`, its pairs put in the members `ms` with index `ix` as those of an inline
-table: the members, their index, and where they stop. -/
 def keyVals (d : Nat) (p₀ p : s.Pos) (hp : p₀ ≤ p) (ms : Array (String × Tree)) (ix : Index) :
     Except (Fail s) (Entries × After p₀) :=
   match hm : matchAt? p ['}'] with
@@ -217,8 +182,6 @@ decreasing_by
   · exact lex_left (rest_length_lt (Std.lt_trans ht (Std.lt_of_le_of_lt (le_wscnAt t)
       (Std.lt_of_lt_of_le (lt_of_next? hw) (le_wscnAt u)))))
 
-/-- `KeyVal` at `p`, within depth `d`: its names, each with its position, the value, and where it stops, which is
-after `p`. -/
 def keyVal (d : Nat) (p : s.Pos) : Except (Fail s) ((List (String × s.Pos) × Value) × {q : s.Pos // p < q}) :=
   match keyLoop d p p (Std.le_refl p) [] with
   | .error e => .error e
@@ -239,11 +202,6 @@ decreasing_by
 
 end
 
-/-! ### Expressions -/
-
-/-- `Expressions` at `p`, read within depth `d` and built into the root members `root` with index `index`: those of
-the expressions before, the current table named `current`, after `headers` headers. The root's members and index at
-the end. -/
 def exprs (d : Nat) (p : s.Pos) (root : Array (String × Tree)) (index : Index) (current : List String)
     (headers : Nat) : Except (Fail s) Entries :=
   if hp : p = s.endPos then .ok (root, index)
@@ -322,7 +280,6 @@ def exprs (d : Nat) (p : s.Pos) (root : Array (String × Tree)) (index : Index) 
 termination_by p
 decreasing_by all_goals exact hlt
 
-/-- The value that the text `s` holds, read within depth `d`. -/
 def text (d : Nat) (s : Slice) : Except (Fail s) Value :=
   match exprs d s.startPos #[] ∅ [] 0 with
   | .error e => .error e
@@ -330,14 +287,10 @@ def text (d : Nat) (s : Slice) : Except (Fail s) Value :=
     let v := Tree.toValue (.table .header root index)
     if depthF v ≤ d then .ok v else .error ⟨s.endPos, .deep⟩
 
-/-! ### Bytes -/
-
-/-- Why `text d s` refuses `s`: an error at the byte offset of the position where it stopped. -/
 def refusal (d : Nat) (s : Slice) (f : Fail s) : ReadError :=
   if (next? s.startPos).map (·.1) = some '\uFEFF' then ⟨0, "the text starts with a byte order mark"⟩
   else ⟨f.pos.offset.byteIdx, f.problem.message d⟩
 
-/-- The value that the bytes `b` hold as a TOML text, read within depth `maxDepth`. -/
 def read (maxDepth : Nat) (b : ByteArray) : Except ReadError Value :=
   readUtf8 b fun t => (text maxDepth t.toSlice).mapError (refusal maxDepth t.toSlice)
 

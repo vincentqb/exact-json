@@ -11,22 +11,17 @@ open ExactJSON ExactJSON.TOML
 
 public section
 
-/-- The JSON text of the table that the TOML text holds, read within depth `d`; none when it is refused. -/
 def readsWithin (d : Nat) (s : String) : Option String := (read d s.toUTF8).toOption.map Value.render
 
-/-- The JSON text of the table that the TOML text holds, read within depth 1000; none when it is refused. -/
 def reads (s : String) : Option String := readsWithin 1000 s
 
-/-- Why the bytes are refused within depth `d`; none when they are read. -/
 def whyWithin (d : Nat) (b : ByteArray) : Option String :=
   match read d b with
   | .ok _ => none
   | .error e => some e.text
 
-/-- Why the bytes are refused, as `exacttoml` writes it; none when they are read. -/
 def why (b : ByteArray) : Option String := whyWithin 1000 b
 
--- Texts: empty, comments, blank lines, white space around expressions, CR LF, and no newline at the end.
 #guard reads "" == some "{}"
 #guard reads "# only a comment\n" == some "{}"
 #guard reads "a = 1\n" == some "{\"a\":1}"
@@ -40,7 +35,6 @@ def why (b : ByteArray) : Option String := whyWithin 1000 b
 #guard reads "a = 1 b = 2\n" == none
 #guard reads "a = 1\rb = 2\n" == none
 
--- Basic and literal strings, on one line.
 #guard reads "a = \"x\"\n" == some "{\"a\":\"x\"}"
 #guard reads "a = \"\"\n" == some "{\"a\":\"\"}"
 #guard reads "a = 'C:\\path'\n" == some "{\"a\":\"C:\\\\path\"}"
@@ -53,8 +47,6 @@ def why (b : ByteArray) : Option String := whyWithin 1000 b
 #guard reads "a = 'x\x01'\n" == none
 #guard reads "a = 'x'y'\n" == none
 
--- Escapes: the short ones, `\e`, `\xHH`, `\uHHHH` and `\UHHHHHHHH`; surrogates, code points past U+10FFFF, unknown
--- escapes, short escapes and raw control characters are refused.
 #guard reads "a = \"\\b\\t\\n\\f\\r\\\"\\\\\\e\"\n" == some "{\"a\":\"\\b\\t\\n\\f\\r\\\"\\\\\\u001b\"}"
 #guard reads "a = \"\\x41\\xe9\\xD8\\u00E9\\U0001F600\"\n" == some "{\"a\":\"AéØé😀\"}"
 #guard reads "a = \"\\u0000\"\n" == some "{\"a\":\"\\u0000\"}"
@@ -69,8 +61,6 @@ def why (b : ByteArray) : Option String := whyWithin 1000 b
 #guard reads "a = \"x\x01y\"\n" == none
 #guard reads "a = \"x\x7fy\"\n" == none
 
--- Multi-line strings: the newline after the delimiter, CR LF as LF, a backslash that ends a line, quotes in the text,
--- and closing runs of four and five quotes; six are refused.
 #guard reads "a = \"\"\"\nline1\nline2\"\"\"\n" == some "{\"a\":\"line1\\nline2\"}"
 #guard reads "a = '''\nx\ny'''\n" == some "{\"a\":\"x\\ny\"}"
 #guard reads "a = \"\"\"\r\nx\r\ny\"\"\"\n" == some "{\"a\":\"x\\ny\"}"
@@ -93,7 +83,6 @@ def why (b : ByteArray) : Option String := whyWithin 1000 b
 #guard reads "a = \"\"\"x\"\n" == none
 #guard reads "a = \"\"\"\"\"\"\n" == some "{\"a\":\"\"}"
 
--- Keys: bare, quoted, empty when quoted, dotted, with white space around the dots; a bare key is ASCII.
 #guard reads "a-b_c1 = 1\n" == some "{\"a-b_c1\":1}"
 #guard reads "1234 = 1\n" == some "{\"1234\":1}"
 #guard reads "\"a b\" = 1\n'c d' = 2\n" == some "{\"a b\":1,\"c d\":2}"
@@ -114,14 +103,12 @@ def why (b : ByteArray) : Option String := whyWithin 1000 b
 #guard reads "a..b = 1\n" == none
 #guard reads "\"a\nb\" = 1\n" == none
 
--- Keys defined twice, and dotted keys that extend values.
 #guard reads "a = 1\na = 2\n" == none
 #guard reads "\"a\" = 1\na = 2\n" == none
 #guard reads "a = 1\na.b = 2\n" == none
 #guard reads "a.b = 1\na = 2\n" == none
 #guard reads "a.b = 1\na.b = 2\n" == none
 
--- Integers: signs, underscores between digits, hexadecimal, octal and binary, and any size.
 #guard reads "a = +99\nb = -17\nc = 0\nd = +0\ne = -0\n" == some "{\"a\":99,\"b\":-17,\"c\":0,\"d\":0,\"e\":0}"
 #guard reads "a = 1_000\nb = 5_349_221\n" == some "{\"a\":1000,\"b\":5349221}"
 #guard reads "a = 0xDEADBEEF\nb = 0xdead_beef\nc = 0o755\nd = 0b1101_0110\ne = 0x0\nf = 0o0_1\n" ==
@@ -129,8 +116,6 @@ def why (b : ByteArray) : Option String := whyWithin 1000 b
 #guard reads "a = 123456789012345678901234567890\n" == some "{\"a\":123456789012345678901234567890}"
 #guard reads "a = -123456789012345678901234567890\n" == some "{\"a\":-123456789012345678901234567890}"
 
--- Integers refused: leading zeros, stray underscores, empty or signed prefixes, upper-case prefixes, and digits out of
--- the base.
 #guard reads "a = 01\n" == none
 #guard reads "a = 00\n" == none
 #guard reads "a = -01\n" == none
@@ -146,8 +131,6 @@ def why (b : ByteArray) : Option String := whyWithin 1000 b
 #guard reads "a = 0b2\n" == none
 #guard reads "a = 0o8\n" == none
 
--- Floats as exact decimals: fractions, exponents, underscores, zeros of either sign, which are both 0.0, and exponents
--- past what binary floats hold.
 #guard reads "a = 3.1415\nb = -0.01\nc = 5e+22\nd = 1e06\ne = -2E-2\nf = 6.626e-34\n" ==
   some "{\"a\":3.1415,\"b\":-1e-2,\"c\":5e22,\"d\":1e6,\"e\":-2e-2,\"f\":6626e-37}"
 #guard reads "a = 224_617.445_991_228\n" == some "{\"a\":224617.445991228}"
@@ -157,7 +140,6 @@ def why (b : ByteArray) : Option String := whyWithin 1000 b
   some "{\"a\":0.1,\"b\":1.0,\"c\":1.25,\"d\":1e1000,\"e\":1e-1000}"
 #guard reads "a = 0.0_1\n" == some "{\"a\":1e-2}"
 
--- Floats refused: inf and nan, a missing whole or fraction part, an empty exponent, and stray underscores.
 #guard reads "a = inf\n" == none
 #guard reads "a = +inf\n" == none
 #guard reads "a = -inf\n" == none
@@ -175,14 +157,11 @@ def why (b : ByteArray) : Option String := whyWithin 1000 b
 #guard reads "a = 1._0\n" == none
 #guard reads "a = 03.14\n" == none
 
--- Booleans.
 #guard reads "a = true\nb = false\n" == some "{\"a\":true,\"b\":false}"
 #guard reads "a = True\n" == none
 #guard reads "a = tru\n" == none
 #guard reads "a = falsey\n" == none
 
--- Offset date-times: `T`, `t` or a space, `Z` or `z`, offsets, fractions cut after nine digits, second 60, and seconds
--- left out.
 #guard reads "a = 1979-05-27T07:32:00Z\n" == some "{\"a\":\"1979-05-27T07:32:00Z\"}"
 #guard reads "a = 1979-05-27t07:32:00z\n" == some "{\"a\":\"1979-05-27T07:32:00Z\"}"
 #guard reads "a = 1979-05-27 07:32:00Z\n" == some "{\"a\":\"1979-05-27T07:32:00Z\"}"
@@ -196,7 +175,6 @@ def why (b : ByteArray) : Option String := whyWithin 1000 b
 #guard reads "a = 1990-12-31T23:59:60Z\n" == some "{\"a\":\"1990-12-31T23:59:60Z\"}"
 #guard reads "a = 1979-05-27T07:32Z\n" == some "{\"a\":\"1979-05-27T07:32:00Z\"}"
 
--- Local date-times, local dates and local times, year 0, and a date before a comment.
 #guard reads "a = 1979-05-27T07:32:00\n" == some "{\"a\":\"1979-05-27T07:32:00\"}"
 #guard reads "a = 1979-05-27 07:32:00\n" == some "{\"a\":\"1979-05-27T07:32:00\"}"
 #guard reads "a = 1979-05-27T07:32\n" == some "{\"a\":\"1979-05-27T07:32:00\"}"
@@ -207,7 +185,6 @@ def why (b : ByteArray) : Option String := whyWithin 1000 b
   some "{\"a\":\"07:32:00\",\"b\":\"07:32:00\",\"c\":\"00:32:00.999999\"}"
 #guard reads "a = 1979-05-27 # c\n" == some "{\"a\":\"1979-05-27\"}"
 
--- Invalid dates, times and offsets are refused.
 #guard reads "a = 1979-02-30\n" == none
 #guard reads "a = 2023-02-29\n" == none
 #guard reads "a = 1979-13-01\n" == none
@@ -223,7 +200,6 @@ def why (b : ByteArray) : Option String := whyWithin 1000 b
 #guard reads "a = 1979-05-27T7:32:00\n" == none
 #guard reads "a = 10000-01-01\n" == none
 
--- Arrays: empty, of mixed types, nested, and across lines with comments and a trailing comma.
 #guard reads "a = [1, 2, 3]\nb = []\nc = [ ]\n" == some "{\"a\":[1,2,3],\"b\":[],\"c\":[]}"
 #guard reads "a = [1, \"a\", 2.5, true]\n" == some "{\"a\":[1,\"a\",2.5,true]}"
 #guard reads "a = [[1, 2], [\"a\"], {b = 1}]\n" == some "{\"a\":[[1,2],[\"a\"],{\"b\":1}]}"
@@ -237,7 +213,6 @@ def why (b : ByteArray) : Option String := whyWithin 1000 b
 #guard reads "a = [1, 2\n" == none
 #guard reads "a = [1,]]\n" == none
 
--- Inline tables: empty, nested, with dotted keys, and across lines with comments and a trailing comma (TOML 1.1.0).
 #guard reads "a = {x = 1, y = 2}\nb = {}\nc = {a = {b = 1}}\n" ==
   some "{\"a\":{\"x\":1,\"y\":2},\"b\":{},\"c\":{\"a\":{\"b\":1}}}"
 #guard reads "a = {a.b = 1, a.c = 2}\n" == some "{\"a\":{\"a\":{\"b\":1,\"c\":2}}}"
@@ -249,7 +224,6 @@ def why (b : ByteArray) : Option String := whyWithin 1000 b
 #guard reads "a = {x = 1 y = 2}\n" == none
 #guard reads "a = {x = 1\n" == none
 
--- Inline tables are complete: keys in them are defined once, and nothing extends them.
 #guard reads "a = {x = 1, x = 2}\n" == none
 #guard reads "a = {x.y = 1, x = 2}\n" == none
 #guard reads "a = {x = 1, x.y = 2}\n" == none
@@ -258,7 +232,6 @@ def why (b : ByteArray) : Option String := whyWithin 1000 b
 #guard reads "a = {x = {}}\n[a.x]\n" == none
 #guard reads "a = {}\n[[a]]\n" == none
 
--- Tables: headers, implicit tables defined later, sub-tables of dotted keys, and white space in headers.
 #guard reads "[a]\nx = 1\n[b]\ny = 2\n" == some "{\"a\":{\"x\":1},\"b\":{\"y\":2}}"
 #guard reads "x = 1\n[a]\ny = 2\n" == some "{\"a\":{\"y\":2},\"x\":1}"
 #guard reads "[a.b.c]\n[a]\nx = 1\n" == some "{\"a\":{\"b\":{\"c\":{}},\"x\":1}}"
@@ -272,8 +245,6 @@ def why (b : ByteArray) : Option String := whyWithin 1000 b
 #guard reads "[ a . b ]\n[ \"a b\" ]\n" == some "{\"a\":{\"b\":{}},\"a b\":{}}"
 #guard reads "[a] # c\n" == some "{\"a\":{}}"
 
--- Tables refused: defined twice, by a header or by dotted keys; a header naming a value; a dotted key extending a table
--- that a header made for a table under it; and malformed headers.
 #guard reads "[a]\n[a]\n" == none
 #guard reads "[a.b]\n[a]\n[a]\n" == none
 #guard reads "[a.b]\n[a.b.c]\n[a.b]\n" == none
@@ -289,7 +260,6 @@ def why (b : ByteArray) : Option String := whyWithin 1000 b
 #guard reads "[a] b = 1\n" == none
 #guard reads "[a.]\n" == none
 
--- Arrays of tables: elements, their sub-tables and arrays, which name the newest element.
 #guard reads "[[a]]\nx = 1\n[[a]]\nx = 2\n" == some "{\"a\":[{\"x\":1},{\"x\":2}]}"
 #guard reads ("[[fruit]]\nname = \"apple\"\n[fruit.physical]\ncolor = \"red\"\n" ++
     "[[fruit.variety]]\nname = \"red delicious\"\n[[fruit]]\nname = \"banana\"\n") ==
@@ -300,8 +270,6 @@ def why (b : ByteArray) : Option String := whyWithin 1000 b
 #guard reads "[[a]]\nb.c = 1\n[[a]]\nb.c = 2\n" == some "{\"a\":[{\"b\":{\"c\":1}},{\"b\":{\"c\":2}}]}"
 #guard reads "[[ a ]]\n" == some "{\"a\":[{}]}"
 
--- Arrays of tables refused: appending to an array, a table or an inline table, a header naming an array of tables, and
--- malformed headers.
 #guard reads "a = [1]\n[[a]]\n" == none
 #guard reads "a = []\n[[a]]\n" == none
 #guard reads "[a]\n[[a]]\n" == none
@@ -311,7 +279,6 @@ def why (b : ByteArray) : Option String := whyWithin 1000 b
 #guard reads "[ [a]]\n" == none
 #guard reads "[[a] ]\n" == none
 
--- Why a text is refused, at the byte it concerns: an expected value, `=`, `]`, `]]`, `,` or a newline.
 #guard why "a =\n".toUTF8 == some "at byte 3: expected a value"
 #guard why "= 1\n".toUTF8 == some "at byte 0: expected a key"
 #guard why "a 1\n".toUTF8 == some "at byte 2: expected `=` after the key"
@@ -324,8 +291,6 @@ def why (b : ByteArray) : Option String := whyWithin 1000 b
 #guard why "a = \"x\x01y\"\n".toUTF8 == some "at byte 4: expected a value"
 #guard why "# \x01\n".toUTF8 == some "at byte 0: expected a key"
 
--- Why a text is refused: inf and nan, a key or table defined twice, a dotted key into a table it does not define, and
--- appending to what is not an array of tables.
 #guard why "a = nan\n".toUTF8 == some "at byte 4: inf and nan have no exact decimal value"
 #guard why "x = 1\na = -inf\n".toUTF8 == some "at byte 10: inf and nan have no exact decimal value"
 #guard why "a = 1\na = 2\n".toUTF8 == some "at byte 6: the key is defined twice"
@@ -340,8 +305,6 @@ def why (b : ByteArray) : Option String := whyWithin 1000 b
 #guard why "[[a]]\n[a]\n".toUTF8 == some "at byte 7: the header names an array of tables"
 #guard why "\uFEFFa = 1\n".toUTF8 == some "at byte 0: the text starts with a byte order mark"
 
--- Bytes that are not UTF-8 are refused at the first byte that is not, for the reasons that `Value.reader` gives: a
--- byte that begins no character, or does not go on with the one before it; or at their end, inside a character.
 #guard why ⟨#[97, 32, 61, 32, 0xFF, 10]⟩ == some "at byte 4: not UTF-8: no character begins with this byte"
 #guard why ⟨#[97, 32, 61, 32, 34, 0xE2, 0x82, 34, 10]⟩ ==
   some "at byte 7: not UTF-8: this byte does not go on with the character before it"
@@ -349,8 +312,6 @@ def why (b : ByteArray) : Option String := whyWithin 1000 b
   some "at byte 6: not UTF-8: this byte does not go on with the character before it"
 #guard why ⟨#[97, 32, 61, 32, 34, 0xE2, 0x82]⟩ == some "at byte 7: not UTF-8: the text ends inside a character"
 
--- Depth: the root table is 1 deep, and each array, inline table, table of a dotted key or a header, and array of
--- tables is 1 deeper than what holds it. Each form at the bound is read, and one past it is refused where it goes past.
 #guard readsWithin 1 "a = 1\n" == some "{\"a\":1}"
 #guard readsWithin 0 "a = 1\n" == none
 #guard readsWithin 0 "" == none
@@ -369,16 +330,10 @@ def why (b : ByteArray) : Option String := whyWithin 1000 b
 #guard readsWithin 5 "[[a]]\n[[a.b]]\n" == some "{\"a\":[{\"b\":[{}]}]}"
 #guard whyWithin 4 "[[a]]\n[[a.b]]\n".toUTF8 == some "at byte 8: nesting deeper than 4"
 
-/-! ### The writer -/
-
-/-- The table of the members `ms`, their keys increasing, that the writer writes the text of, read back, as a JSON
-text, and the table as a JSON text. -/
 private def roundTrip (ms : List (String × Value)) : Option String × String :=
   let t := Members.ofSorted none ms
   ((read 100 (TOML.write t).toUTF8).toOption.map Value.render, (Value.table t).render)
 
-/-- Strings of every escape class: quotation marks and backslashes; the control characters, each escaped but tab;
-U+007F; and characters past ASCII, which are not escaped. Keys too are basic strings. -/
 private def strings : List (String × Value) := [
   ("", .string ""),
   ("\u0001 key", .string "\u0000\u0001\u0008\n\u000b\u000c\r\u001b\u001f"),
@@ -388,7 +343,6 @@ private def strings : List (String × Value) := [
   ("plain", .string " !#$%&'()*+,-./09:;<=>?@AZ[]^_`az{|}~"),
   ("unicode", .string "é\u0080 😀\uFEFF\u2028")]
 
-/-- Decimals with negative and positive exponents, zero, and integers of any size. -/
 private def numbers : List (String × Value) := [
   ("big", .integer (2 ^ 100)),
   ("d1", .decimal (Decimal.normalize 15 (-3))),
@@ -401,14 +355,12 @@ private def numbers : List (String × Value) := [
   ("n2", .integer (-42)),
   ("n3", .integer (-(2 ^ 100)))]
 
-/-- Arrays and tables, empty and nested, and booleans. -/
 private def nested : List (String × Value) := [
   ("a", .array #[]),
   ("b", .array #[.boolean true, .boolean false, .array #[.integer 1, .string "x"], .tableOf [("k", .integer 2)]]),
   ("t", .table .nil),
   ("u", .tableOf [("v", .tableOf [("w", .array #[.table .nil, .tableOf [("x", .boolean true)]])])])]
 
--- What the writer writes: a line for each member, its key a basic string.
 #guard TOML.write (.ofSorted none [("a", .integer 1), ("b", .integer (-42))]) == "\"a\" = 1\n\"b\" = -42\n"
 #guard TOML.write (.ofSorted none [("d", .decimal (Decimal.normalize 0 0)),
     ("e", .decimal (Decimal.normalize (-15) (-3)))]) == "\"d\" = 0.0\n\"e\" = -15e-3\n"
@@ -418,15 +370,11 @@ private def nested : List (String × Value) := [
   "\"t\" = {\"x\" = [true, false]}\n"
 #guard TOML.write .nil == ""
 
--- Written tables read back as themselves.
 #guard let (a, b) := roundTrip strings; a == some b
 #guard let (a, b) := roundTrip numbers; a == some b
 #guard let (a, b) := roundTrip nested; a == some b
 #guard let (a, b) := roundTrip []; a == some b
 
-/-! ### Typed decoding -/
-
-/-- What a TOML text decodes to as a point, as the JSON text of the point, or the error. -/
 def point (s : String) : String :=
   match read 100 s.toUTF8 with
   | .error e => e.text
@@ -435,7 +383,6 @@ def point (s : String) : String :=
     | .ok p => (toValue p).render
     | .error message => message
 
--- A derived type decodes from TOML as `fromValue?` decodes it from the value JSON holds.
 #guard point "# a point\nx = 1\ny = -2\nlabel = \"origin\"\n" == "{\"label\":\"origin\",\"x\":1,\"y\":-2}"
 #guard point "x = 1\ny = -2\n" == "{\"x\":1,\"y\":-2}"
 #guard point "x = 1\ny = [2]\n" == "y: expected an integer, found an array"

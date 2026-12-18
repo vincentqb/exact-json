@@ -1,29 +1,3 @@
-"""Cross-check the Lean reader against an independent Python writer.
-
-    lake build exactjson && python3 python/crosscheck.py [--count N] [--seed S]
-    python3 python/crosscheck.py --floats N
-
-Each check writes JSON Lines to ``exactjson``, which writes the canonical text of each line's value
-and a line feed; a text is canonical when ``exactjson`` writes it back byte for byte.
-
-1. Random Python values, written by ``exactjson.dumps``, are canonical to ``exactjson``: so the two
-   writers agree byte for byte.
-2. ``json.loads`` reads every such line back as the same value, with integers from tokens without
-   a point or an exponent and floats and decimals (``decimal.Decimal``, exactly) from tokens with
-   one.
-3. Other spellings of the same values (``json.dumps``'s spaces and ASCII escapes) are rejected:
-   ``exactjson`` writes them otherwise.
-4. ``exactjson`` reads any JSON spelling of them (``json.dumps`` with spaces, ASCII escapes and keys
-   in any order) and writes each one's canonical text, byte for byte as Python's writer.
-5. ``exactjson`` reads other spellings of decimals (trailing zeros, a moved point, any exponent) as
-   the same exact decimal.
-
-With ``--floats N``: every power of two and of ten, their neighbours, the smallest subnormals and N
-random doubles, and their negations, written with CPython's ``repr`` digits, are canonical to Lean;
-but -0.0, which has no JSON text as a decimal zero has no sign, is left out, and Lean refuses its
-``repr``.
-"""
-
 import argparse
 import decimal
 import json
@@ -35,7 +9,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from exactjson import dumps, dumps_decimal, dumps_float  # noqa: E402
+from exactjson import dumps, dumps_decimal, dumps_float
 
 EXE = Path(__file__).resolve().parent.parent / ".lake" / "build" / "bin" / "exactjson"
 
@@ -60,7 +34,6 @@ def rand_char(r):
 
 
 def rand_float(r):
-    """A random finite float, -0.0 made +0.0 by adding 0.0, as -0.0 has no JSON text."""
     k = r.randrange(4)
     if k == 0:
         x = r.choice([0.0, -0.0, 1.0, 0.1, 1e-4, 1e-5, 1e15, 1e16, 1e22, 5e-324, 1.7976931348623157e308])
@@ -100,14 +73,11 @@ def rand_value(r, depth):
 
 
 def check(text):
-    """Whether the JSON Lines ``text`` is canonical, as ``exactjson`` writes it back byte for byte, and
-    ``exactjson``'s message."""
     p = subprocess.run([str(EXE)], input=text.encode(), capture_output=True)
     return p.returncode == 0 and p.stdout == text.encode(), p.stderr.decode().strip()
 
 
 def canon_lines(text):
-    """``exactjson`` of the JSON Lines ``text``: its exit code, output and message."""
     p = subprocess.run([str(EXE)], input=text.encode(), capture_output=True)
     return p.returncode, p.stdout.decode(), p.stderr.decode().strip()
 
@@ -117,7 +87,6 @@ def bits(x):
 
 
 def same(a, b):
-    """Equal as values, floats bit for bit, decimals exactly, and ints distinct from both."""
     if isinstance(a, decimal.Decimal) and isinstance(b, float):
         return bits(float(a)) == bits(b)
     if type(a) is not type(b):
@@ -134,7 +103,6 @@ def same(a, b):
 
 
 def read_typed(line):
-    """json.loads, asserting integer tokens have no point or exponent and float tokens have one."""
     def as_int(token):
         assert not any(c in token for c in ".eE"), token
         return int(token)
@@ -157,7 +125,6 @@ def has_decimal(v):
 
 
 def decimal_spelling(r, d):
-    """Another JSON spelling of the decimal ``d``: trailing zeros, a moved point, any exponent."""
     sign, digits, exponent = d.as_tuple()
     ds = "".join(map(str, digits)) + "0" * r.randrange(3)
     exponent -= len(ds) - len(digits)
@@ -180,7 +147,7 @@ def float_sweep(n, seed):
     for k in range(-324, 309):
         x = float(f"1e{k}")
         xs.update({x, math.nextafter(x, 0.0), math.nextafter(x, math.inf)})
-    for k in range(1, 20000):  # the smallest subnormals
+    for k in range(1, 20000):
         xs.add(k * 5e-324)
     xs.discard(math.inf)
     while len(xs) < n + 30000:
@@ -215,29 +182,25 @@ def main():
     values = [rand_value(r, 4) for _ in range(args.count)]
     lines = [dumps(v) for v in values]
 
-    # 1. the Python writer writes what Lean writes
     ok, message = check("".join(line + "\n" for line in lines))
     if not ok:
         sys.exit(f"Lean rejects Python's canonical text: {message}")
 
-    # 2. the lines read back as the same values, integer and float tokens apart
     for line, v in zip(lines, values):
         if not same(read_typed(line), v):
             sys.exit(f"{line} does not read back as its value")
 
     plain = [v for v in values if not has_decimal(v)]
 
-    # 3. other spellings are rejected
     rejected = 0
     for v in plain[:200]:
-        other = json.dumps(v)  # spaces after , and :, ASCII escapes, keys unsorted
+        other = json.dumps(v)
         if other != dumps(v):
             ok, _ = check(other + "\n")
             if ok:
                 sys.exit(f"Lean accepts the non-canonical {other}")
             rejected += 1
 
-    # 4. any JSON spelling of a value is read as it, and written canonically
     spellings = []
     for v in plain:
         separators = r.choice([(",", ":"), (", ", ": "), (" , ", " : ")])
@@ -250,7 +213,6 @@ def main():
         if got != line:
             sys.exit(f"Lean reads {spelling} as {got}, not {line}")
 
-    # 5. other spellings of decimals are read as the same exact decimal
     decimals = [rand_decimal(r) for _ in range(1000)]
     texts = [decimal_spelling(r, d) for d in decimals]
     code, out, message = canon_lines("".join(t + "\n" for t in texts))

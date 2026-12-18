@@ -2,15 +2,6 @@ module
 
 public import Solution.ExactJSON.YAML.Model
 
-/-!
-The reader of `ExactYAML.Read` computes, at each position, what the model of `ExactYAML.Model` computes on the rest of
-the text from there: the same values, stopping where the model stops, so that it reads a text as the model reads its
-characters (`text_eq`). Each function of the reader is matched with the model's function by a lemma that maps positions
-to their rests: a lexical function by the lemmas of `ExactYAML.Lex`, which match it with the function of
-`ExactYAML.Grammar`, and a function of the parser by the lemmas below, which follow the two functions together, case by
-case, through the same recursion.
--/
-
 @[expose] public section
 
 namespace ExactJSON.YAML
@@ -19,9 +10,6 @@ open String
 
 variable {s : Slice}
 
-/-! ### Options that match -/
-
-/-- Where the reader reads, the model reads what it matches. -/
 theorem sim_some {α β γ : Type} {x : Option α} {y : Option β} {f : α → γ} {g : β → γ}
     (e : x.map f = y.map g) {a : α} (hx : x = some a) : ∃ b, y = some b ∧ g b = f a := by
   subst hx
@@ -29,7 +17,6 @@ theorem sim_some {α β γ : Type} {x : Option α} {y : Option β} {f : α → �
   | none => simp at e
   | some b => exact ⟨b, rfl, by simpa using e.symm⟩
 
-/-- Where the reader refuses, the model refuses. -/
 theorem sim_none {α β γ : Type} {x : Option α} {y : Option β} {f : α → γ} {g : β → γ}
     (e : x.map f = y.map g) (hx : x = none) : y = none := by
   subst hx
@@ -52,8 +39,6 @@ theorem map_orElse {α β γ : Type} {x x' : Option α} {y y' : Option β} {f : 
     (h₁ : x.map f = y.map g) (h₂ : x'.map f = y'.map g) :
     (x.orElse fun _ => x').map f = (y.orElse fun _ => y').map g := by
   cases x <;> cases y <;> simp_all [Option.orElse]
-
-/-! ### Scalars and keys -/
 
 theorem scalarAt_rest (inFlow : Bool) {p₀ p : s.Pos} {hp : p₀ ≤ p} :
     (scalarAt inFlow p₀ p hp).map (fun x => (x.1, x.2.1.rest)) =
@@ -150,8 +135,6 @@ theorem mapKeyAt?_rest (p : s.Pos) : (mapKeyAt? p).map (fun x => (x.1, x.2.rest)
     next hr =>
       rw [plainSpanAt?_none hr]
       rfl
-
-/-! ### Flow collections -/
 
 mutual
 
@@ -472,8 +455,6 @@ termination_by (p.rest.length, 0)
 decreasing_by all_goals exact lex_left (by assumption)
 
 end
-
-/-! ### Block collections -/
 
 mutual
 
@@ -822,8 +803,6 @@ decreasing_by all_goals exact lex_left (by assumption)
 
 end
 
-/-! ### Texts -/
-
 theorem finish_rest {p₀ : s.Pos} {l₀ : List Char} {o : Option (Value × After p₀)} {o' : Option (Value × Rest l₀)}
     (e : o.map (fun x => (x.1, x.2.1.rest)) = o'.map (fun x => (x.1, x.2.1))) : finish o = Model.finish o' := by
   unfold finish Model.finish
@@ -907,7 +886,6 @@ theorem bomAt_rest (p : s.Pos) : (bomAt p).rest = Model.dropBom p.rest := by
     have hn' : ∀ t : List Char, p.rest = '\uFEFF' :: t → False := fun t e => by rw [next?_none.mp hn] at e; cases e
     rw [Model.dropBom.eq_2 _ hn']
 
-/-- The reader reads a text as the model reads its characters. -/
 theorem text_eq (d : Nat) (t : String) : text d t.toSlice = Model.text d t.toList := by
   unfold text textFrom Model.text
   rw [endsAt_eq, document_rest, rest_startPos, splitAt_document, splitAt_rest, commentLinesAt_rest, bomAt_rest,

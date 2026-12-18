@@ -2,12 +2,6 @@ module
 
 public import Solution.ExactJSON.ScannerLaws
 
-/-!
-What the scanner refuses by RFC 8259's grammar, no JSON text goes on with; and what it refuses as leaving a surrogate
-unpaired, no JSON text whose strings pair goes on with: the reasons `refusal` and `refusalRange` give, that
-`reader_run` needs of `readSpec`'s `grammar` and `surrogate`.
--/
-
 public section
 
 namespace ExactJSON
@@ -17,20 +11,10 @@ namespace Scan
 open Rfc8259 (Plain Paired PairedItems PairedFields Tree Node Items Fields Units Quoted Ws Chars decodeUtf16 hexValue?
   unescape? hex4?)
 
-/-! The proofs go through a recognizer of RFC 8259's texts that holds no data: the scanner's modes and the kinds of its
-frames, each with whether it is still empty, but no budget, names or values. With `pairs` it tells, as the scanner
-does, whether the surrogates of each string pair; without, a surrogate's escape is a unit as any other. It steps as
-the scanner does, so after the characters that the scanner read it is at what it keeps of the scanner's state; it
-refuses what the scanner refuses by the grammar, and with `pairs` what the scanner refuses as a surrogate; and it
-reads each JSON text, and with `pairs` each whose strings pair. -/
-
-/-- A frame of the recognizer: an array or an object, and whether nothing is in it yet. -/
 private inductive RF where
   | arr (empty : Bool)
   | obj (empty : Bool)
 
-/-- Where the recognizer is: the scanner's modes, with a number's phase and a string's escape but none of what they
-hold. -/
 private inductive RM where
   | value
   | key
@@ -40,16 +24,13 @@ private inductive RM where
   | number (p : Phase)
   | string (key : Bool) (e : Escape)
 
-/-- The recognizer's state: its frames, the innermost first, and where it is. -/
 private structure RS where
   frames : List RF
   mode : RM
 
-/-- The phase that a number begins with, as `numStart`'s. -/
 private def phStart (c : Char) : Option Phase :=
   if c = '-' then some .minus else if c = '0' then some .zero else if c.isDigit then some .whole else none
 
-/-- The phase that a number goes on to, as `Num.step`'s. -/
 private def phStep : Phase → Char → Option Phase
   | .minus, c => if c = '0' then some .zero else if c.isDigit then some .whole else none
   | .zero, c => if c = '.' then some .point else if isExp c then some .exponent else none
@@ -62,19 +43,16 @@ private def phStep : Phase → Char → Option Phase
   | .sign, c => if c.isDigit then some .power else none
   | .power, c => if c.isDigit then some .power else none
 
-/-- A string's escapes by RFC 8259's grammar alone, where `\uXXXX` is a unit whatever its code. -/
 private def looseStep : Escape → Char → Option Escape
   | .none, c => if c = '\\' then some .backslash else if c.toNat < 0x20 then none else some .none
   | .backslash, c => if c = 'u' then some (.unicode 0 0) else (unescape? c).map fun _ => .none
   | .unicode n code, c => (hexValue? c).map fun h => if n < 3 then .unicode (n + 1) (code * 16 + h) else .none
   | _, _ => none
 
-/-- A string's escapes: with `pairs`, the scanner's, which pair surrogates; without, RFC 8259's alone. -/
 private def escStep : Bool → Escape → Char → Option Escape
   | true, e, c => (strChar "" e c).map Prod.snd
   | false, e, c => looseStep e c
 
-/-- The frames once a value ends in the innermost, which is no longer empty. -/
 private def rdel : List RF → List RF
   | [] => []
   | .arr _ :: fs => .arr false :: fs
@@ -134,7 +112,6 @@ private def rString (pairs : Bool) (fs : List RF) (key : Bool) (e : Escape) (c :
     else (escStep pairs .none c).map fun e' => ⟨fs, .string key e'⟩
   | e => (escStep pairs e c).map fun e' => ⟨fs, .string key e'⟩
 
-/-- The state that the recognizer goes on to with a character, as `step` does, if it goes on. -/
 private def rStep (pairs : Bool) (s : RS) (c : Char) : Option RS :=
   match s.mode with
   | .value => rValue s.frames c
@@ -147,20 +124,15 @@ private def rStep (pairs : Bool) (s : RS) (c : Char) : Option RS :=
 
 private def rRun (pairs : Bool) (s : RS) (cs : List Char) : Option RS := cs.foldlM (rStep pairs) s
 
-/-- The state once a number that the recognizer is in ends, as `flush` does. -/
 private def rFlush (s : RS) : Option RS :=
   match s.mode with
   | .number p => if canEnd p then some ⟨rdel s.frames, .after⟩ else none
   | _ => some s
 
-/-! What the recognizer keeps of the scanner's state. -/
-
 private def forgetF : Frame → RF
   | .array items => .arr items.isEmpty
   | .table ms _ _ => .obj ms.isEmpty
 
-/-- A scanner's escape as the recognizer's: the same with `pairs`; without, a surrogate's as any unit's, a high one
-done once its digits are. -/
 private def forgetE : Bool → Escape → Escape
   | true, e => e
   | false, .high _ => .none
@@ -177,7 +149,6 @@ private def forgetM (pairs : Bool) : Mode → RM
   | .number n => .number n.phase
   | .string key _ e => .string key (forgetE pairs e)
 
-/-- What the recognizer keeps of the scanner's state: the kind of each frame and whether it is empty, and the mode. -/
 private def forget (pairs : Bool) (st : State) : RS := ⟨st.frames.map forgetF, forgetM pairs st.mode⟩
 
 @[simp] private theorem forgetE_none (p : Bool) : forgetE p .none = .none := by cases p <;> rfl
@@ -186,8 +157,6 @@ private def forget (pairs : Bool) (st : State) : RS := ⟨st.frames.map forgetF,
 
 @[simp] private theorem forgetE_unicode (p : Bool) (n code : Nat) : forgetE p (.unicode n code) = .unicode n code := by
   cases p <;> rfl
-
-/-! The recognizer steps as the scanner does. -/
 
 private theorem phStart_eq (c : Char) : (numStart c).map Num.phase = phStart c := by
   unfold numStart phStart
@@ -421,8 +390,6 @@ private theorem sim_number {p : Bool} {b : Nat} {fs : List Frame} {r : Option Va
     rw [ite_eq_left hc, ← frames_deliver ⟨b, fs, r, .value⟩ v]
     exact sim_after (mode_deliver _ _) h
 
-/-- What the scanner's escape gives the recognizer's: the same with `pairs`; without, a surrogate's escape as any
-other. -/
 private theorem sim_esc {p : Bool} {held held' : String} {e e' : Escape} {c : Char}
     (h : strChar held e c = some (held', e')) : escStep p (forgetE p e) c = some (forgetE p e') := by
   cases p with
@@ -532,8 +499,6 @@ private theorem sim_esc {p : Bool} {held held' : String} {e e' : Escape} {c : Ch
         have h3 : ¬n < 3 := by omega
         simp [forgetE, looseStep, hx, h3]
 
-/-- A quote that the scanner's escape lets a string go on with: the recognizer's escape does not end the string with
-it either. -/
 private theorem quote_of_esc {p : Bool} {held held' : String} {e e' : Escape} {c : Char}
     (hq : e = .none → c ≠ '"') (h : strChar held e c = some (held', e')) : forgetE p e = .none → c ≠ '"' := by
   intro he
@@ -590,7 +555,6 @@ private theorem sim_string {p : Bool} {b : Nat} {fs : List Frame} {r : Option Va
     obtain ⟨⟨held', e'⟩, hs, rfl⟩ := Option.map_eq_some_iff.mp h
     exact rString_of_esc (quote_of_esc hq' hs) (sim_esc hs)
 
-/-- Where the scanner steps, the recognizer steps, to what it forgets. -/
 private theorem sim_step {p : Bool} {st st' : State} {c : Char} (h : step st c = some st') :
     rStep p (forget p st) c = some (forget p st') := by
   rcases st with ⟨b, fs, r, m⟩
@@ -613,7 +577,6 @@ private theorem rRun_append (p : Bool) (s : RS) (xs ys : List Char) :
     rRun p s (xs ++ ys) = (rRun p s xs).bind (rRun p · ys) := by
   simp [rRun, List.foldlM_append]
 
-/-- Where the scanner's run goes, the recognizer's goes, to what it forgets. -/
 private theorem sim_run {p : Bool} : ∀ {cs : List Char} {st st' : State}, run st cs = some st' →
     rRun p (forget p st) cs = some (forget p st')
   | [], st, st', h => by
@@ -627,9 +590,6 @@ private theorem sim_run {p : Bool} : ∀ {cs : List Char} {st st' : State}, run 
       rw [hs, Option.bind_some] at h
       rw [rRun_cons, sim_step hs, Option.bind_some]
       exact sim_run h
-
-/-! What the scanner refuses by RFC 8259's grammar, the recognizer refuses; and what it refuses as a surrogate, the
-recognizer refuses when it tells whether surrogates pair. -/
 
 private theorem refuse_value {b : Nat} {fs : List Frame} {r : Option Value} {c : Char}
     (hs : stepValue ⟨b, fs, r, .value⟩ c = none) (hw : ¬((c = '[' ∨ c = '{') ∧ b = 0)) :
@@ -883,7 +843,6 @@ private theorem refuse_string_surrogate {b : Nat} {fs : List Frame} {r : Option 
   | backslash => cases hw
   | _ => exact viaEsc (by simp)
 
-/-- What the scanner refuses by RFC 8259's grammar, the recognizer refuses. -/
 private theorem refuse_grammar {st : State} {c : Char} (hs : step st c = none) (hw : refusal st c = .grammar) :
     rStep false (forget false st) c = none := by
   rcases st with ⟨b, fs, r, m⟩
@@ -900,7 +859,6 @@ private theorem refuse_grammar {st : State} {c : Char} (hs : step st c = none) (
   | number n => exact refuse_number hs
   | string key held e => exact refuse_string_grammar hs hw
 
-/-- What the scanner refuses as leaving a surrogate unpaired, the recognizer refuses with `pairs`. -/
 private theorem refuse_surrogate {st : State} {c : Char} (hs : step st c = none) (hw : refusal st c = .surrogate) :
     rStep true (forget true st) c = none := by
   rcases st with ⟨b, fs, r, m⟩
@@ -910,8 +868,6 @@ private theorem refuse_surrogate {st : State} {c : Char} (hs : step st c = none)
     split at hw <;> cases hw
   | string key held e => exact refuse_string_surrogate hs hw
   | _ => cases hw
-
-/-! The recognizer reads each JSON text, and with `pairs` each whose strings pair. -/
 
 private theorem rStep_gap {p : Bool} {s : RS} {c : Char} (hc : gap c = true)
     (hm : s.mode = .value ∨ s.mode = .key ∨ s.mode = .colon ∨ s.mode = .after) : rStep p s c = some s := by
@@ -946,7 +902,6 @@ private theorem rFlush_sep {p : Bool} {s₁ s₂ : RS} (h : rFlush s₁ = some s
   | nil => exact rFlush_run h hc t
   | cons x a => exact rFlush_run h (gap_number ((gap_iff.mp ha) x List.mem_cons_self)) _
 
-/-- A scanner's frame that the recognizer's stands for. -/
 private def unforgetF : RF → Frame
   | .arr true => .array []
   | .arr false => .array [.null]
@@ -963,7 +918,6 @@ private def unforgetF : RF → Frame
 private theorem forget_unforget (fs : List RF) : (fs.map unforgetF).map forgetF = fs := by
   simp
 
-/-- A scanner's state whose frames the recognizer's stand for. -/
 private def lift (fs : List RF) (m : Mode) : State := ⟨0, fs.map unforgetF, none, m⟩
 
 private theorem forget_lift (p : Bool) (fs : List RF) (m : Mode) : forget p (lift fs m) = ⟨fs, forgetM p m⟩ := by
@@ -1029,7 +983,6 @@ private theorem units_loose : ∀ {t : List Char} {us : List Nat}, Units t us �
     simp [rRun_cons, rStep, rString, escStep, looseStep, hha, hhb, hhc, hhd]
     exact units_loose ht fs key
 
-/-- The recognizer reads the units of a string, when they pair if it tells whether they do. -/
 private theorem units_rec {p : Bool} {t : List Char} {us : List Nat} (h : Units t us)
     (hp : p = true → (decodeUtf16 us).isSome) (fs : List RF) (key : Bool) :
     rRun p ⟨fs, .string key .none⟩ t = some ⟨fs, .string key .none⟩ := by
@@ -1085,8 +1038,6 @@ private theorem open_obj (p : Bool) (fs : List RF) : rStep p ⟨fs, .value⟩ '{
 
 mutual
 
-/-- The recognizer reads a value, whose strings pair if it tells whether they do, and ends it once what follows is not a
-number's. -/
 private theorem node_rec {p : Bool} : ∀ {cs : List Char} {t : Tree}, Node cs t → (p = true → Paired t) →
     ∀ fs : List RF, ∃ s, rRun p ⟨fs, .value⟩ cs = some s ∧ rFlush s = some ⟨rdel fs, .after⟩
   | _, _, .null, _, fs => ⟨_, word_rec .null fs, rfl⟩
@@ -1163,7 +1114,6 @@ private theorem fields_rec {p : Bool} : ∀ {cs : List Char} {ms : List (List Na
 
 end
 
-/-- The recognizer reads each JSON text, and with `pairs` each whose strings pair. -/
 private theorem plain_rec {p : Bool} {cs : List Char} {t : Tree} (h : Plain cs t) (hp : p = true → Paired t) :
     (rRun p ⟨[], .value⟩ cs).isSome := by
   obtain ⟨a, b, c, rfl, ha, hb, hc⟩ := h
@@ -1176,8 +1126,6 @@ private theorem plain_rec {p : Bool} {cs : List Char} {t : Tree} (h : Plain cs t
       rRun_gap (Or.inr (Or.inr (Or.inr rfl))) hc]
     rfl
 
-/-- Where the recognizer refuses a character after what the scanner read, no JSON text goes on with it, or none whose
-strings pair. -/
 private theorem no_text {p : Bool} {d : Nat} {cs : List Char} {st : State} {c : Char}
     (hr : run (start d) cs = some st) (hs : rStep p (forget p st) c = none) {rest : List Char} {t : Tree}
     (h : Plain (cs ++ c :: rest) t) (hp : p = true → Paired t) : False := by
@@ -1186,8 +1134,6 @@ private theorem no_text {p : Bool} {d : Nat} {cs : List Char} {st : State} {c : 
   rw [rRun_append, h2, Option.bind_some, rRun_cons, hs] at h1
   cases h1
 
-/-- A character past ASCII that the scanner refuses where `refusalRange` gives RFC 8259's grammar, `refusal` gives the
-grammar for. -/
 private theorem refusal_wide {st : State} {c : Char} (hc : 0x80 ≤ c.toNat) (hw : refusalRange st = .grammar) :
     refusal st c = .grammar := by
   rcases st with ⟨b, fs, r, m⟩
@@ -1206,21 +1152,16 @@ private theorem refusal_wide {st : State} {c : Char} (hc : 0x80 ≤ c.toNat) (hw
     | low hi n code => simp [refusal, hexValue_wide hc]
   | _ => rfl
 
-/-- A character that the scanner refuses by RFC 8259's grammar begins no JSON text after the characters before it. -/
 theorem refusal_grammar {d : Nat} {cs : List Char} {st : State} {c : Char} (hr : run (start d) cs = some st)
     (hs : step st c = none) (hw : refusal st c = .grammar) : ¬ ∃ rest t, Plain (cs ++ c :: rest) t := by
   rintro ⟨rest, t, h⟩
   exact no_text hr (refuse_grammar hs hw) h nofun
 
-/-- A character that the scanner refuses as leaving a surrogate unpaired begins no JSON text whose strings pair after
-the characters before it. -/
 theorem refusal_unpaired {d : Nat} {cs : List Char} {st : State} {c : Char} (hr : run (start d) cs = some st)
     (hs : step st c = none) (hw : refusal st c = .surrogate) : ¬ ∃ rest t, Plain (cs ++ c :: rest) t ∧ Paired t := by
   rintro ⟨rest, t, h, hp⟩
   exact no_text hr (refuse_surrogate hs hw) h fun _ => hp
 
-/-- When the scanner refuses each character past ASCII from `lo` to `hi` by RFC 8259's grammar, each begins no JSON
-text after the characters before it. -/
 theorem refusalRange_grammar {d : Nat} {cs : List Char} {st : State} {lo hi : Nat} (hr : run (start d) cs = some st)
     (hs : stepRange st lo hi = false) (hw : refusalRange st = .grammar) {c : Char} (hlo : 0x80 ≤ lo)
     (hc : lo ≤ c.toNat ∧ c.toNat ≤ hi) : ¬ ∃ rest t, Plain (cs ++ c :: rest) t := by
@@ -1233,8 +1174,6 @@ theorem refusalRange_grammar {d : Nat} {cs : List Char} {st : State} {lo hi : Na
       cases this
   exact refusal_grammar hr hs' (refusal_wide (by omega) hw)
 
-/-- When the scanner refuses the characters past ASCII as leaving a surrogate unpaired, each begins no JSON text whose
-strings pair after the characters before it. -/
 theorem refusalRange_unpaired {d : Nat} {cs : List Char} {st : State} (hr : run (start d) cs = some st)
     (hw : refusalRange st = .surrogate) {c : Char} (h80 : 0x80 ≤ c.toNat) :
     ¬ ∃ rest t, Plain (cs ++ c :: rest) t ∧ Paired t := by

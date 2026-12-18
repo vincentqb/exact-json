@@ -7,21 +7,9 @@ public import ExactJSON.GrammarLaws
 public import ExactJSON.Canonical
 public import ExactJSON.ReadSpec
 
-/-!
-Every text that ExactJSON reads as JSON is a YAML text of the subset that holds the same value (`holds_of_json`), so
-the reader reads it as ExactJSON does (`read_json`).
-The white space before the JSON value is blank lines, then white space on the value's line; a line break comes only
-in white space, which a token or the end follows, so no line starts with a marker and the text is one document; and
-the value is a flow node at the top: `null`, `true`, `false` and numbers are plain scalars that the core schema
-resolves as JSON reads them, strings are double-quoted scalars, which read JSON's escapes as JSON does, and arrays and
-objects are flow sequences and mappings.
--/
-
 public section
 
 namespace ExactJSON.YAML
-
-/-! ### Characters -/
 
 private theorem break_cases {x : Char} (h : breakChar x = true) : x = '\n' ∨ x = '\r' := by
   simpa [breakChar] using h
@@ -29,7 +17,6 @@ private theorem break_cases {x : Char} (h : breakChar x = true) : x = '\n' ∨ x
 private theorem white_cases {x : Char} (h : white x = true) : x = ' ' ∨ x = '\t' := by
   simpa [white] using h
 
-/-- A character of JSON's white space is white or a line break. -/
 private theorem ws_char {x : Char} (h : x = ' ' ∨ x = '\t' ∨ x = '\n' ∨ x = '\r') :
     white x = true ∨ breakChar x = true := by
   rcases h with rfl | rfl | rfl | rfl <;> decide
@@ -47,8 +34,6 @@ private theorem digit_cases {x : Char} (h : x.isDigit = true) :
     x.toNat = 54 ∨ x.toNat = 55 ∨ x.toNat = 56 ∨ x.toNat = 57 := by omega
   rcases this with h | h | h | h | h | h | h | h | h | h <;> rw [key _ h] <;> decide
 
-/-! ### Markers -/
-
 private theorem marker_cons {y : Char} {s : List Char} (h1 : y ≠ '-') (h2 : y ≠ '.') :
     marker (y :: s) = false := by
   match s with
@@ -65,7 +50,6 @@ private theorem marker_dash {z : Char} {s : List Char} (hz : z ≠ '-') : marker
   | [] => rfl
   | c :: r => simp [marker, hz]
 
-/-- A closing bracket or a separator. -/
 private abbrev Closer (y : Char) : Prop := y = ']' ∨ y = '}' ∨ y = ',' ∨ y = ':'
 
 private theorem marker_closer {y : Char} {s : List Char} (hy : Closer y) : marker (y :: s) = false :=
@@ -74,12 +58,8 @@ private theorem marker_closer {y : Char} {s : List Char} (hy : Closer y) : marke
 private theorem closer_break {y : Char} (hy : Closer y) : breakChar y = false := by
   rcases hy with rfl | rfl | rfl | rfl <;> rfl
 
-/-! ### White space -/
-
-/-- Spaces and tabs only. -/
 private abbrev AllWhite (p : List Char) : Prop := ∀ x ∈ p, white x = true
 
-/-- JSON's white space is spaces and tabs, or spaces and tabs, a line break, and white space. -/
 private theorem ws_split : ∀ {w : List Char}, Rfc8259.Ws w →
     AllWhite w ∨ ∃ p x r, w = p ++ x :: r ∧ AllWhite p ∧ breakChar x = true ∧ Rfc8259.Ws r
   | [], _ => .inl fun _ h => nomatch h
@@ -96,7 +76,6 @@ private theorem ws_split : ∀ {w : List Char}, Rfc8259.Ws w →
         · exact hp c hc
     · exact .inr ⟨[], x, w, rfl, (fun _ h => nomatch h), hx, ws_tail h⟩
 
-/-- Induction on JSON's white space, a line at a time. -/
 private theorem ws_induction {P : List Char → Prop} (white_case : ∀ p, AllWhite p → P p)
     (break_case : ∀ p x r, AllWhite p → breakChar x = true → Rfc8259.Ws r → P r → P (p ++ x :: r)) :
     ∀ (w : List Char), Rfc8259.Ws w → P w
@@ -109,7 +88,6 @@ private theorem ws_induction {P : List Char → Prop} (white_case : ∀ p, AllWh
       exact break_case p x r hp hx hr (ws_induction white_case break_case r hr)
 termination_by w => w.length
 
-/-- What a line break leaves. -/
 private theorem lineBreak?_break {x : Char} {s : List Char} (hx : breakChar x = true) :
     ∃ r, lineBreak? (x :: s) = some r ∧ (r = s ∨ (x = '\r' ∧ s = '\n' :: r)) := by
   rcases break_cases hx with rfl | rfl
@@ -164,7 +142,6 @@ private theorem restOfLine?_white {sol : Bool} {p : List Char} (hp : AllWhite p)
   rw [h]
   rfl
 
-/-- After the rest of its first line, JSON's white space leaves white space. -/
 private theorem restOfLine?_ws : ∀ (w : List Char), Rfc8259.Ws w → ∃ u, restOfLine? false w = some u ∧ Rfc8259.Ws u :=
   ws_induction (fun _ hp => ⟨[], restOfLine?_white hp, fun _ h => nomatch h⟩)
     (fun p x r hp hx hr _ => by
@@ -210,7 +187,6 @@ private theorem commentLines_lf {p s : List Char} (hp : AllWhite p) :
 private theorem commentLines_lf' {s : List Char} : commentLines ('\n' :: s) = commentLines s :=
   commentLines_lf (p := []) (fun _ h => nomatch h)
 
-/-- A line of spaces and tabs, with its line break, is blank. -/
 private theorem commentLines_break {p : List Char} {x : Char} {s : List Char} (hp : AllWhite p)
     (hx : breakChar x = true) : commentLines (p ++ x :: s) = commentLines s := by
   obtain ⟨r, hr, hrs⟩ := lineBreak?_break (s := s) hx
@@ -221,14 +197,12 @@ private theorem commentLines_break {p : List Char} {x : Char} {s : List Char} (h
   · rfl
   · exact commentLines_lf'.symm
 
-/-- The blank lines of JSON's white space before a token go; the token's line stays. -/
 private theorem commentLines_ws_token {y : Char} {s : List Char} (hy1 : white y = false) (hy2 : breakChar y = false)
     (hy3 : y ≠ '#') : ∀ (w : List Char), Rfc8259.Ws w → ∃ q, AllWhite q ∧ commentLines (w ++ y :: s) = q ++ y :: s :=
   ws_induction (fun p hp => ⟨p, hp, commentLines_of_none (restOfLine?_token hp hy1 hy2 hy3)⟩)
     (fun p x r hp hx _ ⟨q, hq, h⟩ =>
       ⟨q, hq, by rw [List.append_assoc, List.cons_append, commentLines_break hp hx, h]⟩)
 
-/-- JSON's white space is blank lines. -/
 private theorem commentLines_ws : ∀ (w : List Char), Rfc8259.Ws w → commentLines w = [] :=
   ws_induction
     (fun p hp => by
@@ -237,7 +211,6 @@ private theorem commentLines_ws : ∀ (w : List Char), Rfc8259.Ws w → commentL
       | x :: p, hp => rw [commentLines_of_rest (restOfLine?_white hp) (by simp), commentLines_nil])
     (fun p x r hp hx _ h => by rw [commentLines_break hp hx, h])
 
-/-- JSON's white space before a token is a separation. -/
 private theorem sep_ws_token {y : Char} {s : List Char} (hy1 : white y = false) (hy2 : breakChar y = false)
     (hy3 : y ≠ '#') : ∀ (w : List Char), Rfc8259.Ws w → sep 0 (w ++ y :: s) = y :: s :=
   ws_induction
@@ -270,18 +243,14 @@ private theorem sep_ws_closer {y : Char} {w g : List Char} (hy : Closer y) (hw :
   sep_ws_token (by rcases hy with rfl | rfl | rfl | rfl <;> rfl) (closer_break hy)
     (by rcases hy with rfl | rfl | rfl | rfl <;> decide) w hw
 
-/-! ### Plain scalars -/
-
 private theorem white_of_plainSafe {inFlow : Bool} {c : Char} (h : plainSafe inFlow c = true) : white c = false := by
   cases hw : white c
   · rfl
   · simp [plainSafe, nsChar, hw] at h
 
-/-- The characters of a plain scalar after its first, none `:` or `#`. -/
 private abbrev PlainChars (inFlow : Bool) (t : List Char) : Prop :=
   ∀ c ∈ t, plainSafe inFlow c = true ∧ c ≠ ':' ∧ c ≠ '#'
 
-/-- A plain scalar takes such characters, then stops where `f` stops it. -/
 private theorem plainRest_word {inFlow : Bool} {f : List Char} (hf : plainRest inFlow f = ([], f)) :
     ∀ (t : List Char), PlainChars inFlow t → plainRest inFlow (t ++ f) = (t, f)
   | [], _ => hf
@@ -298,8 +267,6 @@ private theorem plain?_word {inFlow : Bool} {c : Char} {t f : List Char}
     plain? inFlow ((c :: t) ++ f) = some (c :: t, f) := by
   simp only [List.cons_append, plain?, hc, ite_true, plainRest_word hf t ht]
 
-/-- A plain scalar stops before JSON's white space and the end, or, in a flow collection, JSON's white space and a
-separator or closing bracket. -/
 private theorem plainRest_stop {inFlow : Bool} {g : List Char}
     (hg : g = [] ∨ ∃ y g', g = y :: g' ∧ inFlow = true ∧ (y = ',' ∨ y = ']' ∨ y = '}')) :
     ∀ (w : List Char), Rfc8259.Ws w → plainRest inFlow (w ++ g) = ([], w ++ g) :=
@@ -330,7 +297,6 @@ private theorem plainRest_closer {y : Char} {w g : List Char} (hy : y = ',' ∨ 
     (hw : Rfc8259.Ws w) : plainRest true (w ++ y :: g) = ([], w ++ y :: g) :=
   plainRest_stop (.inr ⟨y, g, rfl, rfl, hy⟩) w hw
 
-/-- The characters of a JSON number. -/
 private abbrev NumChar (x : Char) : Prop := x.isDigit = true ∨ x = '-' ∨ x = '+' ∨ x = '.' ∨ x = 'e' ∨ x = 'E'
 
 private theorem numChar_plain {inFlow : Bool} {x : Char} (h : NumChar x) :
@@ -349,7 +315,6 @@ private theorem digits_cons {ds : List Char} (h : Rfc8259.Digits ds) : ∃ d r, 
   match ds, hne with
   | d :: r, _ => exact ⟨d, r, rfl, hd d List.mem_cons_self⟩
 
-/-- A JSON number starts with a digit, or with a minus sign and a digit. -/
 private theorem number_head {b : List Char} {v : Value} (h : Rfc8259.Number b v) :
     ∃ c t, b = c :: t ∧ (c.isDigit = true ∨ (c = '-' ∧ ∃ d t', t = d :: t' ∧ d.isDigit = true)) := by
   obtain ⟨negative, whole, fr, e, fraction, exponent, rfl, hw, -, -, -⟩ := h
@@ -393,7 +358,6 @@ private theorem number_chars {b : List Char} {v : Value} (h : Rfc8259.Number b v
       · simp [NumChar]
       · exact .inl (hds.2 x hx)
 
-/-- A JSON number is a plain scalar, before what stops one. -/
 private theorem plain?_number {inFlow : Bool} {b f : List Char} {v : Value} (h : Rfc8259.Number b v)
     (hf : plainRest inFlow f = ([], f)) : plain? inFlow (b ++ f) = some (b, f) := by
   obtain ⟨c, t, rfl, hc⟩ := number_head h
@@ -405,8 +369,6 @@ private theorem plain?_number {inFlow : Bool} {b f : List Char} {v : Value} (h :
   · have := (numChar_plain (inFlow := inFlow) (.inl hd)).1
     simp [plainFirst, this]
 
-/-! ### The core schema on a JSON number -/
-
 private theorem sign_digit {d : Char} {r : List Char} (hd : d.isDigit = true) : sign (d :: r) = (false, d :: r) := by
   rcases digit_cases hd with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
 
@@ -417,7 +379,6 @@ private theorem takeWhile_digits {ds r : List Char} (hds : ∀ c ∈ ds, c.isDig
   | [], _ => simp
   | c :: t, hr => simp [hr c t rfl]
 
-/-- An exponent starts with `e` or `E`. -/
 private theorem exponent_head {e : List Char} {exponent : Option Int} (h : Rfc8259.Exponent e exponent) :
     ∀ c t, e = c :: t → c = 'e' ∨ c = 'E' := by
   intro c t he
@@ -442,7 +403,6 @@ private theorem exponent?_of {e : List Char} {exponent : Option Int} (h : Rfc825
     obtain ⟨d, r, rfl, -⟩ := digits_cons hds
     rcases he with rfl | rfl <;> simp [exponent?, sign, hall]
 
-/-- A number in base 10 of the core schema has the value that JSON gives it. -/
 private theorem decimal?_number {negative : Bool} {whole fr e : List Char} {fraction : Option (List Char)}
     {exponent : Option Int} (hw : Rfc8259.Whole whole) (hf : Rfc8259.Fraction fr fraction)
     (he : Rfc8259.Exponent e exponent) :
@@ -487,7 +447,6 @@ private theorem based?_zero {t : List Char} (h1 : t.head? ≠ some 'o') (h2 : t.
   unfold based?
   split <;> simp_all
 
-/-- The first character of a JSON number starts no null or boolean, and is no point. -/
 private theorem numHead_ne {y : Char} (h : y = '-' ∨ y.isDigit = true) :
     y ≠ '~' ∧ y ≠ 'n' ∧ y ≠ 'N' ∧ y ≠ 't' ∧ y ≠ 'T' ∧ y ≠ 'f' ∧ y ≠ 'F' ∧ y ≠ '.' := by
   rcases h with rfl | h
@@ -500,7 +459,6 @@ private theorem resolve_digits {y : Char} {t : List Char} (hy : y = '-' ∨ y.is
   obtain ⟨h1, h2, h3, h4, h5, h6, h7, -⟩ := numHead_ne hy
   simp [resolve, h1, h2, h3, h4, h5, h6, h7, hs, hb]
 
-/-- The core schema resolves a JSON number to the value it holds as JSON. -/
 private theorem resolve_number {b : List Char} {v : Value} (h : Rfc8259.Number b v) : resolve b = some v := by
   obtain ⟨negative, whole, fr, e, fraction, exponent, rfl, hw, hf, he, rfl⟩ := h
   have hdec := decimal?_number (negative := negative) hw hf he
@@ -532,8 +490,6 @@ private theorem resolve_number {b : List Char} {v : Value} (h : Rfc8259.Number b
     rw [resolve_digits (.inl rfl) hs (based?_none (by decide)), hdec]
     rfl
 
-/-! ### Double-quoted scalars -/
-
 private theorem unescape_ne {e c : Char} (h : Rfc8259.unescape? e = some c) : e ≠ 'x' ∧ e ≠ 'u' ∧ e ≠ 'U' := by
   refine ⟨?_, ?_, ?_⟩ <;> rintro rfl <;> cases h
 
@@ -541,7 +497,6 @@ private theorem escape_of_unescape {e c : Char} (h : Rfc8259.unescape? e = some 
   unfold Rfc8259.unescape? at h
   split at h <;> first | (cases h; rfl) | cases h
 
-/-- A double-quoted scalar reads the characters of a JSON string as JSON does. -/
 private theorem doubleQuoted?_chars {f : List Char} : ∀ {t held : List Char}, Rfc8259.Chars t held →
     doubleQuoted? (t ++ '"' :: f) = some (held, f)
   | _, _, .nil => rfl
@@ -572,7 +527,6 @@ private theorem doubleQuoted?_chars {f : List Char} : ∀ {t held : List Char}, 
     rw [ite_eq_left ⟨h3, h4⟩, doubleQuoted?_chars rest]
     rfl
 
-/-- A JSON string is a double-quoted scalar of the string it holds. -/
 private theorem quoted?_str {k rest : List Char} {key : String} (h : Rfc8259.Str k key) :
     ∃ t, quoted? (k ++ rest) = some (t, rest) ∧ key = String.ofList t := by
   obtain ⟨t, held, rfl, hc, rfl⟩ := h
@@ -580,10 +534,6 @@ private theorem quoted?_str {k rest : List Char} {key : String} (h : Rfc8259.Str
   simp only [List.cons_append, List.append_assoc]
   exact doubleQuoted?_chars hc
 
-/-! ### How a JSON value starts -/
-
-/-- How a JSON value starts: not with white space, a line break, a comment, a point or a byte order mark, nor with
-two minus signs, so that no marker starts there. -/
 private def Lead (t : List Char) : Prop :=
   ∃ y r, t = y :: r ∧ white y = false ∧ breakChar y = false ∧ y ≠ '#' ∧ y ≠ '.' ∧ y ≠ '\uFEFF' ∧
     (y = '-' → ∃ z r', r = z :: r' ∧ z ≠ '-')
@@ -649,9 +599,6 @@ private theorem lead_of_pairs {cs : List Char} {ms : List (String × Value)} : R
     simp only [List.append_assoc]
     exact (lead_str h).append _
 
-/-! ### No marker after a line break -/
-
-/-- After each line break, no marker starts, whatever follows. -/
 private def Inner : List Char → Prop
   | [] => True
   | x :: r => (breakChar x = true → ∀ f, marker (r ++ f) = false) ∧ Inner r
@@ -677,7 +624,6 @@ private theorem inner_noBreak : ∀ {u : List Char}, (∀ x ∈ u, breakChar x =
   | [], _ => inner_nil
   | x :: _, h => inner_cons (h x List.mem_cons_self) (inner_noBreak fun y hy => h y (List.mem_cons_of_mem _ hy))
 
-/-- JSON's white space before what starts no marker. -/
 private theorem inner_ws {v : List Char} (hv : ∀ f, marker (v ++ f) = false) (hi : Inner v) :
     ∀ {w : List Char}, Rfc8259.Ws w → Inner (w ++ v)
   | [], _ => hi
@@ -713,7 +659,6 @@ private theorem unescape_break {e c : Char} (h : Rfc8259.unescape? e = some c) :
   unfold Rfc8259.unescape? at h
   split at h <;> first | rfl | cases h
 
-/-- A JSON string has no line break. -/
 private theorem chars_noBreak : ∀ {t held : List Char}, Rfc8259.Chars t held → ∀ x ∈ t, breakChar x = false
   | _, _, .nil, _, hx => nomatch hx
   | _, _, @Rfc8259.Chars.plain c _ _ h _ _ rest, x, hx => by
@@ -754,7 +699,6 @@ private theorem inner_str {k : List Char} {key : String} (h : Rfc8259.Str k key)
 
 mutual
 
-/-- In a JSON value, a line break comes only in white space, before a token. -/
 private theorem inner_of_val : ∀ {b : List Char} {v : Value}, Rfc8259.Val b v → Inner b
   | _, _, .null | _, _, .true | _, _, .false => inner_noBreak (by decide)
   | _, _, .number h => inner_noBreak fun x hx => numChar_break (number_chars h x hx)
@@ -797,7 +741,6 @@ private theorem inner_of_pairs : ∀ {cs : List Char} {ms : List (String × Valu
 
 end
 
-/-- After each line break, no marker starts. -/
 private def Clean : List Char → Prop
   | [] => True
   | x :: r => (breakChar x = true → marker r = false) ∧ Clean r
@@ -832,7 +775,6 @@ private theorem clean_drop {s : List Char} : ∀ {p : List Char}, Clean (p ++ s)
   | [], h => h
   | _ :: _, h => clean_drop (clean_cons_iff.mp h).2
 
-/-- A text in which no line after the first starts with a marker is one document. -/
 private theorem splitDocument_clean (s : List Char) (h : Clean s) : splitDocument s = (s, []) := by
   cases hl : line s with
   | mk l o =>
@@ -859,11 +801,8 @@ private theorem splitDocument_clean (s : List Char) (h : Clean s) : splitDocumen
       simp
 termination_by s.length
 
-/-! ### Flow nodes -/
-
 mutual
 
-/-- A JSON value is a flow node of the same value at indentation 0, before what stops a plain scalar. -/
 private theorem flow_of_val : ∀ {b : List Char} {v : Value}, Rfc8259.Val b v →
     ∀ (inFlow : Bool) (f : List Char), plainRest inFlow f = ([], f) → FlowNode 0 inFlow (b ++ f) v f
   | _, _, .null, inFlow, _, hf => .plain (plain?_word rfl (by cases inFlow <;> decide) hf) rfl
@@ -890,7 +829,6 @@ private theorem flow_of_val : ∀ {b : List Char} {v : Value}, Rfc8259.Val b v �
     rw [sep_ws_lead ha ((lead_of_pairs hm).append _)]
     exact flowPairs_of_pairs hm _ f hb
 
-/-- The elements of a JSON array are the entries of a flow sequence, before its `]`. -/
 private theorem entries_of_elements : ∀ {cs : List Char} {vs : List Value}, Rfc8259.Elements cs vs →
     ∀ (w f : List Char), Rfc8259.Ws w → FlowEntries 0 (cs ++ (w ++ ']' :: f)) vs f
   | _, _, .last h, w, _, hw =>
@@ -902,7 +840,6 @@ private theorem entries_of_elements : ∀ {cs : List Char} {vs : List Value}, Rf
     rw [sep_ws_lead hb ((lead_of_elements hr).append _)]
     exact entries_of_elements hr w f hw
 
-/-- The members of a JSON object are the entries of a flow mapping, before its `}`. -/
 private theorem flowPairs_of_pairs : ∀ {cs : List Char} {ms : List (String × Value)}, Rfc8259.Pairs cs ms →
     ∀ (w f : List Char), Rfc8259.Ws w → FlowPairs 0 (cs ++ (w ++ '}' :: f)) ms f
   | _, _, .last hk ha hb hv, w, f, hw => by
@@ -924,10 +861,6 @@ private theorem flowPairs_of_pairs : ∀ {cs : List Char} {ms : List (String × 
 
 end
 
-/-! ### Texts -/
-
-/-- A JSON text is a YAML text that holds the same value: after the blank lines of the white space before it, its
-value is a flow node at the top. -/
 theorem text_of_strict {cs : List Char} {v : Value} (h : Rfc8259.Strict cs v) : Text cs v := by
   obtain ⟨a, b, c, rfl, ha, hb, hc⟩ := h
   obtain ⟨y, r, hbr, hy1, hy2, hy3, -, hy5, -⟩ := lead_of_val hb
@@ -969,12 +902,10 @@ theorem text_of_strict {cs : List Char} {v : Value} (h : Rfc8259.Strict cs v) : 
     · rw [commentLines_ws w hww, commentLines_nil]
     · exact .done
 
-/-- Every text that ExactJSON reads as JSON is a YAML text that holds the same value. -/
 theorem holds_of_json {b : ByteArray} {v : Value} (h : ExactJSON.Holds b v) : Holds b v := by
   obtain ⟨s, hs, ht⟩ := h
   exact ⟨s, hs, text_of_strict (Rfc8259.text_iff_strict.mp ht)⟩
 
-/-- The reader reads every text that ExactJSON reads, as the same value. -/
 theorem read_json (maxDepth : Nat) (b : ByteArray) (v : Value) (h : readSpec maxDepth b = .ok v) :
     read maxDepth b = .ok v :=
   have hj := readSpec_ok.mp h

@@ -4,17 +4,6 @@ public import ExactJSON.TOML.Grammar
 public import Solution.ExactJSON.TextReader
 public import ExactJSON.CalendarLaws
 
-/-!
-The lexical functions that the reader runs, over the positions of a text (`ExactJSON.TextReader`). Each reads, from a
-position, what a function of `ExactTOML.Grammar` reads from the rest of the text there, and gives the position after it:
-mapped to rests, it is that function (`stringAt?_rest`, `scalarAt?_rest`, and the like). Each runs in time linear in
-what it reads, or about so for the digits of a number, without deep recursion, and builds only what it gives: a string
-or a key as a `String`, and a number's value from its digits, pushed one at a time in a `DigitAcc` (`decimalAt?_rest`,
-`baseValue_acc`); of a fraction of a second, only the nine digits that count (`nanoseconds_take`). Then what the
-grammar's functions leave is shorter than what they read, which the reader of lists of `ExactTOML.Model` needs, and so
-each function here gives a position no earlier than where it starts.
--/
-
 @[expose] public section
 
 namespace ExactJSON.TOML
@@ -23,16 +12,12 @@ open String
 
 variable {s : Slice}
 
-/-! ### White space, newlines and comments -/
-
-/-- `ws` at `p`: the position after the white space there. -/
 def wsAt (p : s.Pos) : s.Pos := dropWhileAt wschar p
 
 theorem wsAt_rest (p : s.Pos) : (wsAt p).rest = ws p.rest := dropWhileAt_rest wschar p
 
 theorem le_wsAt (p : s.Pos) : p ≤ wsAt p := le_dropWhileAt wschar p
 
-/-- `newline?` at `p`. -/
 @[inline] def newlineAt? (p : s.Pos) : Option s.Pos :=
   match next? p with
   | some (c, q) =>
@@ -72,7 +57,6 @@ theorem lt_of_newlineAt? {p q : s.Pos} (h : newlineAt? p = some q) : p < q := by
   rw [lt_iff_length]
   exact newline?_length e.symm
 
-/-- `comment?` at `p`. -/
 @[inline] def commentAt? (p : s.Pos) : Option s.Pos :=
   match next? p with
   | some (c, q) => if c = '#' then some (dropWhileAt nonEol q) else none
@@ -102,7 +86,6 @@ theorem commentAt?_getD (p : s.Pos) : ((commentAt? p).getD p).rest = (comment? p
   rw [← commentAt?_rest]
   cases commentAt? p <;> rfl
 
-/-- `endOfLine?` at `p`. -/
 def endOfLineAt? (p : s.Pos) : Option s.Pos :=
   if (commentAt? (wsAt p)).getD (wsAt p) = s.endPos then some s.endPos
   else newlineAt? ((commentAt? (wsAt p)).getD (wsAt p))
@@ -122,7 +105,6 @@ theorem endOfLineAt?_rest (p : s.Pos) : (endOfLineAt? p).map (·.rest) = endOfLi
       exact absurd (rest_eq_nil.mp e) he
     · exact newlineAt?_rest _
 
-/-- `wscn` at `p`. -/
 def wscnAt (p : s.Pos) : s.Pos :=
   match _h : next? p with
   | some (c, q) =>
@@ -205,7 +187,6 @@ decreasing_by
     | (obtain ⟨u, hu, hr⟩ := Option.bind_eq_some_iff.mp (by assumption : (commentAt? p).bind newlineAt? = some _)
        exact Std.lt_trans (lt_of_commentAt? hu) (lt_of_newlineAt? hr))
 
-/-- The position after the white space and newlines at `p`. -/
 def wsNewlinesAt (p : s.Pos) : s.Pos :=
   match _h : next? p with
   | some (c, q) =>
@@ -266,15 +247,11 @@ theorem newlineAt?_getD (p : s.Pos) : ((newlineAt? p).getD p).rest = (newline? p
   rw [← newlineAt?_rest]
   cases newlineAt? p <;> rfl
 
-/-! ### Strings -/
-
-/-- The character that the hexadecimal digits at `p`, `k` of them, give, and the position after them. -/
 def hexAt? (p : s.Pos) (k : Nat) : Option (Char × s.Pos) :=
   match takeAt p k with
   | some (ds, q) => (codePoint? ds).map (·, q)
   | none => none
 
-/-- The character that the escape after a backslash stands for, at `p`, and the position after it. -/
 def escapeAt? (p : s.Pos) : Option (Char × s.Pos) :=
   match next? p with
   | some (e, q) =>
@@ -490,7 +467,6 @@ theorem consText_push (c : Char) (o : Option (List Char × List Char)) (acc : St
     (consText c o).map (fun x => (acc.toList ++ x.1, x.2)) = o.map (fun x => ((acc.push c).toList ++ x.1, x.2)) := by
   cases o <;> simp [consText, String.toList_push]
 
-/-- `basicString?` at `p`, after the text `acc`. -/
 def basicAt (p : s.Pos) (acc : String) : Option (String × s.Pos) :=
   match _h : next? p with
   | some (c, q) =>
@@ -540,7 +516,6 @@ decreasing_by
     | exact lt_of_next? (by assumption)
     | exact Std.lt_trans (lt_of_next? (by assumption)) (lt_of_escapeAt? (by assumption))
 
-/-- `literalString?` at `p`, after the text `acc`. -/
 def literalAt (p : s.Pos) (acc : String) : Option (String × s.Pos) :=
   match _h : next? p with
   | some (c, q) => if c = '\'' then some (acc, q) else if literalChar c then literalAt q (acc.push c) else none
@@ -569,8 +544,6 @@ theorem literalAt_rest (p : s.Pos) (acc : String) :
 termination_by p
 decreasing_by exact lt_of_next? (by assumption)
 
-/-- What closes a multi-line string at `q`, after a first delimiter `d`: two more, then up to two more, which are in
-its text; that text, and the position after them. -/
 def closeAt? (d : Char) (q : s.Pos) : Option (String × s.Pos) :=
   match matchAt? q [d, d] with
   | some r =>
@@ -648,7 +621,6 @@ theorem mlLiteralBody?_close_none {q : s.Pos} (h : closeAt? '\'' q = none) :
     (fun r _ e => h' _ (by rw [e])) (by simp) (by simp)]
   rfl
 
-/-- `mlBasicBody?` at `p`, after the text `acc`. -/
 def mlBasicAt (p : s.Pos) (acc : String) : Option (String × s.Pos) :=
   match _h : next? p with
   | some (c, q) =>
@@ -755,7 +727,6 @@ decreasing_by
     | exact Std.lt_of_lt_of_le (Std.lt_trans (Std.lt_of_lt_of_le (lt_of_next? (by assumption)) (le_wsAt _))
         (lt_of_newlineAt? (by assumption))) (le_wsNewlinesAt _)
 
-/-- `mlLiteralBody?` at `p`, after the text `acc`. -/
 def mlLiteralAt (p : s.Pos) (acc : String) : Option (String × s.Pos) :=
   match _h : next? p with
   | some (c, q) =>
@@ -831,7 +802,6 @@ decreasing_by
 theorem map_nil_append (o : Option (List Char × List Char)) : o.map (fun x => ([] ++ x.1, x.2)) = o := by
   cases o <;> rfl
 
-/-- `string?` at `p`. -/
 def stringAt? (p : s.Pos) : Option (String × s.Pos) :=
   match next? p with
   | some (c, q) =>
@@ -878,9 +848,6 @@ theorem stringAt?_rest (p : s.Pos) : (stringAt? p).map (fun x => (x.1.toList, x.
     rw [next?_none.mp h]
     rfl
 
-/-! ### Keys -/
-
-/-- `simpleKey?` at `p`. -/
 def simpleKeyAt? (p : s.Pos) : Option (String × s.Pos) :=
   match next? p with
   | some (c, q) =>
@@ -933,16 +900,11 @@ theorem simpleKeyAt?_rest (p : s.Pos) : (simpleKeyAt? p).map (fun x => (x.1, x.2
     rw [next?_none.mp h]
     rfl
 
-/-! ### Numbers -/
-
-/-- The digits `ds` after those of `a`, as digits in base `b` of the values that `val` gives them. -/
 abbrev pushAll (val : Char → Nat) (b : Nat) (ds : List Char) (a : DigitAcc) : DigitAcc :=
   ds.foldl (fun a c => a.push b (val c)) a
 
 theorem pushAll_digits (ds : List Char) : pushAll DigitAcc.digitValue 10 ds .empty = DigitAcc.ofDigits ds := rfl
 
-/-- `moreDigits ok` at `p`: its digits after those of `a`, as digits in base `b` of the values that `val` gives them,
-and the position after them. -/
 def digitsLoopAt (ok : Char → Bool) (val : Char → Nat) (b : Nat) (p : s.Pos) (a : DigitAcc) : DigitAcc × s.Pos :=
   match _h : next? p with
   | some (c, q) =>
@@ -991,8 +953,6 @@ decreasing_by
     | exact lt_of_next? (by assumption)
     | exact Std.lt_trans (lt_of_next? (by assumption)) (lt_of_next? (by assumption))
 
-/-- `digits? ok` at `p`: its digits after those of `a`, as digits in base `b` of the values that `val` gives them,
-and the position after them. -/
 @[inline] def digitsAt? (ok : Char → Bool) (val : Char → Nat) (b : Nat) (a : DigitAcc) (p : s.Pos) :
     Option (DigitAcc × s.Pos) :=
   match next? p with
@@ -1018,7 +978,6 @@ theorem digitsAt?_rest {ok : Char → Bool} (hu : ok '_' = false) (val : Char �
     rw [next?_none.mp h]
     rfl
 
-/-- What the digits that `x` and `y` map to the same rests, by `f` and `g`, give mapped by `k`. -/
 theorem map_congr {α β γ δ : Type} {x : Option α} {y : Option β} {f : α → γ} {g : β → γ} (e : x.map f = y.map g)
     (k : γ → δ) : x.map (k ∘ f) = y.map (k ∘ g) := by
   rw [← Option.map_map, e, Option.map_map]
@@ -1028,7 +987,6 @@ theorem baseValue_acc (base : Nat) (ds : List Char) :
   rw [pushAll, DigitAcc.value_foldl, DigitAcc.value_empty]
   rfl
 
-/-- The integer that the digits of a base `base` at `p`, by `ok`, write, and the position after them. -/
 def baseDigitsAt? (ok : Char → Bool) (base : Nat) (p : s.Pos) : Option (Value × s.Pos) :=
   (digitsAt? ok DigitAcc.hexValue base .empty p).map fun x => (.integer (x.1.value base), x.2)
 
@@ -1040,7 +998,6 @@ theorem baseDigitsAt?_rest {ok : Char → Bool} (hu : ok '_' = false) (base : Na
   rw [baseDigitsAt?, Option.map_map]
   exact e
 
-/-- `prefixed?` at `p`. -/
 @[inline] def prefixedAt? (p : s.Pos) : Option (Value × s.Pos) :=
   match matchAt? p ['0', 'x'] with
   | some r => baseDigitsAt? (fun c => (Rfc8259.hexValue? c).isSome) 16 r
@@ -1073,7 +1030,6 @@ theorem prefixedAt?_rest (p : s.Pos) : (prefixedAt? p).map (fun x => (x.1, x.2.r
           (fun r e => matchAt?_none.mp hb r e)]
         rfl
 
-/-- `sign` at `p`. -/
 @[inline] def signAt (p : s.Pos) : Bool × s.Pos :=
   match next? p with
   | some (c, q) => if c = '-' then (true, q) else if c = '+' then (false, q) else (false, p)
@@ -1103,7 +1059,6 @@ theorem signAt_fst (p : s.Pos) : (signAt p).1 = (sign p.rest).1 := by
 theorem signAt_snd (p : s.Pos) : (signAt p).2.rest = (sign p.rest).2 := by
   rw [← signAt_rest]
 
-/-- `unsignedDec?` at `p`: its digits, pushed. -/
 @[inline] def unsignedDecAt? (p : s.Pos) : Option (DigitAcc × s.Pos) :=
   match next? p with
   | some (c, q) =>
@@ -1137,8 +1092,6 @@ theorem unsignedDecAt?_rest (p : s.Pos) :
     rw [next?_none.mp h]
     rfl
 
-/-- The fraction of a decimal at `p` ([frac]), if there is one: its digits pushed after those of `a`, how many they
-are, and the position after it. -/
 @[inline] def fractionAt? (a : DigitAcc) (p : s.Pos) : Option (DigitAcc × Option Nat × s.Pos) :=
   match next? p with
   | some (c, t) =>
@@ -1166,7 +1119,6 @@ theorem fractionAt?_other {a : DigitAcc} {p : s.Pos} (h : ∀ t, p.rest = '.' ::
     rfl
   · rfl
 
-/-- The exponent of a decimal at `p` ([exp]), if there is one: its value, and the position after it. -/
 @[inline] def exponentAt? (p : s.Pos) : Option (Option Int × s.Pos) :=
   match next? p with
   | some (e, t) =>
@@ -1202,14 +1154,12 @@ theorem exponentAt?_nil {p : s.Pos} (h : p.rest = []) :
   rw [exponentAt?, next?_none.mpr h]
   simp [h]
 
-/-- `decimal?` at `p`. -/
 def decimalAt? (p : s.Pos) : Option (Value × s.Pos) := do
   let (a, r) ← unsignedDecAt? (signAt p).2
   let (a, fraction, r) ← fractionAt? a r
   let (exponent, r) ← exponentAt? r
   return (numberOfAcc (signAt p).1 a fraction exponent, r)
 
-/-- Binding options that map to the same thing, by `h` and `h'`, to functions that agree on what does. -/
 theorem bind_sim {α α' β γ δ : Type} {o : Option α} {o' : Option α'} {h : α → γ} {h' : α' → γ}
     (e : o.map h = o'.map h') {f : α → Option β} {g : β → δ} {f' : α' → Option δ}
     (hf : ∀ a a', h a = h' a' → (f a).map g = f' a') : (o.bind f).map g = o'.bind f' := by
@@ -1283,9 +1233,6 @@ theorem decimalAt?_rest (p : s.Pos) : (decimalAt? p).map (fun x => (x.1, x.2.res
       obtain ⟨rfl, rfl, rfl⟩ := e₂
       exact hk fraction r₂
 
-/-! ### Dates and times -/
-
-/-- `LocalDate.read?` at `p`. -/
 @[inline] def localDateAt? (p : s.Pos) : Option (LocalDate × s.Pos) :=
   if anyAt (· == '-') (dropAt p 4) then
     match takeAt p 10 with
@@ -1320,13 +1267,11 @@ theorem localDateAt?_rest (p : s.Pos) :
     rw [LocalDate.read?.eq_2 _ (fun _ _ _ _ _ _ _ _ _ e => by rw [e] at this; simp at this; omega)]
     rfl
 
-/-- Only the first nine digits of a fraction of a second count. -/
 theorem nanoseconds_take (l : List Char) : Calendar.nanoseconds (l.take 9) = Calendar.nanoseconds l := by
   unfold Calendar.nanoseconds
   rw [List.take_append, List.take_append, List.take_take, List.length_take, Nat.min_self,
     show 9 - min 9 l.length = 9 - l.length by omega]
 
-/-- `Calendar.seconds` at `p`: the fraction's first nine digits, and the position after all of them. -/
 def secondsAt (p : s.Pos) : Nat × Nat × s.Pos :=
   match takeAt p 3 with
   | some (cs, r) =>
@@ -1404,7 +1349,6 @@ theorem secondsAt_snd_fst (p : s.Pos) : (secondsAt p).2.1 = (Calendar.seconds p.
 theorem secondsAt_snd_snd (p : s.Pos) : (secondsAt p).2.2.rest = (Calendar.seconds p.rest).2.2 := by
   rw [← secondsAt_rest]
 
-/-- `LocalTime.read?` at `p`. -/
 @[inline] def localTimeAt? (p : s.Pos) : Option (LocalTime × s.Pos) :=
   if anyAt (· == ':') (dropAt p 2) then
     match takeAt p 5 with
@@ -1451,7 +1395,6 @@ theorem localTimeAt?_rest (p : s.Pos) :
     rw [LocalTime.read?.eq_2 _ (fun _ _ _ _ _ e => by rw [e] at this; simp only [List.length_cons] at this; omega)]
     rfl
 
-/-- `Calendar.offset?` at `p`. -/
 def offsetAt? (p : s.Pos) : Option (Int × s.Pos) :=
   match next? p with
   | some (c, q) =>
@@ -1521,7 +1464,6 @@ theorem offsetAt?_rest (p : s.Pos) :
     rw [next?_none.mp h]
     rfl
 
-/-- `DateTime.read?` at `p`. -/
 def dateTimeAt? (p : s.Pos) : Option (DateTime × s.Pos) :=
   match localDateAt? p with
   | some (d, q) =>
@@ -1572,9 +1514,6 @@ theorem dateTimeAt?_rest (p : s.Pos) :
           simp only [Option.map_some]
           split <;> rfl
 
-/-! ### Scalars -/
-
-/-- `scalar?` at `p`. -/
 def scalarAt? (p : s.Pos) : Option (Value × s.Pos) :=
   match stringAt? p with
   | some (t, r) => some (.string t, r)
@@ -1616,8 +1555,6 @@ theorem scalarAt?_rest (p : s.Pos) : (scalarAt? p).map (fun x => (x.1, x.2.rest)
         | none =>
           simp only [Option.map_none]
           rw [Option.map_or, prefixedAt?_rest, decimalAt?_rest]
-
-/-! ### What the grammar's functions leave is shorter than what they read -/
 
 theorem consText_eq_some {c : Char} {o : Option (List Char × List Char)} {t r : List Char}
     (h : consText c o = some (t, r)) : ∃ t', o = some (t', r) ∧ t = c :: t' := by
@@ -1878,8 +1815,6 @@ theorem endOfLine?_length_le {s r : List Char} (h : endOfLine? s = some r) : r.l
   · omega
   · cases h
     exact Nat.le_refl _
-
-/-! ### Where the functions leave the text -/
 
 theorem le_wscnAt (p : s.Pos) : p ≤ wscnAt p := by
   rw [le_iff_length, wscnAt_rest]

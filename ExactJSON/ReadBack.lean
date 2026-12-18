@@ -4,7 +4,6 @@ public import ExactJSON.Shortest
 public import ExactJSON.FloatBits
 public import ExactJSON.Normalize
 
-
 public section
 
 namespace ExactJSON

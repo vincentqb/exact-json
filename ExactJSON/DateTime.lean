@@ -7,7 +7,6 @@ public import ExactJSON.Calendar
 
 namespace ExactJSON
 
-/-- The date or time that `DateTime.read?` reads from all of `s`, when `s` is its text. -/
 def DateTime.parse? (s : String) : Option DateTime :=
   match DateTime.read? s.toList with
   | some (d, []) => if d.text = s then some d else none
