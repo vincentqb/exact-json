@@ -8,7 +8,7 @@ package «exactjson» where
 
 meta if (get_config? challenge).isSome then do
   require software_challenge from git "https://github.com/vincentqb/lean-software-challenge" @
-    "e658e4025271e37e188382cf2cdf7fec4d29a25d"
+    "9d5945c6d3e2c5fa6e63e81f306cb3a8a99c0754"
 
   @[default_target]
   lean_lib «Challenge» where
