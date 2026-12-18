@@ -1,6 +1,6 @@
 module
 
-public import Solution
+public import ExactJSON.Solution
 
 public section
 

@@ -1,7 +1,7 @@
 module
 
 import ExactJSON
-import Solution
+import ExactJSON.Solution
 meta import ExactJSON
 
 open ExactJSON

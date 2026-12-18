@@ -1,8 +1,8 @@
 module
 
 import ExactJSON
-import Solution.ExactJSON.FramingLaws
-import Solution.ExactJSON.TypedLaws
+import ExactJSON.Solution.FramingLaws
+import ExactJSON.Solution.TypedLaws
 meta import ExactJSON
 
 open ExactJSON

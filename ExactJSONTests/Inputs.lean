@@ -1,8 +1,8 @@
 module
 
-public import Solution
+public import ExactJSON.Solution
 import ExactJSONTests.Lines
-meta import Solution
+meta import ExactJSON.Solution
 meta import ExactJSONTests.Lines
 
 public section

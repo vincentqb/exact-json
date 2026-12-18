@@ -1,9 +1,9 @@
 module
 
-public import Solution
+public import ExactJSON.Solution
 public import ExactJSONTests.Common
 public import ExactJSONTests.Random
-meta import Solution
+meta import ExactJSON.Solution
 meta import ExactJSONTests.Common
 meta import ExactJSONTests.Random
 

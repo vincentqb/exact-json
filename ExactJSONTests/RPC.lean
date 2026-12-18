@@ -1,9 +1,9 @@
 module
 
 public import ExactJSON.RPC.Demo
-public import Solution
+public import ExactJSON.Solution
 meta import ExactJSON.RPC.Demo
-meta import Solution
+meta import ExactJSON.Solution
 
 open ExactJSON ExactJSON.RPC ExactJSON.RPC.Demo
 

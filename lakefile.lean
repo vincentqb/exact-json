@@ -6,26 +6,28 @@ package «exactjson» where
   testDriver := "test"
   lintDriver := if (get_config? challenge).isSome then "software_challenge/lint" else ""
 
+@[default_target]
+lean_lib «ExactJSON»
+
+lean_lib «Solution» where
+  roots := #[`ExactJSON.Solution]
+  globs := #[.andSubmodules `ExactJSON.Solution]
+
+lean_lib «ExactJSONTests» where
+  globs := #[.submodules `ExactJSONTests]
+
 meta if (get_config? challenge).isSome then do
   require software_challenge from git "https://github.com/vincentqb/lean-software-challenge" @
     "df6f8eff88956b006531a0e759aa99a01f599be7"
 
   @[default_target]
   lean_lib «Challenge» where
+    roots := #[`ExactJSON.Challenge]
     leanOptions := #[⟨`warn.sorry, false⟩]
 
 @[default_target]
-lean_lib «ExactJSON»
-
-lean_lib «Solution» where
-  globs := #[.andSubmodules `Solution]
-
-lean_lib «ExactJSONTests» where
-  globs := #[.submodules `ExactJSONTests]
-
-@[default_target]
 lean_exe «exactjson» where
-  root := `Main
+  root := `ExactJSON.Main
 
 script test do
   let pkg ← getRootPackage

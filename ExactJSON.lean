@@ -13,4 +13,4 @@ public import ExactJSON.TOML.Grammar
 public import ExactJSON.RPC.Spec
 public import ExactJSON.Patch.Spec
 public import ExactJSON.CLI.Spec
-public import Solution
+public import ExactJSON.Solution

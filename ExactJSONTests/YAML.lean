@@ -1,9 +1,9 @@
 module
 
-public import Solution
+public import ExactJSON.Solution
 public import ExactJSON.ShapesDerived
 public import ExactJSONTests.Common
-meta import Solution
+meta import ExactJSON.Solution
 meta import ExactJSON.ShapesDerived
 meta import ExactJSONTests.Common
 
