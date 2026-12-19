@@ -232,10 +232,10 @@ def closeTable (st : State) : Option State :=
     some (deliver { st with budget := st.budget + 1, frames := fs } (.table (tableOfReversed ms)))
   | _ => none
 
-def openFrame (st : State) (f : Frame) (m : Mode) : Option State :=
+@[inline] def openFrame (st : State) (f : Frame) (m : Mode) : Option State :=
   if 0 < st.budget then some { st with budget := st.budget - 1, frames := f :: st.frames, mode := m } else none
 
-def startValue (st : State) (c : Char) : Option State :=
+@[inline] def startValue (st : State) (c : Char) : Option State :=
   if c = 'n' then some { st with mode := .literal .null 1 }
   else if c = 't' then some { st with mode := .literal .true 1 }
   else if c = 'f' then some { st with mode := .literal .false 1 }
@@ -244,7 +244,7 @@ def startValue (st : State) (c : Char) : Option State :=
   else if c = '{' then openFrame st (.table [] {} "") .key
   else (numStart c).map fun n => { st with mode := .number n }
 
-def stepValue (st : State) (c : Char) : Option State :=
+@[inline] def stepValue (st : State) (c : Char) : Option State :=
   if gap c then some st
   else if c = ']' then
     match st.frames with
@@ -252,7 +252,7 @@ def stepValue (st : State) (c : Char) : Option State :=
     | _ => none
   else startValue st c
 
-def stepKey (st : State) (c : Char) : Option State :=
+@[inline] def stepKey (st : State) (c : Char) : Option State :=
   if gap c then some st
   else if c = '"' then some { st with mode := .string true "" .none }
   else if c = '}' then
@@ -261,10 +261,10 @@ def stepKey (st : State) (c : Char) : Option State :=
     | _ => none
   else none
 
-def stepColon (st : State) (c : Char) : Option State :=
+@[inline] def stepColon (st : State) (c : Char) : Option State :=
   if gap c then some st else if c = ':' then some { st with mode := .value } else none
 
-def stepAfter (st : State) (c : Char) : Option State :=
+@[inline] def stepAfter (st : State) (c : Char) : Option State :=
   if gap c then some st
   else
     match st.frames with
@@ -272,7 +272,7 @@ def stepAfter (st : State) (c : Char) : Option State :=
     | .array _ :: _ => if c = ',' then some { st with mode := .value } else if c = ']' then closeArray st else none
     | .table _ _ _ :: _ => if c = ',' then some { st with mode := .key } else if c = '}' then closeTable st else none
 
-def stepLiteral (st : State) (w : Word) (k : Nat) (c : Char) : Option State :=
+@[inline] def stepLiteral (st : State) (w : Word) (k : Nat) (c : Char) : Option State :=
   match w.chars[k]? with
   | some r =>
     if c = r then
@@ -280,30 +280,30 @@ def stepLiteral (st : State) (w : Word) (k : Nat) (c : Char) : Option State :=
     else none
   | none => none
 
-def closeKey (st : State) (s : String) : Option State :=
+@[inline] def closeKey (st : State) (s : String) : Option State :=
   match st.frames with
   | .table ms keys _ :: fs =>
     (addKey keys s).map fun keys' => { st with frames := .table ms keys' s :: fs, mode := .colon }
   | _ => none
 
-def closeString (st : State) (key : Bool) (held : String) : Option State :=
+@[inline] def closeString (st : State) (key : Bool) (held : String) : Option State :=
   if key then closeKey st held else some (deliver st (.string held))
 
-def strStep (st : State) (key : Bool) (held : String) (e : Escape) (c : Char) : Option State :=
+@[inline] def strStep (st : State) (key : Bool) (held : String) (e : Escape) (c : Char) : Option State :=
   let st := { st with mode := .value }
   (strChar held e c).map fun p => { st with mode := .string key p.1 p.2 }
 
-def stepString (st : State) (key : Bool) (held : String) (e : Escape) (c : Char) : Option State :=
+@[inline] def stepString (st : State) (key : Bool) (held : String) (e : Escape) (c : Char) : Option State :=
   match e with
   | .none => if c = '"' then closeString st key held else strStep st key held e c
   | _ => strStep st key held e c
 
-def stepNumber (st : State) (n : Num) (c : Char) : Option State :=
+@[inline] def stepNumber (st : State) (n : Num) (c : Char) : Option State :=
   let st := { st with mode := .value }
   if isNumberChar c then (n.step c).map fun n' => { st with mode := .number n' }
   else n.value?.bind fun v => stepAfter (deliver st v) c
 
-def step (st : State) (c : Char) : Option State :=
+@[inline] def step (st : State) (c : Char) : Option State :=
   match st.mode with
   | .value => stepValue st c
   | .key => stepKey st c
