@@ -212,8 +212,16 @@ def tableOfReversed : List (String × Value) → Members none
         else Members.ofSorted none ((k, v) :: rest).reverse
       | [] => .nil
 
-@[inline] def addKey (keys : Std.TreeSet String compare) (s : String) : Option (Std.TreeSet String compare) :=
+@[inline] def insertKey (keys : Std.TreeSet String compare) (s : String) : Option (Std.TreeSet String compare) :=
   if keys.contains s then none else some (keys.insert s)
+
+@[inline] def addKey (ms : List (String × Value)) (keys : Std.TreeSet String compare) (s : String) :
+    Option (Std.TreeSet String compare) :=
+  if keys.isEmpty then
+    match ms with
+    | [] => some keys
+    | (k, _) :: _ => if k < s then some keys else insertKey (Std.TreeSet.ofList (ms.map (·.1)) compare) s
+  else insertKey keys s
 
 def deliver (st : State) (v : Value) : State :=
   match st.frames with
@@ -283,7 +291,7 @@ def closeTable (st : State) : Option State :=
 @[inline] def closeKey (st : State) (s : String) : Option State :=
   match st.frames with
   | .table ms keys _ :: fs =>
-    (addKey keys s).map fun keys' => { st with frames := .table ms keys' s :: fs, mode := .colon }
+    (addKey ms keys s).map fun keys' => { st with frames := .table ms keys' s :: fs, mode := .colon }
   | _ => none
 
 @[inline] def closeString (st : State) (key : Bool) (held : String) : Option State :=

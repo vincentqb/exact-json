@@ -104,16 +104,103 @@ theorem run_word (st : State) (hm : st.mode = .value) (w : Word) :
   cases w <;> simp [Word.chars, run_cons, step, hm, stepValue, startValue, stepLiteral, Word.value]
 
 @[expose] def KeyMem (keys : Std.TreeSet String compare) (ks : List String) : Prop :=
-  ∀ k, keys.contains k = true ↔ k ∈ ks
+  (∀ k, keys.contains k = true ↔ k ∈ ks) ∨ (keys.isEmpty = true ∧ ks.Pairwise fun a b => b < a)
 
-private theorem keyMem_empty : KeyMem {} [] := by
+private theorem keyMem_empty : KeyMem {} [] :=
+  Or.inl fun k => by simp
+
+private theorem insertKey_some {keys keys' : Std.TreeSet String compare} {ks : List String} {s : String}
+    (h : ∀ k, keys.contains k = true ↔ k ∈ ks) (ha : insertKey keys s = some keys') :
+    s ∉ ks ∧ KeyMem keys' (s :: ks) := by
+  unfold insertKey at ha
+  split at ha
+  · cases ha
+  · rename_i hc
+    cases ha
+    refine ⟨fun hm => hc ((h _).mpr hm), Or.inl fun k => ?_⟩
+    rw [Std.TreeSet.contains_insert, Bool.or_eq_true, h, List.mem_cons, beq_iff_eq, Std.compare_eq_iff_eq, eq_comm]
+
+private theorem insertKey_none {keys : Std.TreeSet String compare} {ks : List String} {s : String}
+    (h : ∀ k, keys.contains k = true ↔ k ∈ ks) (ha : insertKey keys s = none) : s ∈ ks := by
+  unfold insertKey at ha
+  split at ha
+  · exact (h _).mp ‹_›
+  · cases ha
+
+private theorem contains_ofList (ks : List String) :
+    ∀ k, (Std.TreeSet.ofList ks compare).contains k = true ↔ k ∈ ks := by
   intro k
   simp
 
-private theorem keyMem_insert {keys : Std.TreeSet String compare} {ks : List String}
-    (h : KeyMem keys ks) (key : String) : KeyMem (keys.insert key) (key :: ks) := by
-  intro k
-  rw [Std.TreeSet.contains_insert, Bool.or_eq_true, h, List.mem_cons, beq_iff_eq, Std.compare_eq_iff_eq, eq_comm]
+private theorem sorted_fresh {k s : String} {ks : List String} (h : (k :: ks).Pairwise fun a b => b < a)
+    (hk : k < s) : s ∉ k :: ks ∧ (s :: k :: ks).Pairwise fun a b => b < a := by
+  have hall : ∀ x ∈ k :: ks, x < s := by
+    intro x hx
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact hk
+    · exact Std.lt_trans (List.rel_of_pairwise_cons h hx) hk
+  exact ⟨fun hm => Std.lt_irrefl (hall s hm), List.Pairwise.cons hall h⟩
+
+private theorem keyMem_exact {keys : Std.TreeSet String compare} {ks : List String} (hk : KeyMem keys ks)
+    (he : keys.isEmpty = false) : ∀ k, keys.contains k = true ↔ k ∈ ks := by
+  rcases hk with hk | hk
+  · exact hk
+  · rw [hk.1] at he
+    cases he
+
+private theorem keyMem_sorted {keys : Std.TreeSet String compare} {ks : List String} (hk : KeyMem keys ks)
+    (he : keys.isEmpty = true) : ks.Pairwise fun a b => b < a := by
+  rcases hk with hk | hk
+  · have : ks = [] := List.eq_nil_iff_forall_not_mem.mpr fun x hx => by
+      rw [← hk, Std.TreeSet.contains_of_isEmpty he] at hx
+      cases hx
+    rw [this]
+    exact List.Pairwise.nil
+  · exact hk.2
+
+private theorem addKey_some {ms : List (String × Value)} {keys keys' : Std.TreeSet String compare} {s : String}
+    (hk : KeyMem keys (ms.map (·.1))) (ha : addKey ms keys s = some keys') :
+    s ∉ ms.map (·.1) ∧ KeyMem keys' (s :: ms.map (·.1)) := by
+  unfold addKey at ha
+  split at ha
+  · rename_i he
+    have hp := keyMem_sorted hk he
+    cases ms with
+    | nil =>
+      cases ha
+      exact ⟨List.not_mem_nil, Or.inr ⟨he, List.pairwise_singleton _ _⟩⟩
+    | cons p rest =>
+      obtain ⟨k, v⟩ := p
+      simp only at ha
+      split at ha
+      · rename_i hks
+        cases ha
+        exact ⟨(sorted_fresh hp hks).1, Or.inr ⟨he, (sorted_fresh hp hks).2⟩⟩
+      · exact insertKey_some (contains_ofList _) ha
+  · rename_i he
+    exact insertKey_some (keyMem_exact hk (Bool.eq_false_iff.mpr he)) ha
+
+private theorem addKey_none {ms : List (String × Value)} {keys : Std.TreeSet String compare} {s : String}
+    (hk : KeyMem keys (ms.map (·.1))) (ha : addKey ms keys s = none) : s ∈ ms.map (·.1) := by
+  unfold addKey at ha
+  split at ha
+  · cases ms with
+    | nil => cases ha
+    | cons p rest =>
+      obtain ⟨k, v⟩ := p
+      simp only at ha
+      split at ha
+      · cases ha
+      · exact insertKey_none (contains_ofList _) ha
+  · rename_i he
+    exact insertKey_none (keyMem_exact hk (Bool.eq_false_iff.mpr he)) ha
+
+private theorem addKey_fresh {ms : List (String × Value)} {keys : Std.TreeSet String compare} {s : String}
+    (hk : KeyMem keys (ms.map (·.1))) (hs : s ∉ ms.map (·.1)) :
+    ∃ keys', addKey ms keys s = some keys' ∧ KeyMem keys' (s :: ms.map (·.1)) := by
+  cases h : addKey ms keys s with
+  | none => exact absurd (addKey_none hk h) hs
+  | some keys' => exact ⟨keys', rfl, (addKey_some hk h).2⟩
 
 private theorem hexValue_lt {c : Char} {h : Nat} (hh : hexValue? c = some h) : h < 16 := by
   unfold hexValue? at hh
@@ -244,13 +331,10 @@ private theorem key_run {st : State} {k : List Char} {key : String} (h : Str k k
     ∃ keys', run st k = some { st with frames := .table ms keys' key :: fs, mode := .colon } ∧
       KeyMem keys' (key :: ms.map (·.1)) := by
   obtain ⟨t, held, rfl, ht, rfl⟩ := h
-  refine ⟨keys.insert (String.ofList held), ?_, keyMem_insert hkeys _⟩
+  obtain ⟨keys', ha, hk'⟩ := addKey_fresh hkeys hk
+  refine ⟨keys', ?_, hk'⟩
   rw [List.cons_append, run_cons, quote_key hm, Option.bind_some, run_append, chars_run ht _ true ""]
-  have hk' : String.ofList held ∉ keys := by
-    rw [Std.TreeSet.mem_iff_contains]
-    intro hc
-    exact hk ((hkeys _).mp hc)
-  simp [run_cons, step, stepString, strStep, closeString, closeKey, hf, addKey, hk']
+  simp [run_cons, step, stepString, strStep, closeString, closeKey, hf, ha]
 
 private theorem not_number {c : Char} (h : isNumberChar c = false) :
     c.isDigit = false ∧ c ≠ '.' ∧ c ≠ 'e' ∧ c ≠ 'E' ∧ c ≠ '+' ∧ c ≠ '-' := by
@@ -1278,16 +1362,6 @@ private theorem str_close {tok : List Char} {held : String} (h : StrPre tok held
     Str ('"' :: tok ++ ['"']) held :=
   ⟨tok, held.toList, rfl, h, String.ofList_toList.symm⟩
 
-private theorem key_close {ms : List (String × Value)} {keys keys' : Std.TreeSet String compare} {held : String}
-    (hk : KeyMem keys (ms.map (·.1))) (ha : addKey keys held = some keys') :
-    held ∉ ms.map (·.1) ∧ KeyMem keys' (held :: ms.map (·.1)) := by
-  simp only [addKey] at ha
-  split at ha
-  · cases ha
-  · rename_i hc
-    cases ha
-    exact ⟨fun hm => hc ((hk _).mpr hm), keyMem_insert hk _⟩
-
 private theorem numPre_start {c : Char} {n : Num} (h : numStart c = some n) : NumPre [c] n := by
   simp only [numStart] at h
   split at h
@@ -1787,7 +1861,7 @@ private theorem string_inv {cs : List Char} {b : Nat} {fs : List Frame} {r : Opt
           obtain ⟨pre, t₀, tok, rfl, ho, hok, hk, hkp, hp⟩ := h
           simp only [closeString, ite_true, closeKey, Option.map_eq_some_iff] at hs
           obtain ⟨keys', ha, rfl⟩ := hs
-          obtain ⟨hf, hk'⟩ := key_close hk ha
+          obtain ⟨hf, hk'⟩ := addKey_some hk ha
           exact ⟨pre, t₀ ++ ('"' :: tok ++ ['"']), by simp, ho, hok, hf, hk', t₀, '"' :: tok ++ ['"'], [],
             by simp, hkp, str_close hp, gap_nil⟩
     · rename_i hc
@@ -2174,20 +2248,13 @@ private theorem key_complete {b : Nat} {ms : List (String × Value)} {keys : Std
   obtain ⟨n, hn⟩ := exists_fresh (ms.map (·.1)) held'.toList
   have he : held' ++ String.ofList (List.replicate n 'a') = String.ofList (held'.toList ++ List.replicate n 'a') :=
     String.toList_inj.mp (by simp)
-  have hc : keys.contains (held' ++ String.ofList (List.replicate n 'a')) = false := by
-    cases hm : keys.contains (held' ++ String.ofList (List.replicate n 'a')) with
-    | false => rfl
-    | true =>
-      have := (hk _).mp hm
-      rw [he] at this
-      exact absurd this hn
+  obtain ⟨keys', ha, -⟩ := addKey_fresh (s := held' ++ String.ofList (List.replicate n 'a')) hk (by rw [he]; exact hn)
   have h1 := run_strRun (b := b) (fs := .table ms keys pk :: fs) (r := r) (key := true)
     (ext := List.replicate n 'a') (fun c hc => by simp at hc; rw [hc.2]; decide) (strRun_plain n held')
-  refine ⟨ext ++ (List.replicate n 'a' ++ ['"']), keys.insert (held' ++ String.ofList (List.replicate n 'a')),
-    held' ++ String.ofList (List.replicate n 'a'), ?_⟩
+  refine ⟨ext ++ (List.replicate n 'a' ++ ['"']), keys', held' ++ String.ofList (List.replicate n 'a'), ?_⟩
   rw [run_append, run_strRun hq hs, Option.bind_some, run_append, h1]
-  simp only [Option.bind_some, run_cons, step, stepString, strStep, ite_true, closeString, closeKey, addKey, hc,
-    Bool.false_eq_true, ite_false, Option.map_some, run_nil]
+  simp only [Option.bind_some, run_cons, step, stepString, strStep, ite_true, closeString, closeKey, ha,
+    Option.map_some, run_nil]
 
 private theorem str_complete {b : Nat} {fs : List Frame} {r : Option Value} {tok : List Char} {held : String}
     {e : Escape} (h : StrPre tok held e) :
