@@ -2311,7 +2311,7 @@ private theorem run_close : ∀ (fs : List Frame) (f : Frame) (b : Nat) (r : Opt
         obtain ⟨v, hv⟩ := ih f'' (b + 1) r
         refine ⟨v, ?_⟩
         rw [List.map_cons, run_cons, hlen]
-        simp only [closer, step, stepAfter, g1, Bool.false_eq_true, ite_false, closeArray]
+        simp only [closer, step, stepAfter, g1, Bool.false_eq_true, ite_false, closeArray, List.reverse_toArray]
         simp only [Char.reduceEq, ite_false, ite_true]
         rw [hd, List.map_cons, ← hc, ← List.map_cons]
         exact hv

@@ -231,7 +231,7 @@ def deliver (st : State) (v : Value) : State :=
 
 def closeArray (st : State) : Option State :=
   match st.frames with
-  | .array items :: fs => some (deliver { st with budget := st.budget + 1, frames := fs } (.array items.reverse.toArray))
+  | .array items :: fs => some (deliver { st with budget := st.budget + 1, frames := fs } (.array items.toArray.reverse))
   | _ => none
 
 def closeTable (st : State) : Option State :=
