@@ -9,7 +9,7 @@ package «exactjson» where
 @[default_target]
 lean_lib «ExactJSON»
 
-lean_lib «Solution» where
+lean_lib «ExactJSONSolution» where
   roots := #[`ExactJSON.Solution]
   globs := #[.andSubmodules `ExactJSON.Solution]
 
@@ -18,10 +18,10 @@ lean_lib «ExactJSONTests» where
 
 meta if (get_config? challenge).isSome then do
   require software_challenge from git "https://github.com/vincentqb/lean-software-challenge" @
-    "98de88f25c31930fbc818f6e3c9b47a9bc1c11bc"
+    "2bc4e0cc0ec9d786c26024e30c9ace9fce2e8e50"
 
   @[default_target]
-  lean_lib «Challenge» where
+  lean_lib «ExactJSONChallenge» where
     roots := #[`ExactJSON.Challenge]
     leanOptions := #[⟨`warn.sorry, false⟩]
 
