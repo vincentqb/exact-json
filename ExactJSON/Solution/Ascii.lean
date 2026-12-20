@@ -27,8 +27,15 @@ theorem flatMap_encode : ∀ {xs : List UInt8}, (∀ x ∈ xs, x.toNat < 0x80) �
       flatMap_encode fun y hy => h y (List.mem_cons_of_mem _ hy)]
     rfl
 
-theorem valid {xs : List UInt8} (h : ∀ x ∈ xs, x.toNat < 0x80) : ByteArray.IsValidUTF8 ⟨⟨xs⟩⟩ :=
-  ⟨xs.map fun x => Char.ofNat x.toNat, by simp only [List.utf8Encode, flatMap_encode h]⟩
+theorem utf8Encode_eq : ∀ m : List Char, m.utf8Encode = (m.flatMap String.utf8EncodeChar).toByteArray
+  | [] => List.utf8Encode_nil
+  | c :: m => by
+    rw [List.utf8Encode_cons, List.utf8Encode_singleton, utf8Encode_eq m, List.flatMap_cons, List.toByteArray_append]
+
+theorem valid {xs : List UInt8} (h : ∀ x ∈ xs, x.toNat < 0x80) : ByteArray.IsValidUTF8 ⟨⟨xs⟩⟩ := by
+  refine ⟨xs.map fun x => Char.ofNat x.toNat, ?_⟩
+  rw [utf8Encode_eq, flatMap_encode h]
+  exact ByteArray.ext List.data_toByteArray.symm
 
 theorem foldl_push {xs : List UInt8} (h : ∀ x ∈ xs, x.toNat < 0x80) (held : String) (v : ByteArray.IsValidUTF8 ⟨⟨xs⟩⟩) :
     xs.foldl (fun s x => s.push (Char.ofNat x.toNat)) held = held ++ String.ofByteArray ⟨⟨xs⟩⟩ v := by
