@@ -18,7 +18,7 @@ lean_lib «ExactJSONTests» where
 
 meta if (get_config? challenge).isSome then do
   require software_challenge from git "https://github.com/vincentqb/lean-software-challenge" @
-    "76533a1bd3dcc8394f2585eea282490f17802ad9"
+    "e513b9bc536a311abb84fce24c65c9cac72a1d3b"
 
   @[default_target]
   lean_lib «ExactJSONChallenge» where
