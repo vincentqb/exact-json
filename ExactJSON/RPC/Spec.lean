@@ -65,6 +65,48 @@ def request? (v : Value) : Option (Option RequestId × String × Value) :=
   | some (.string "2.0"), some (.string method), some params, some id => some (id, method, params)
   | _, _, _, _ => none
 
+def request (id : RequestId) (method : String) (params : Value) : Value :=
+  .tableOf [("id", id.value), ("jsonrpc", .string "2.0"), ("method", .string method), ("params", params)]
+
+def notification (method : String) (params : Value) : Value :=
+  .tableOf [("jsonrpc", .string "2.0"), ("method", .string method), ("params", params)]
+
+def notification? (v : Value) : Option (String × Value) :=
+  match request? v with
+  | some (none, method, params) => some (method, params)
+  | _ => none
+
+def Error.of? (v : Value) : Option Error :=
+  match v.get? "code", v.get? "message" with
+  | some (.integer code), some (.string message) => some { code, message, data? := v.get? "data" }
+  | _, _ => none
+
+def response? (v : Value) : Option (RequestId × Except Error Value) :=
+  match v.get? "jsonrpc", v.get? "method", (v.get? "id").bind RequestId.of?, v.get? "result", v.get? "error" with
+  | some (.string "2.0"), none, some id, some result, none => some (id, .ok result)
+  | some (.string "2.0"), none, some id, none, some error => (Error.of? error).map fun e => (id, .error e)
+  | _, _, _, _, _ => none
+
+inductive Message where
+  | request (id : RequestId) (method : String) (params : Value)
+  | notification (method : String) (params : Value)
+  | response (id : RequestId) (outcome : Except Error Value)
+
+def Message.value : Message → Value
+  | .request id method params => RPC.request id method params
+  | .notification method params => RPC.notification method params
+  | .response id outcome => RPC.response id outcome
+
+def Message.of? (v : Value) : Option Message :=
+  match request? v with
+  | some (some id, method, params) => some (.request id method params)
+  | some (none, method, params) => some (.notification method params)
+  | none => (response? v).map fun r => .response r.1 r.2
+
+def Message.Valid : Message → Prop
+  | .request _ _ params | .notification _ params => params? (some params) = some params
+  | .response .. => True
+
 def call {m : Type → Type} [Monad m] {α : Type} [FromValue α] (handle : α → m (Except Error Value))
     (method : String) (params : Value) : m (Except Error Value) :=
   let c := Value.tableOf [(method, params)]

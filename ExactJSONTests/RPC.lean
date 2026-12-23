@@ -73,6 +73,80 @@ def parseErrorText (offset : Nat) (why : String) : String :=
     "{\"error\":{\"code\":-32700,\"data\":{\"message\":\"the text ends early\",\"offset\":0},\"message\":\"Parse error\"},\
       \"id\":null,\"jsonrpc\":\"2.0\"}", invalidRequestText]
 
+def valueOf (text : String) : Option Value := ((Value.reader 100).run text.toUTF8).toOption
+
+def responseShown : Option (RequestId × Except Error Value) → String
+  | none => "none"
+  | some (id, .ok result) => s!"{id.value.render} ok {result.render}"
+  | some (id, .error e) => s!"{id.value.render} error {e.value.render}"
+
+def responseOf (text : String) : String := responseShown ((valueOf text).bind response?)
+
+def kindOf (text : String) : String :=
+  match (valueOf text).bind Message.of? with
+  | some (.request ..) => "request"
+  | some (.notification ..) => "notification"
+  | some (.response ..) => "response"
+  | none => "none"
+
+def subtraction : Value := .tableOf [("minuend", .integer 42), ("subtrahend", .integer 23)]
+
+#guard (request (.integer 3) "subtract" subtraction).render ==
+  "{\"id\":3,\"jsonrpc\":\"2.0\",\"method\":\"subtract\",\"params\":{\"minuend\":42,\"subtrahend\":23}}"
+#guard (request (.string "a") "get_data" (.table .nil)).render ==
+  "{\"id\":\"a\",\"jsonrpc\":\"2.0\",\"method\":\"get_data\",\"params\":{}}"
+#guard (notification "update" (.tableOf [("values", .array #[.integer 1])])).render ==
+  "{\"jsonrpc\":\"2.0\",\"method\":\"update\",\"params\":{\"values\":[1]}}"
+
+#guard responseOf "{\"jsonrpc\": \"2.0\", \"result\": 19, \"id\": 3}" == "3 ok 19"
+#guard responseOf "{\"id\":\"a\",\"jsonrpc\":\"2.0\",\"result\":null,\"extra\":true}" == "\"a\" ok null"
+#guard responseOf "{\"error\":{\"code\":-32601,\"message\":\"Method not found\"},\"id\":\"1\",\"jsonrpc\":\"2.0\"}" ==
+  "\"1\" error {\"code\":-32601,\"message\":\"Method not found\"}"
+#guard responseOf "{\"error\":{\"code\":-32602,\"data\":[1],\"message\":\"Invalid params\",\"more\":0},\"id\":null,\
+    \"jsonrpc\":\"2.0\"}" == "null error {\"code\":-32602,\"data\":[1],\"message\":\"Invalid params\"}"
+#guard responseOf "{\"error\":{\"code\":1,\"message\":\"m\"},\"id\":1,\"jsonrpc\":\"2.0\",\"result\":2}" == "none"
+#guard responseOf "{\"id\":1,\"jsonrpc\":\"2.0\"}" == "none"
+#guard responseOf "{\"id\":1,\"jsonrpc\":\"2.0\",\"method\":\"m\",\"result\":2}" == "none"
+#guard responseOf "{\"id\":1,\"jsonrpc\":\"1.0\",\"result\":2}" == "none"
+#guard responseOf "{\"id\":[1],\"jsonrpc\":\"2.0\",\"result\":2}" == "none"
+#guard responseOf "{\"jsonrpc\":\"2.0\",\"result\":2}" == "none"
+#guard responseOf "{\"error\":{\"code\":1.5,\"message\":\"m\"},\"id\":1,\"jsonrpc\":\"2.0\"}" == "none"
+#guard responseOf "{\"error\":{\"code\":1},\"id\":1,\"jsonrpc\":\"2.0\"}" == "none"
+#guard responseOf "{\"error\":\"m\",\"id\":1,\"jsonrpc\":\"2.0\"}" == "none"
+#guard responseOf "[]" == "none"
+
+#guard kindOf "{\"jsonrpc\":\"2.0\",\"method\":\"get_data\",\"id\":1}" == "request"
+#guard kindOf "{\"jsonrpc\":\"2.0\",\"method\":\"update\",\"params\":{\"values\":[]}}" == "notification"
+#guard kindOf "{\"jsonrpc\":\"2.0\",\"result\":[],\"id\":1}" == "response"
+#guard kindOf "{\"jsonrpc\":\"2.0\",\"method\":\"m\",\"result\":[],\"id\":1}" == "request"
+#guard kindOf "{\"jsonrpc\":\"2.0\",\"method\":\"m\",\"params\":1,\"id\":1}" == "none"
+#guard kindOf "{\"jsonrpc\":\"2.0\",\"id\":1}" == "none"
+#guard kindOf "[1]" == "none"
+
+#guard (valueOf "{\"jsonrpc\":\"2.0\",\"method\":\"update\",\"params\":[1]}").bind notification? ==
+  some ("update", .array #[.integer 1])
+#guard ((valueOf "{\"jsonrpc\":\"2.0\",\"method\":\"update\",\"id\":1}").bind notification?).isNone
+
+def asked (id : RequestId) (method : String) (params : Value) : String :=
+  match answer (request id method params).render with
+  | none => "no answer"
+  | some line => responseOf line
+
+#guard asked (.integer 7) "subtract" subtraction == "7 ok 19"
+#guard asked (.string "é") "sum" (.tableOf [("values", .array #[.integer 1, .integer 2, .integer 4])]) == "\"é\" ok 7"
+#guard asked .null "get_data" (.table .nil) == "null ok [\"hello\",5]"
+#guard asked (.integer 8) "foobar" (.table .nil) == "8 error {\"code\":-32601,\"message\":\"Method not found\"}"
+#guard answer (notification "update" (.tableOf [("values", .array #[])])).render == none
+
+example : Message.of? (Message.request (.integer 1) "subtract" subtraction).value =
+    some (.request (.integer 1) "subtract" subtraction) := Message.of?_value rfl
+example (id : RequestId) (outcome : Except Error Value) : response? (response id outcome) = some (id, outcome) :=
+  response?_response id outcome
+example (id : RequestId) (params : Value) (h : params? (some params) = some params) :
+    respondTo handle (request id "get_data" params) =
+      (fun r => some (response id r)) <$> call handle "get_data" params :=
+  respondTo_request handle id "get_data" h
+
 def chunksOf (n : Nat) (b : ByteArray) : List ByteArray :=
   (List.range ((b.size + n - 1) / n)).map fun i => b.extract (i * n) ((i + 1) * n)
 

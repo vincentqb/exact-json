@@ -11,6 +11,7 @@ public import ExactJSON.Solution.TOML.ReadLaws
 public import ExactJSON.Solution.TOML.Write
 public import ExactJSON.Solution.TOML.Unique
 public import ExactJSON.Solution.RPC.ServeLaws
+public import ExactJSON.Solution.RPC.MessageLaws
 public import ExactJSON.Solution.Patch.PointerLaws
 public import ExactJSON.Solution.Patch.ReadLaws
 public import ExactJSON.Solution.Patch.DiffLaws
