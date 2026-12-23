@@ -1,7 +1,7 @@
 module
 
 public import ExactJSON.Solution.Patch.PointerLaws
-public import ExactJSON.Solution.Patch.Lookup
+public import ExactJSON.Solution.Lookup
 
 public section
 

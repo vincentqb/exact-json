@@ -1,6 +1,5 @@
 module
 
-public import ExactJSON.Patch.Spec
 public import ExactJSON.ValueLaws
 public import ExactJSON.PartLaws
 

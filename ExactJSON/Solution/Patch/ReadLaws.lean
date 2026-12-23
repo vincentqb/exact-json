@@ -2,7 +2,7 @@ module
 
 public import ExactJSON.Solution.Patch.Read
 public import ExactJSON.Solution.Patch.PointerLaws
-public import ExactJSON.Solution.Patch.Lookup
+public import ExactJSON.Solution.Lookup
 public import ExactJSON.Lawful
 public import ExactJSON.ShapesCodec
 
