@@ -116,15 +116,6 @@ theorem escapeChar_upper {c x : Char} (h : x ∈ (escapeChar c).toList) (hx : x.
       exact List.forall_mem_singleton.mpr (hexChar_lower _ (Nat.mod_lt _ (by decide)))
   · simpa only [Char.toString, String.toList_singleton, List.mem_singleton] using h
 
-theorem stringText_upper {s : String} {x : Char} (h : x ∈ (stringText s).toList) (hx : x.isUpper = true) :
-    x ∈ s.toList := by
-  rw [stringText_toList, List.mem_cons, List.mem_append, List.mem_singleton] at h
-  rcases h with rfl | h | rfl
-  · exact absurd hx (by decide)
-  · obtain ⟨c, hc, hxc⟩ := List.mem_flatMap.mp h
-    exact escapeChar_upper hxc hx ▸ hc
-  · exact absurd hx (by decide)
-
 private theorem cleanChar_of_numberChar {c : Char} (h : Rfc8259.isNumberChar c = true) : CleanChar c := by
   simp only [Rfc8259.isNumberChar, Bool.or_eq_true, beq_iff_eq] at h
   rcases h with ((((h | rfl) | rfl) | rfl) | rfl) | rfl
