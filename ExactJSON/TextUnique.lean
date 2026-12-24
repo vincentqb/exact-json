@@ -49,7 +49,20 @@ def StrictWith (law : List Char → Value → Prop) (order : List (String × Val
 
 def Ascending (ms : List (String × Value)) : Prop := (ms.map (·.1)).Pairwise (· < ·)
 
+def CanonicalNumber (cs : List Char) : Value → Prop
+  | .integer n => ∀ cs' : List Char, Number cs' (.integer n) → cs.length ≤ cs'.length
+  | .decimal d => d.Canonical cs
+  | _ => False
+
 end Rfc8259
+
+structure Value.Canonical (v : Value) (s : String) : Prop where
+  text : Rfc8259.StrictWith Rfc8259.CanonicalNumber Rfc8259.Ascending s.toList v
+  printable : ∀ c ∈ s.toList, mustEscape c = false
+  shortest : ∀ {s' : String}, Rfc8259.Text s'.toList v → (∀ c ∈ s'.toList, mustEscape c = false) →
+    s.utf8ByteSize ≤ s'.utf8ByteSize
+  lower : ∀ {s' : String}, Rfc8259.Text s'.toList v → (∀ c ∈ s'.toList, mustEscape c = false) →
+    s'.utf8ByteSize ≤ s.utf8ByteSize → s.toList.countP Char.isUpper ≤ s'.toList.countP Char.isUpper
 
 end ExactJSON
 
@@ -608,5 +621,41 @@ theorem writeWith_unique (hnum : Spells number)
   have := val_unique m hmax hlower hlaw hb (fun x hx => hp x (by simp [hx])) (by omega) (by omega)
   rw [List.nil_append, List.append_nil]
   exact this
+
+theorem Value.write_canonical (v : Value) : v.Canonical (write v) where
+  text := writeWith_strictWith Decimal.text_spells
+    (fun n cs' h => by
+      rw [String.length_toList]
+      exact integer_shortest h)
+    Decimal.text_canonical v
+  printable := write_no_control v
+  shortest := write_shortest
+  lower := write_upper
+
+private theorem canonicalNumber_eq (cs : List Char) (v : Value) (h : Number cs v) (hc : CanonicalNumber cs v) :
+    cs = (write v).toList := by
+  cases v with
+  | integer n =>
+    rw [Value.text_integer]
+    refine integer_unique h ?_
+    have := hc (toString n).toList (integer_number n)
+    rwa [String.length_toList] at this
+  | decimal d =>
+    rw [Value.text_decimal]
+    exact Decimal.Canonical.eq_text hc
+  | _ => exact hc.elim
+
+theorem Value.Canonical.eq_write {v : Value} {s : String} (h : v.Canonical s) : s = write v := by
+  have ht := (Value.write_canonical v).text.text
+  have hp := write_no_control v
+  have hle := h.shortest ht hp
+  have hup := h.lower ht hp (write_shortest h.text.text h.printable)
+  rw [utf8ByteSize_eq, utf8ByteSize_eq] at hle
+  exact String.toList_inj.mp (writeWith_unique Decimal.text_spells (fun _ _ => Decimal.text_shortest) text_lower
+    utf8Size_ascii (fun c => Nat.lt_of_le_of_lt c.utf8Size_le_four (by decide)) canonicalNumber_eq h.text h.printable
+    hle hup)
+
+theorem Value.canonical_iff {v : Value} {s : String} : v.Canonical s ↔ s = write v :=
+  ⟨Value.Canonical.eq_write, fun h => h ▸ Value.write_canonical v⟩
 
 end ExactJSON
