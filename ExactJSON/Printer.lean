@@ -1,6 +1,7 @@
 module
 
 public import ExactJSON.Canonical
+public import ExactJSON.DecimalText
 
 @[expose] public section
 
@@ -177,30 +178,54 @@ theorem intText_eq (n : Int) : intText n = toString n := by
 def decimalText (d : Decimal) : String :=
   let ds := pushDigits "" d.digits
   let point : Int := ds.length + d.exponent
-  let orZero (t : String) : String := if t.isEmpty then "0" else t
   let sign := if d.negative then "-" else ""
-  if 0 ≤ point ∧ d.exponent ≤ 0 then
-    sign ++ orZero (ds.take point.toNat).copy ++ "." ++ orZero (ds.drop point.toNat).copy
-  else sign ++ ds ++ "e" ++ intText d.exponent
+  let exponent := intText d.exponent
+  let shifted := intText (point - 1)
+  let plain : Int := max point 1 + 1 + max (-d.exponent) 1
+  if plain ≤ ds.length + 1 + exponent.length ∧ plain ≤ ds.length + 2 + shifted.length then
+    let padded := String.ofList (List.replicate (1 - point).toNat '0') ++ ds ++
+      String.ofList (List.replicate (d.exponent + 1).toNat '0')
+    sign ++ (padded.take (max point 1).toNat).copy ++ "." ++ (padded.drop (max point 1).toNat).copy
+  else if exponent.length ≤ 1 + shifted.length then sign ++ ds ++ "e" ++ exponent
+  else sign ++ (ds.take 1).copy ++ "." ++ (ds.drop 1).copy ++ "e" ++ shifted
 
 @[simp] theorem decimalText_eq (d : Decimal) : decimalText d = d.text := by
-  have hz : ∀ t : String, (if t.isEmpty then "0" else t).toList = if t.toList = [] then ['0'] else t.toList := by
-    intro t
-    by_cases h : t = ""
-    · subst h
-      rfl
-    · rw [ite_eq_right (fun e => h (String.isEmpty_iff.mp e)),
-        ite_eq_right (fun e => h (String.toList_eq_nil_iff.mp e))]
+  have hn : (pushDigits "" d.digits).length = d.digitChars.length := by
+    rw [← String.length_toList, pushDigits_toList]
+    rfl
+  have hds : (pushDigits "" d.digits).toList = d.digitChars := by
+    rw [pushDigits_toList]
+    rfl
   apply String.toList_inj.mp
   unfold decimalText Decimal.text
-  simp only [← String.length_toList, pushDigits_toList, String.toList_empty, List.nil_append]
-  split
-  · simp only [String.toList_append, hz, String.toList_copy_take, String.toList_copy_drop, pushDigits_toList,
-      String.toList_empty, List.nil_append, String.toList_ofList]
-    split <;> simp
-  · simp only [String.toList_append, pushDigits_toList, String.toList_empty, List.nil_append, intText_eq,
-      String.toList_ofList]
-    split <;> simp
+  simp only [hn, intText_eq, String.toList_ofList]
+  rw [d.scaled_length, d.scientific_length]
+  have hsign : (if d.negative = true then "-" else "").toList = if d.negative = true then ['-'] else [] := by
+    split <;> rfl
+  by_cases h₁ : d.plainLength ≤ ↑(d.digitChars.length + 1 + (toString d.exponent).length) ∧
+      d.plainLength ≤ ↑(d.digitChars.length + 2 + (toString (d.point - 1)).length)
+  · rw [ite_eq_left h₁, ite_eq_left (by
+      simp only [Decimal.plainLength, Decimal.point] at h₁
+      omega)]
+    simp only [String.toList_append, String.toList_copy_take, String.toList_copy_drop, String.toList_ofList, hsign,
+      hds, Decimal.plain, Decimal.point, show ".".toList = ['.'] from rfl, List.append_assoc, List.cons_append,
+      List.nil_append]
+  · rw [ite_eq_right h₁, ite_eq_right (by
+      simp only [Decimal.plainLength, Decimal.point] at h₁
+      omega)]
+    by_cases h₂ : d.digitChars.length + 1 + (toString d.exponent).length ≤
+        d.digitChars.length + 2 + (toString (d.point - 1)).length
+    · rw [ite_eq_left h₂, ite_eq_left (by
+        simp only [Decimal.point] at h₂
+        omega)]
+      simp only [String.toList_append, hsign, hds, Decimal.scaled, Decimal.exponentChars,
+        show "e".toList = ['e'] from rfl, List.append_assoc, List.cons_append, List.nil_append]
+    · rw [ite_eq_right h₂, ite_eq_right (by
+        simp only [Decimal.point] at h₂
+        omega)]
+      simp only [String.toList_append, String.toList_copy_take, String.toList_copy_drop, hsign, hds,
+        Decimal.scientific, Decimal.exponentChars, Decimal.point, show ".".toList = ['.'] from rfl,
+        show "e".toList = ['e'] from rfl, List.append_assoc, List.cons_append, List.nil_append]
 
 def floatOfFast? (m : Int) (q : Int) : Option Float :=
   let magnitude : Option Float :=

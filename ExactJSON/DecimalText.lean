@@ -178,34 +178,6 @@ theorem toDigits_whole (m : Nat) : Rfc8259.Whole (Nat.toDigits 10 m) := by
   | zero => exact Nat.toDigits_zero 10
   | succ m => exact absurd h (toDigits_head?_ne_zero (m + 1) (by omega))
 
-private theorem whole_orZero_take {ds : List Char} (h : Rfc8259.Whole ds) (p : Nat) :
-    Rfc8259.Whole (if ds.take p = [] then ['0'] else ds.take p) := by
-  split
-  · exact ⟨⟨by simp, by decide⟩, fun _ => rfl⟩
-  · rename_i hne
-    refine ⟨⟨hne, fun c hc => h.1.2 c (List.mem_of_mem_take hc)⟩, fun h0 => ?_⟩
-    have hp : p ≠ 0 := by rintro rfl; simp at hne
-    rw [List.head?_take, ite_eq_right hp] at h0
-    rw [h.2 h0] at hne ⊢
-    cases p with
-    | zero => contradiction
-    | succ p => simp
-
-private theorem digits_orZero {cs : List Char} (h : ∀ c ∈ cs, c.isDigit = true) :
-    Rfc8259.Digits (if cs = [] then ['0'] else cs) := by
-  split
-  · exact ⟨by simp, by decide⟩
-  · rename_i hne
-    exact ⟨hne, h⟩
-
-private theorem digitsValue_orZero (A B : List Char) :
-    Rfc8259.digitsValue ((if A = [] then ['0'] else A) ++ B) = Rfc8259.digitsValue (A ++ B) := by
-  split
-  · rename_i h
-    rw [h, digitsValue_append, List.nil_append, Rfc8259.digitsValue_eq ['0'], Rfc8259.digitsValue_eq B]
-    simp [Nat.ofDigitChars_cons, Nat.ofDigitChars_nil]
-  · rfl
-
 private theorem exponent_toString (s : Int) : Rfc8259.Exponent ('e' :: (toString s).toList) (some s) := by
   have hz := (toDigits_whole s.natAbs).1
   have hev : Rfc8259.digitsValue (Nat.toDigits 10 s.natAbs) = s.natAbs :=
@@ -228,41 +200,179 @@ theorem integer_number (n : Int) : Rfc8259.Number (toString n).toList (.integer 
   · simp only [Rfc8259.numberOf, Option.getD_none, List.append_nil, hval]
     by_cases h : n < 0 <;> simp [h] <;> omega
 
-theorem decimal_number (d : Decimal) : Rfc8259.Number d.text.toList (.decimal d) := by
-  have hw := toDigits_whole d.digits
-  have hval : Rfc8259.digitsValue (Nat.toDigits 10 d.digits) = d.digits :=
-    (Rfc8259.digitsValue_eq _).trans Nat.ofDigitChars_ten_toDigits
-  have hd : ∀ (j n : Nat) (q : Int), n = d.digits * 10 ^ j → q = d.exponent - j →
-      Value.decimal d = .decimal (Decimal.normalize (if d.negative then -(n : Int) else n) q) := by
-    rintro j n q rfl rfl
-    rw [show (if d.negative then -((d.digits * 10 ^ j : Nat) : Int) else ((d.digits * 10 ^ j : Nat) : Int)) =
-      d.mantissa * 10 ^ j by rw [← Decimal.signed_digits d]; cases d.negative <;> simp [Int.neg_mul],
-      Decimal.normalize_of_normal]
-  unfold Decimal.text
+private theorem decimal_of (d : Decimal) (j n : Nat) (q : Int) (hn : n = d.digits * 10 ^ j) (hq : q = d.exponent - j) :
+    Value.decimal d = .decimal (Decimal.normalize (if d.negative then -(n : Int) else n) q) := by
+  subst hn hq
+  rw [show (if d.negative then -((d.digits * 10 ^ j : Nat) : Int) else ((d.digits * 10 ^ j : Nat) : Int)) =
+    d.mantissa * 10 ^ j by rw [← Decimal.signed_digits d]; cases d.negative <;> simp [Int.neg_mul],
+    Decimal.normalize_of_normal]
+
+private theorem ofDigitChars_zeros (a init : Nat) :
+    Nat.ofDigitChars 10 (List.replicate a '0') init = init * 10 ^ a := by
+  induction a generalizing init with
+  | zero => simp [Nat.ofDigitChars_nil]
+  | succ a ih =>
+    rw [List.replicate_succ, Nat.ofDigitChars_cons, ih, Nat.pow_succ]
+    simp [Nat.mul_comm, Nat.mul_assoc]
+
+theorem digitsValue_zeros_append (a : Nat) (l : List Char) :
+    Rfc8259.digitsValue (List.replicate a '0' ++ l) = Rfc8259.digitsValue l := by
+  rw [digitsValue_append, Rfc8259.digitsValue_eq (List.replicate a '0'), ofDigitChars_zeros, Nat.zero_mul,
+    Rfc8259.digitsValue_eq l]
+
+theorem digitsValue_append_zeros (l : List Char) (b : Nat) :
+    Rfc8259.digitsValue (l ++ List.replicate b '0') = Rfc8259.digitsValue l * 10 ^ b := by
+  rw [digitsValue_append, ofDigitChars_zeros]
+
+private theorem marked_number (d : Decimal) (padded e : List Char) (w j : Nat) (x : Option Int)
+    (hwhole : Rfc8259.Whole (padded.take w)) (hfrac : Rfc8259.Digits (padded.drop w)) (hexp : Rfc8259.Exponent e x)
+    (hvalue : Rfc8259.digitsValue padded = d.digits * 10 ^ j)
+    (hscale : x.getD 0 - ((padded.drop w).length : Int) = d.exponent - j) :
+    Rfc8259.Number ((if d.negative then ['-'] else []) ++ (padded.take w ++ '.' :: (padded.drop w ++ e)))
+      (.decimal d) := by
+  refine ⟨d.negative, padded.take w, '.' :: padded.drop w, e, some (padded.drop w), x, by simp, hwhole,
+    .some hfrac, hexp, ?_⟩
+  cases x <;> simp only [Rfc8259.numberOf, Option.getD_some, List.take_append_drop, hvalue] <;>
+    exact decimal_of d j _ _ rfl hscale
+
+namespace Decimal
+
+theorem digitChars_whole (d : Decimal) : Rfc8259.Whole d.digitChars := toDigits_whole d.digits
+
+theorem digitChars_value (d : Decimal) : Rfc8259.digitsValue d.digitChars = d.digits :=
+  (Rfc8259.digitsValue_eq _).trans Nat.ofDigitChars_ten_toDigits
+
+theorem digitChars_pos (d : Decimal) : 0 < d.digitChars.length := List.length_pos_iff.mpr d.digitChars_whole.1.1
+
+theorem scaled_length (d : Decimal) : d.scaled.length = d.digitChars.length + 1 + (toString d.exponent).length := by
+  simp only [scaled, exponentChars, List.length_append, List.length_cons, String.length_toList]
+  omega
+
+theorem scientific_length (d : Decimal) :
+    d.scientific.length = d.digitChars.length + 2 + (toString (d.point - 1)).length := by
+  have := d.digitChars_pos
+  simp only [scientific, exponentChars, List.length_append, List.length_cons, List.length_take, List.length_drop,
+    String.length_toList]
+  omega
+
+theorem scaled_number (d : Decimal) :
+    Rfc8259.Number ((if d.negative then ['-'] else []) ++ d.scaled) (.decimal d) := by
+  refine ⟨d.negative, d.digitChars, [], _, none, _, by simp [scaled, exponentChars], d.digitChars_whole, .none,
+    exponent_toString d.exponent, ?_⟩
+  simp only [Rfc8259.numberOf, Option.getD_some, Option.getD_none, List.append_nil, List.length_nil,
+    d.digitChars_value]
+  exact decimal_of d 0 _ _ (by simp) (by simp)
+
+theorem scientific_number (d : Decimal) (h : 2 ≤ d.digitChars.length) :
+    Rfc8259.Number ((if d.negative then ['-'] else []) ++ d.scientific) (.decimal d) := by
+  have hw := d.digitChars_whole
+  have hv := d.digitChars_value
+  unfold scientific point
+  generalize d.digitChars = ds at h hw hv ⊢
+  refine marked_number d ds (exponentChars _) 1 0 (some _) ⟨⟨?_, fun c hc => hw.1.2 c (List.mem_of_mem_take hc)⟩, ?_⟩
+    ⟨?_, fun c hc => hw.1.2 c (List.mem_of_mem_drop hc)⟩ (exponent_toString _) (by simpa using hv) ?_
+  · intro hnil
+    have := congrArg List.length hnil
+    simp only [List.length_take, List.length_nil] at this
+    omega
+  · intro h0
+    match ds, h0 with
+    | c :: t, h0 =>
+      simp only [List.take_succ_cons, List.take_zero, List.head?_cons, Option.some.injEq] at h0 ⊢
+      rw [h0]
+  · intro hnil
+    have := congrArg List.length hnil
+    simp only [List.length_drop, List.length_nil] at this
+    omega
+  · simp only [Option.getD_some, List.length_drop]
+    omega
+
+theorem plain_number (d : Decimal) :
+    Rfc8259.Number ((if d.negative then ['-'] else []) ++ d.plain) (.decimal d) := by
+  have hw := d.digitChars_whole
+  have hv := d.digitChars_value
+  have hz : d.digitChars = ['0'] → d.exponent = 0 := fun h0 => by
+    have h : d.digits = 0 := by
+      rw [← hv, h0, Rfc8259.digitsValue_eq]
+      simp [Nat.ofDigitChars_cons, Nat.ofDigitChars_nil]
+    rw [Decimal.eq_zero h]
+  unfold plain point
+  generalize d.digitChars = ds at hw hv hz ⊢
+  have hne : ds ≠ [] := hw.1.1
+  have hzero : Rfc8259.Digits ['0'] := ⟨by simp, by decide⟩
   dsimp only
+  by_cases hp : 1 ≤ (ds.length : Int) + d.exponent
+  · rw [show (1 - ((ds.length : Int) + d.exponent)).toNat = 0 by omega, List.replicate_zero, List.nil_append]
+    generalize hb : (d.exponent + 1).toNat = b
+    generalize hwd : (max ((ds.length : Int) + d.exponent) 1).toNat = w
+    have hdig : ∀ c ∈ ds ++ List.replicate b '0', c.isDigit = true := by
+      intro c hc
+      rcases List.mem_append.mp hc with hc | hc
+      · exact hw.1.2 c hc
+      · rw [List.eq_of_mem_replicate hc]
+        rfl
+    have := marked_number d (ds ++ List.replicate b '0') [] w b none
+      ⟨⟨?_, fun c hc => hdig c (List.mem_of_mem_take hc)⟩, ?_⟩ ⟨?_, fun c hc => hdig c (List.mem_of_mem_drop hc)⟩ .none
+      (by rw [digitsValue_append_zeros, hv]) ?_
+    · simpa using this
+    · intro hnil
+      rcases List.take_eq_nil_iff.mp hnil with h | h
+      · omega
+      · exact hne (List.append_eq_nil_iff.mp h).1
+    · intro h0
+      rw [List.head?_take, ite_eq_right (by omega), List.head?_append] at h0
+      obtain ⟨c, t, rfl⟩ := List.exists_cons_of_ne_nil hne
+      simp only [List.head?_cons, Option.some_or, Option.some.injEq] at h0
+      subst h0
+      have ht : '0' :: t = ['0'] := hw.2 rfl
+      have he := hz ht
+      rw [ht] at hwd ⊢
+      rw [show b = 1 by simp [← hb, he], show w = 1 by simp [← hwd, he]]
+      rfl
+    · intro hnil
+      have := List.drop_eq_nil_iff.mp hnil
+      simp only [List.length_append, List.length_replicate] at this
+      omega
+    · simp only [Option.getD_none, List.length_drop, List.length_append, List.length_replicate]
+      omega
+  · obtain ⟨a, ha⟩ : ∃ a, (1 - ((ds.length : Int) + d.exponent)).toNat = a + 1 := ⟨_, (Nat.succ_pred_eq_of_pos (by omega)).symm⟩
+    rw [ha, show (d.exponent + 1).toNat = 0 by have := List.length_pos_iff.mpr hne; omega, List.replicate_zero,
+      List.append_nil, show (max ((ds.length : Int) + d.exponent) 1).toNat = 1 by omega]
+    have hdig : ∀ c ∈ List.replicate a '0' ++ ds, c.isDigit = true := by
+      intro c hc
+      rcases List.mem_append.mp hc with hc | hc
+      · rw [List.eq_of_mem_replicate hc]
+        rfl
+      · exact hw.1.2 c hc
+    have := marked_number d (List.replicate (a + 1) '0' ++ ds) [] 1 0 none (by
+        simp only [List.replicate_succ, List.cons_append, List.take_succ_cons, List.take_zero]
+        exact ⟨hzero, fun _ => rfl⟩)
+      (by
+        rw [List.replicate_succ]
+        exact ⟨by simp [hne], fun c hc => hdig c (by simpa using hc)⟩) .none
+      (by rw [digitsValue_zeros_append, hv]; simp) (by
+        simp only [Option.getD_none, List.length_drop, List.length_append, List.length_replicate]
+        omega)
+    simpa using this
+
+end Decimal
+
+theorem decimal_number (d : Decimal) : Rfc8259.Number d.text.toList (.decimal d) := by
+  unfold Decimal.text
   rw [String.toList_ofList]
-  generalize Nat.toDigits 10 d.digits = ds at hw hval
-  by_cases hfix : 0 ≤ (ds.length : Int) + d.exponent ∧ d.exponent ≤ 0
-  · rw [ite_eq_left hfix]
-    have hlen : (ds.drop ((ds.length : Int) + d.exponent).toNat).length = (-d.exponent).toNat := by
-      rw [List.length_drop]
+  by_cases h1 : d.plainLength ≤ d.scaled.length ∧ d.plainLength ≤ d.scientific.length
+  · rw [ite_eq_left h1]
+    exact d.plain_number
+  · rw [ite_eq_right h1]
+    by_cases h2 : d.scaled.length ≤ d.scientific.length
+    · rw [ite_eq_left h2]
+      exact d.scaled_number
+    · rw [ite_eq_right h2]
+      refine d.scientific_number ?_
+      refine Decidable.byContradiction fun hlt => h2 ?_
+      have hpos := d.digitChars_pos
+      rw [d.scaled_length, d.scientific_length, Decimal.point,
+        show ((d.digitChars.length : Nat) : Int) + d.exponent - 1 = d.exponent by omega]
       omega
-    generalize ((ds.length : Int) + d.exponent).toNat = p at hlen
-    refine ⟨d.negative, _, _, [], some (if ds.drop p = [] then ['0'] else ds.drop p), none, by simp,
-      whole_orZero_take hw p, .some (digits_orZero fun c h => hw.1.2 c (List.mem_of_mem_drop h)), .none, ?_⟩
-    simp only [Rfc8259.numberOf, Option.getD_some, Option.getD_none]
-    by_cases hb : ds.drop p = []
-    · rw [hb] at hlen
-      rw [List.take_of_length_le (List.drop_eq_nil_iff.mp hb), hb, ite_eq_right hw.1.1, ite_eq_left rfl,
-        digitsValue_append, hval]
-      refine hd 1 _ _ (by simp [Nat.ofDigitChars_cons, Nat.ofDigitChars_nil, Nat.mul_comm]) ?_
-      simp only [List.length_nil, List.length_singleton] at hlen ⊢
-      omega
-    · rw [ite_eq_right hb, digitsValue_orZero, List.take_append_drop, hval, hlen]
-      exact hd 0 _ _ (by simp) (by omega)
-  · rw [ite_eq_right hfix]
-    refine ⟨d.negative, ds, [], _, none, _, by simp, hw, .none, exponent_toString d.exponent, ?_⟩
-    simp only [Rfc8259.numberOf, Option.getD_some, Option.getD_none, List.append_nil, List.length_nil, hval]
-    exact hd 0 _ _ (by simp) (by simp)
 
 end ExactJSON

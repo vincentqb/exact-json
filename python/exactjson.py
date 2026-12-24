@@ -23,9 +23,13 @@ def dumps_decimal(d: decimal.Decimal) -> str:
     ds = stripped
     minus = "-" if sign else ""
     point = len(ds) + exponent
-    if 0 <= point and exponent <= 0:
-        return minus + (ds[:point] or "0") + "." + (ds[point:] or "0")
-    return minus + ds + "e" + str(exponent)
+    scaled = ds + "e" + str(exponent)
+    scientific = ds[:1] + "." + ds[1:] + "e" + str(point - 1)
+    whole = max(point, 1)
+    if whole + 1 + max(-exponent, 1) <= min(len(scaled), len(scientific)):
+        padded = "0" * (1 - point) + ds + "0" * (exponent + 1)
+        return minus + padded[:whole] + "." + padded[whole:]
+    return minus + (scaled if len(scaled) <= len(scientific) else scientific)
 
 
 _ESCAPED = {c: f"\\u{c:04x}" for c in [*range(0x7F, 0xA0), 0x2028, 0x2029]}

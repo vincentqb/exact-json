@@ -1,6 +1,7 @@
 module
 
 public import ExactJSON.Text
+public import ExactJSON.DecimalText
 
 public section
 
@@ -87,21 +88,14 @@ private theorem printable_stringText (s : String) : Printable (stringText s).toL
   obtain ⟨d, -, hd⟩ := List.mem_flatMap.mp hc
   exact printable_escapeChar d c hd
 
-private theorem printable_decimalText (d : Decimal) : Printable d.text.toList := by
-  have digits := printable_toDigits d.digits
-  have orZero : ∀ cs : List Char, Printable cs → Printable (if cs = [] then ['0'] else cs) := fun cs h => by
-    split
-    · decide
-    · exact h
-  have sign : ∀ b : Bool, Printable (if b = true then ['-'] else []) := by decide
-  unfold Decimal.text
-  dsimp only
-  rw [String.toList_ofList]
-  refine printable_append (sign _) ?_
-  split
-  · exact printable_append (orZero _ fun c h => digits c (List.mem_of_mem_take h))
-      (List.forall_mem_cons.mpr ⟨by decide, orZero _ fun c h => digits c (List.mem_of_mem_drop h)⟩)
-  · exact printable_append digits (List.forall_mem_cons.mpr ⟨by decide, printable_intToString _⟩)
+private theorem cleanChar_of_numberChar {c : Char} (h : Rfc8259.isNumberChar c = true) : CleanChar c := by
+  simp only [Rfc8259.isNumberChar, Bool.or_eq_true, beq_iff_eq] at h
+  rcases h with ((((h | rfl) | rfl) | rfl) | rfl) | rfl
+  · exact printable_of_isDigit h
+  all_goals decide
+
+private theorem printable_decimalText (d : Decimal) : Printable d.text.toList := fun c hc =>
+  cleanChar_of_numberChar (Rfc8259.number_chars (decimal_number d) c hc)
 
 mutual
 

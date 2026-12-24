@@ -132,13 +132,13 @@ def why (b : ByteArray) : Option String := whyWithin 1000 b
 #guard reads "a = 0o8\n" == none
 
 #guard reads "a = 3.1415\nb = -0.01\nc = 5e+22\nd = 1e06\ne = -2E-2\nf = 6.626e-34\n" ==
-  some "{\"a\":3.1415,\"b\":-1e-2,\"c\":5e22,\"d\":1e6,\"e\":-2e-2,\"f\":6626e-37}"
+  some "{\"a\":3.1415,\"b\":-0.01,\"c\":5e22,\"d\":1e6,\"e\":-0.02,\"f\":6626e-37}"
 #guard reads "a = 224_617.445_991_228\n" == some "{\"a\":224617.445991228}"
 #guard reads "a = -0.0\nb = +0.0\nc = 0e0\nd = -0e0\n" == some "{\"a\":0.0,\"b\":0.0,\"c\":0.0,\"d\":0.0}"
 #guard (read 64 "a = -0.0\n".toUTF8).toOption == some (.tableOf [("a", .decimal ⟨0, 0, by decide⟩)])
 #guard reads "a = 0.1\nb = 1.000\nc = 12.5e-1\nd = 1e1000\ne = 1e-1000\n" ==
   some "{\"a\":0.1,\"b\":1.0,\"c\":1.25,\"d\":1e1000,\"e\":1e-1000}"
-#guard reads "a = 0.0_1\n" == some "{\"a\":1e-2}"
+#guard reads "a = 0.0_1\n" == some "{\"a\":0.01}"
 
 #guard reads "a = inf\n" == none
 #guard reads "a = +inf\n" == none
@@ -363,7 +363,7 @@ private def nested : List (String × Value) := [
 
 #guard TOML.write (.ofSorted none [("a", .integer 1), ("b", .integer (-42))]) == "\"a\" = 1\n\"b\" = -42\n"
 #guard TOML.write (.ofSorted none [("d", .decimal (Decimal.normalize 0 0)),
-    ("e", .decimal (Decimal.normalize (-15) (-3)))]) == "\"d\" = 0.0\n\"e\" = -15e-3\n"
+    ("e", .decimal (Decimal.normalize (-15) (-3)))]) == "\"d\" = 0.0\n\"e\" = -0.015\n"
 #guard TOML.write (.ofSorted none [("s", .string "\"\\\u0001\n\u007f\té")]) ==
   "\"s\" = \"\\\"\\\\\\u0001\\u000a\\u007f\té\"\n"
 #guard TOML.write (.ofSorted none [("t", .tableOf [("x", .array #[.boolean true, .boolean false])])]) ==

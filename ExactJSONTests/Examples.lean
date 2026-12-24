@@ -63,7 +63,8 @@ def errorOf {α : Type} (e : Except String α) : String :=
 #guard spelled "0.00001" "1e-5"
 #guard spelled "12.5e1" "125.0"
 #guard spelled "37.7749e0" "37.7749"
-#guard spelled "0.0625" "625e-4"
+#guard spelled "625e-4" "0.0625"
+#guard spelled "0.000625" "625e-6"
 #guard ["0.1000000000000000055511151231257827", "9007199254740993.0", "1e400", "-1e-400",
   "12345678901234567890123456789e-5028"].all (check · == "ok")
 #guard spelled "-0" "0"
@@ -161,7 +162,7 @@ def canon (s : String) : String :=
   | .error e => e
 
 #guard canon " {\"b\" : [1, 2.50, -0, 1E+2, 1e-2, 0.5e1], \"a\":\t\"\\u00e9\\/\\ud83d\\ude00\\n\"}\r\n" ==
-  "{\"a\":\"é/😀\\n\",\"b\":[1,2.5,0,1e2,1e-2,5.0]}"
+  "{\"a\":\"é/😀\\n\",\"b\":[1,2.5,0,1e2,0.01,5.0]}"
 #guard ["-0.0", "-0e5", "0.000", "-0.00e-7", "0E0"].all (canon · == "0.0")
 #guard canon "-0" == "0"
 #guard canon "[ ]" == "[]"

@@ -8,13 +8,28 @@ namespace ExactJSON
 
 namespace Decimal
 
+def digitChars (d : Decimal) : List Char := Nat.toDigits 10 d.digits
+
+def point (d : Decimal) : Int := d.digitChars.length + d.exponent
+
+def exponentChars (x : Int) : List Char := 'e' :: (toString x).toList
+
+def plain (d : Decimal) : List Char :=
+  let padded := List.replicate (1 - d.point).toNat '0' ++ d.digitChars ++ List.replicate (d.exponent + 1).toNat '0'
+  padded.take (max d.point 1).toNat ++ '.' :: padded.drop (max d.point 1).toNat
+
+def plainLength (d : Decimal) : Int := max d.point 1 + 1 + max (-d.exponent) 1
+
+def scaled (d : Decimal) : List Char := d.digitChars ++ exponentChars d.exponent
+
+def scientific (d : Decimal) : List Char :=
+  d.digitChars.take 1 ++ '.' :: (d.digitChars.drop 1 ++ exponentChars (d.point - 1))
+
 def text (d : Decimal) : String :=
-  let ds := Nat.toDigits 10 d.digits
-  let point : Int := ds.length + d.exponent
-  let orZero (cs : List Char) : List Char := if cs = [] then ['0'] else cs
   String.ofList <| (if d.negative then ['-'] else []) ++
-    if 0 ≤ point ∧ d.exponent ≤ 0 then orZero (ds.take point.toNat) ++ '.' :: orZero (ds.drop point.toNat)
-    else ds ++ 'e' :: (toString d.exponent).toList
+    if d.plainLength ≤ d.scaled.length ∧ d.plainLength ≤ d.scientific.length then d.plain
+    else if d.scaled.length ≤ d.scientific.length then d.scaled
+    else d.scientific
 
 end Decimal
 
