@@ -7,6 +7,7 @@ public import ExactJSON.Printable
 public import ExactJSON.Codec
 public import ExactJSON.DateTime
 public import ExactJSON.Derive
+public import ExactJSON.Literal
 public import ExactJSON.Lawful
 public import ExactJSON.YAML.Grammar
 public import ExactJSON.TOML.Grammar
