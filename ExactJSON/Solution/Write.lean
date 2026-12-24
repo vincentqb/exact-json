@@ -53,99 +53,106 @@ private theorem pushString_toList (out s : String) :
 
 namespace Value
 
+variable {number : Decimal → String}
+
 mutual
 
-theorem renderTo_toList (out : String) : (v : Value) →
-    (renderTo out v).toList = out.toList ++ (write v).toList
-  | .null => by simp [renderTo, write, String.toList_append]
-  | .string s => by simp [renderTo, write, pushString_toList]
-  | .integer n => by simp [renderTo, write, String.toList_append, intText_eq]
-  | .decimal d => by simp [renderTo, write, String.toList_append]
-  | .boolean b => by cases b <;> simp [renderTo, write, String.toList_append]
+theorem renderToWith_toList (out : String) : (v : Value) →
+    (renderToWith number out v).toList = out.toList ++ (writeWith number v).toList
+  | .null => by simp [renderToWith, writeWith, String.toList_append]
+  | .string s => by simp [renderToWith, writeWith, pushString_toList]
+  | .integer n => by simp [renderToWith, writeWith, String.toList_append, intText_eq]
+  | .decimal d => by simp [renderToWith, writeWith, String.toList_append]
+  | .boolean b => by cases b <;> simp [renderToWith, writeWith, String.toList_append]
   | .array ⟨items⟩ => by
-    have h := renderItems_toList (out.push '[') items
-    simp only [renderTo, write, String.toList_push, String.toList_append]
+    have h := renderItemsWith_toList (out.push '[') items
+    simp only [renderToWith, writeWith, String.toList_push, String.toList_append]
     rw [h]
     simp [String.toList_push]
   | .table members => by
-    have h := renderMembers_toList (out.push '{') members
-    simp only [renderTo, write, String.toList_push, String.toList_append]
+    have h := renderMembersWith_toList (out.push '{') members
+    simp only [renderToWith, writeWith, String.toList_push, String.toList_append]
     rw [h]
     simp [String.toList_push]
 
-private theorem renderItems_toList (out : String) : (items : List Value) →
-    (renderItems out items).toList = out.toList ++ (writeItems items).toList
-  | [] => by simp [renderItems, writeItems]
+private theorem renderItemsWith_toList (out : String) : (items : List Value) →
+    (renderItemsWith number out items).toList = out.toList ++ (writeItemsWith number items).toList
+  | [] => by simp [renderItemsWith, writeItemsWith]
   | [v] => by
-    simp only [renderItems, writeItems]
-    exact renderTo_toList out v
+    simp only [renderItemsWith, writeItemsWith]
+    exact renderToWith_toList out v
   | v :: w :: rest => by
-    have h1 := renderItems_toList ((renderTo out v).push ',') (w :: rest)
-    have h2 := renderTo_toList out v
-    simp only [renderItems, writeItems, String.toList_append]
+    have h1 := renderItemsWith_toList ((renderToWith number out v).push ',') (w :: rest)
+    have h2 := renderToWith_toList out v
+    simp only [renderItemsWith, writeItemsWith, String.toList_append]
     rw [h1]
     simp only [String.toList_push, h2]
     simp
 
-private theorem renderMembers_toList {lo : Option String} (out : String) : (members : Members lo) →
-    (renderMembers out members).toList = out.toList ++ (writeMembers members).toList
-  | .nil => by simp [renderMembers, writeMembers]
+private theorem renderMembersWith_toList {lo : Option String} (out : String) : (members : Members lo) →
+    (renderMembersWith number out members).toList = out.toList ++ (writeMembersWith number members).toList
+  | .nil => by simp [renderMembersWith, writeMembersWith]
   | .cons k _ v .nil => by
-    have h := renderTo_toList ((pushString out k).push ':') v
-    simp only [renderMembers, writeMembers, String.toList_append]
+    have h := renderToWith_toList ((pushString out k).push ':') v
+    simp only [renderMembersWith, writeMembersWith, String.toList_append]
     rw [h]
     simp [String.toList_push, pushString_toList]
   | .cons k _ v (.cons k' h' v' rest) => by
-    have h1 := renderMembers_toList ((renderTo ((pushString out k).push ':') v).push ',') (.cons k' h' v' rest)
-    have h2 := renderTo_toList ((pushString out k).push ':') v
-    simp only [renderMembers, writeMembers, String.toList_append]
+    have h1 := renderMembersWith_toList ((renderToWith number ((pushString out k).push ':') v).push ',')
+      (.cons k' h' v' rest)
+    have h2 := renderToWith_toList ((pushString out k).push ':') v
+    simp only [renderMembersWith, writeMembersWith, String.toList_append]
     rw [h1]
     simp only [String.toList_push, h2, pushString_toList]
     simp
 
 end
 
+theorem renderWith_eq_writeWith (number : Decimal → String) (v : Value) : renderWith number v = writeWith number v :=
+  String.toList_inj.mp (by simp [renderWith, renderToWith_toList])
+
 theorem render_eq_write (v : Value) : render v = write v :=
-  String.toList_inj.mp (by simp [render, renderTo_toList])
+  (renderWith_eq_writeWith decimalText v).trans (congrArg (writeWith · v) (funext decimalText_eq))
 
 mutual
 
-private theorem depth_le_write : ∀ v : Value, v.depth ≤ (write v).length
+private theorem depth_le_write : ∀ v : Value, v.depth ≤ (writeWith number v).length
   | .null | .boolean _ | .integer _ | .decimal _ | .string _ => Nat.zero_le _
   | .array ⟨items⟩ => by
     have := itemsDepth_le_writeItems items
     have h : ("[" : String).length = 1 := by decide
-    simp only [Value.depth, write, String.length_append]
+    simp only [Value.depth, writeWith, String.length_append]
     omega
   | .table ms => by
     have := membersDepth_le_writeMembers ms
     have h : ("{" : String).length = 1 := by decide
-    simp only [Value.depth, write, String.length_append]
+    simp only [Value.depth, writeWith, String.length_append]
     omega
 
-private theorem itemsDepth_le_writeItems : ∀ items : List Value, itemsDepth items ≤ (writeItems items).length
+private theorem itemsDepth_le_writeItems : ∀ items : List Value,
+    itemsDepth items ≤ (writeItemsWith number items).length
   | [] => Nat.zero_le _
   | [v] => by
     have := depth_le_write v
-    simp only [itemsDepth, writeItems]
+    simp only [itemsDepth, writeItemsWith]
     omega
   | v :: w :: vs => by
     have h1 := depth_le_write v
     have h2 := itemsDepth_le_writeItems (w :: vs)
-    simp only [itemsDepth, writeItems, String.length_append] at *
+    simp only [itemsDepth, writeItemsWith, String.length_append] at *
     omega
 
 private theorem membersDepth_le_writeMembers {lo : Option String} : ∀ ms : Members lo,
-    membersDepth ms ≤ (writeMembers ms).length
+    membersDepth ms ≤ (writeMembersWith number ms).length
   | .nil => Nat.zero_le _
   | .cons k _ v .nil => by
     have := depth_le_write v
-    simp only [membersDepth, writeMembers, String.length_append]
+    simp only [membersDepth, writeMembersWith, String.length_append]
     omega
   | .cons k _ v (.cons k' h' v' ms) => by
     have h1 := depth_le_write v
     have h2 := membersDepth_le_writeMembers (.cons k' h' v' ms)
-    simp only [membersDepth, writeMembers, String.length_append] at *
+    simp only [membersDepth, writeMembersWith, String.length_append] at *
     omega
 
 end
@@ -157,5 +164,8 @@ theorem depth_le_render_length (v : Value) : v.depth ≤ v.render.length := by
 end Value
 
 theorem render_eq (v : Value) : v.render = write v := Value.render_eq_write v
+
+theorem renderWith_eq (number : Decimal → String) (v : Value) : v.renderWith number = writeWith number v :=
+  Value.renderWith_eq_writeWith number v
 
 end ExactJSON

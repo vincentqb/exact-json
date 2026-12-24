@@ -14,6 +14,8 @@ universe u w
 
 def Value.render : Value → String := sorry
 
+def Value.renderWith : (Decimal → String) → Value → String := sorry
+
 def Value.reader : Nat → ByteReader.{0} ReadError Value := sorry
 
 def ByteReader.lines {ε : Type} {β : Type w} : ByteReader.{u} ε β → FramedReader.{u} (FrameError ε) β := sorry
@@ -21,6 +23,9 @@ def ByteReader.lines {ε : Type} {β : Type w} : ByteReader.{u} ε β → Framed
 def ByteReader.seq {ε : Type} {β : Type w} : ByteReader.{u} ε β → FramedReader.{u} (FrameError ε) β := sorry
 
 theorem render_eq (v : Value) : v.render = write v := by
+  sorry
+
+theorem renderWith_eq (number : Decimal → String) (v : Value) : v.renderWith number = writeWith number v := by
   sorry
 
 theorem reader_run (maxDepth : Nat) (b : ByteArray) : (Value.reader maxDepth).run b = readSpec maxDepth b := by
@@ -51,7 +56,12 @@ theorem seq_reset {ε : Type} {β : Type w} (r : ByteReader.{u} ε β) (p : List
 theorem render_eq_rejects_null : kill render_eq (Value.render := fun _ => "null") := by
   intro h
   have := h (.boolean true)
-  simp [write] at this
+  simp [writeWith] at this
+
+theorem renderWith_eq_rejects_canonical : kill renderWith_eq (Value.renderWith := fun _ => write) := by
+  intro h
+  have := (h (fun _ => "0") (.decimal ⟨0, 0, by decide⟩)).symm.trans (h (fun _ => "1") (.decimal ⟨0, 0, by decide⟩))
+  simp [writeWith] at this
 
 theorem reader_run_rejects_failure :
     kill reader_run (Value.reader := fun _ =>

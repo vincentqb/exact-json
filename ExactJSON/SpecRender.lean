@@ -116,12 +116,6 @@ private theorem spec_chars_escape : ∀ (t rest acc : List Char),
       rw [Rfc8259.chars.eq_5 _ _ _ n1 (by intro a b d e r h; simp_all) (by intro e r h; simp_all)]
       simp [n3, ih]
 
-private theorem write_integer_toList (n : Int) : (write (.integer n)).toList = (toString n).toList := by
-  simp [write]
-
-private theorem write_decimal_toList (d : Decimal) : (write (.decimal d)).toList = d.text.toList := by
-  simp [write]
-
 private theorem spec_value_numberText (f : Nat) (text rest : List Char)
     (htext : ∀ c ∈ text, Rfc8259.isNumberChar c = true) (hne : text ≠ []) (hrest : RestOk rest) :
     Rfc8259.value (f + 1) (text ++ rest) =
@@ -159,31 +153,33 @@ theorem head_ok_of_number (c : Char) (h : c = '-' ∨ c.isDigit = true) :
       refine ⟨⟨⟨?_, ?_⟩, ?_⟩, ?_⟩ <;> (rintro rfl; simp at h)
     all_goals (rintro rfl; simp at h)
 
-private theorem write_head (v : Value) : ∃ c t, (write v).toList = c :: t ∧
+variable {number : Decimal → String}
+
+private theorem write_head (hnum : Spells number) (v : Value) : ∃ c t, (writeWith number v).toList = c :: t ∧
     Rfc8259.isWs c = false ∧ c ≠ ']' ∧ c ≠ '}' ∧ c ≠ ',' := by
   cases v with
   | null => exact ⟨'n', _, Value.text_null, by decide⟩
   | string s => exact ⟨'"', _, Value.text_string s, by decide⟩
   | integer n =>
     obtain ⟨c, t, ht, hk⟩ := Rfc8259.number_head (integer_number n)
-    exact ⟨c, t, by rw [write_integer_toList, ht], head_ok_of_number c hk⟩
+    exact ⟨c, t, by rw [Value.text_integer, ht], head_ok_of_number c hk⟩
   | decimal d =>
-    obtain ⟨c, t, ht, hk⟩ := Rfc8259.number_head (decimal_number d)
-    exact ⟨c, t, by rw [write_decimal_toList, ht], head_ok_of_number c hk⟩
+    obtain ⟨c, t, ht, hk⟩ := Rfc8259.number_head (hnum d)
+    exact ⟨c, t, by rw [Value.text_decimal, ht], head_ok_of_number c hk⟩
   | boolean b => cases b <;> exact ⟨_, _, Value.text_boolean _, by decide⟩
   | array items =>
     cases items with
     | mk items => exact ⟨'[', _, Value.text_array items, by decide⟩
   | table members => exact ⟨'{', _, Value.text_table members, by decide⟩
 
-private theorem write_length_pos (v : Value) : 0 < (write v).toList.length := by
-  obtain ⟨c, t, h, -⟩ := write_head v
+private theorem write_length_pos (hnum : Spells number) (v : Value) : 0 < (writeWith number v).toList.length := by
+  obtain ⟨c, t, h, -⟩ := write_head hnum v
   rw [h]
   simp
 
-private theorem skipWs_write (v : Value) (rest : List Char) :
-    Rfc8259.skipWs ((write v).toList ++ rest) = (write v).toList ++ rest := by
-  obtain ⟨c, t, h, hws, -⟩ := write_head v
+private theorem skipWs_write (hnum : Spells number) (v : Value) (rest : List Char) :
+    Rfc8259.skipWs ((writeWith number v).toList ++ rest) = (writeWith number v).toList ++ rest := by
+  obtain ⟨c, t, h, hws, -⟩ := write_head hnum v
   rw [h, List.cons_append, skipWs_cons _ _ hws]
 
 theorem spec_value_quote (f : Nat) (r : List Char) :
@@ -213,9 +209,9 @@ theorem spec_value_brace (f : Nat) (r : List Char) :
 private theorem restOk_close (c : Char) (rest : List Char) (h : c = ',' ∨ c = ']' ∨ c = '}') : RestOk (c :: rest) :=
   .inr ⟨c, rest, rfl, h⟩
 
-private theorem itemsText_head (v : Value) (vs : List Value) : ∃ c t, Value.itemsText (v :: vs) = c :: t ∧
-    Rfc8259.isWs c = false ∧ c ≠ ']' ∧ c ≠ '}' ∧ c ≠ ',' := by
-  obtain ⟨c, t, h, hc⟩ := write_head v
+private theorem itemsText_head (hnum : Spells number) (v : Value) (vs : List Value) :
+    ∃ c t, Value.itemsText number (v :: vs) = c :: t ∧ Rfc8259.isWs c = false ∧ c ≠ ']' ∧ c ≠ '}' ∧ c ≠ ',' := by
+  obtain ⟨c, t, h, hc⟩ := write_head hnum v
   cases vs with
   | nil => exact ⟨c, t, by rw [Value.itemsText_singleton, h], hc⟩
   | cons w ws => exact ⟨c, _, by rw [Value.itemsText_cons, h, List.cons_append], hc⟩
@@ -267,17 +263,17 @@ theorem table_perm {ms : List (String × Value)} {t : Members none} (hperm : t.t
   simp only [Rfc8259.table, hmerge, neighboursDistinct_of_pairwise hlt, ite_true, Members.ofSorted_toList]
 
 private theorem membersText_head (k : String) (v : Value) (ms : List (String × Value)) :
-    ∃ t, Value.membersText ((k, v) :: ms) = '"' :: t := by
+    ∃ t, Value.membersText number ((k, v) :: ms) = '"' :: t := by
   cases ms with
   | nil => exact ⟨_, by rw [Value.membersText_singleton, Value.memberText]⟩
   | cons m ms => exact ⟨_, by rw [Value.membersText_cons, Value.memberText, List.cons_append]⟩
 
 mutual
 
-private theorem spec_write : (v : Value) → ∀ (fuel : Nat) (rest : List Char), RestOk rest →
-    (write v).toList.length ≤ fuel →
-    (Rfc8259.value fuel ((write v).toList ++ rest)).toOption = some (v, rest)
-  | v, 0, _, _, hlen => absurd hlen (by have := write_length_pos v; omega)
+private theorem spec_write (hnum : Spells number) : (v : Value) → ∀ (fuel : Nat) (rest : List Char), RestOk rest →
+    (writeWith number v).toList.length ≤ fuel →
+    (Rfc8259.value fuel ((writeWith number v).toList ++ rest)).toOption = some (v, rest)
+  | v, 0, _, _, hlen => absurd hlen (by have := write_length_pos hnum v; omega)
   | .null, f + 1, rest, _, _ => by
     rw [Value.text_null]
     rfl
@@ -289,14 +285,14 @@ private theorem spec_write : (v : Value) → ∀ (fuel : Nat) (rest : List Char)
     rw [spec_value_quote, spec_chars_escape]
     simp [Except.toOption]
   | .integer n, f + 1, rest, hrest, _ => by
-    rw [write_integer_toList, spec_value_number f (integer_number n) hrest]
+    rw [Value.text_integer, spec_value_number f (integer_number n) hrest]
     rfl
   | .decimal d, f + 1, rest, hrest, _ => by
-    rw [write_decimal_toList, spec_value_number f (decimal_number d) hrest]
+    rw [Value.text_decimal, spec_value_number f (hnum d) hrest]
     rfl
   | .array ⟨[]⟩, f + 1, rest, _, _ => by
     rw [Value.text_array]
-    simp only [Value.itemsText, writeItems, String.toList_empty, List.nil_append, List.cons_append]
+    simp only [Value.itemsText_nil, List.nil_append, List.cons_append]
     rw [spec_value_bracket]
     simp [Rfc8259.skipWs, Except.toOption]
     rfl
@@ -304,9 +300,9 @@ private theorem spec_write : (v : Value) → ∀ (fuel : Nat) (rest : List Char)
     rw [Value.text_array] at hlen ⊢
     simp only [List.length_cons, List.length_append] at hlen
     simp only [List.cons_append, List.append_assoc, List.nil_append]
-    obtain ⟨c, t, hct, hws, hb, -, -⟩ := itemsText_head v vs
+    obtain ⟨c, t, hct, hws, hb, -, -⟩ := itemsText_head hnum v vs
     rw [spec_open_array f _ c (t ++ ']' :: rest) (by rw [hct, List.cons_append]) hws hb,
-      spec_elements (v :: vs) f rest #[] (by simp) hrest (by omega)]
+      spec_elements hnum (v :: vs) f rest #[] (by simp) hrest (by omega)]
     rfl
   | .table .nil, f + 1, rest, _, _ => by
     rw [Value.text_table]
@@ -320,20 +316,20 @@ private theorem spec_write : (v : Value) → ∀ (fuel : Nat) (rest : List Char)
     simp only [List.cons_append, List.append_assoc, List.nil_append]
     obtain ⟨t, ht⟩ := membersText_head k v ms.toList
     rw [spec_open_table f _ (t ++ '}' :: rest) (by rw [Members.toList, ht, List.cons_append]),
-      spec_members (.cons k h v ms) f rest #[] (by simp) hrest (by omega)]
+      spec_members hnum (.cons k h v ms) f rest #[] (by simp) hrest (by omega)]
     simp [table_perm (List.Perm.refl _), Except.toOption]
 
-private theorem spec_elements : (items : List Value) → ∀ (fuel : Nat) (rest : List Char) (acc : Array Value),
-    items ≠ [] → RestOk rest → (Value.itemsText items).length + 1 ≤ fuel →
-    (Rfc8259.elements fuel (Value.itemsText items ++ ']' :: rest) acc).toOption =
+private theorem spec_elements (hnum : Spells number) : (items : List Value) → ∀ (fuel : Nat) (rest : List Char)
+    (acc : Array Value), items ≠ [] → RestOk rest → (Value.itemsText number items).length + 1 ≤ fuel →
+    (Rfc8259.elements fuel (Value.itemsText number items ++ ']' :: rest) acc).toOption =
       some (.array ⟨acc.toList ++ items⟩, rest)
   | [], _, _, _, hne, _, _ => absurd rfl hne
   | _ :: _, 0, _, _, _, _, hlen => absurd hlen (by omega)
   | [v], f + 1, rest, acc, _, hrest, hlen => by
     rw [Value.itemsText_singleton] at hlen ⊢
-    have ih := spec_write v f (']' :: rest) (restOk_close _ _ (by simp)) (by omega)
+    have ih := spec_write hnum v f (']' :: rest) (restOk_close _ _ (by simp)) (by omega)
     rw [Rfc8259.elements.eq_2]
-    cases hval : Rfc8259.value f ((write v).toList ++ ']' :: rest) with
+    cases hval : Rfc8259.value f ((writeWith number v).toList ++ ']' :: rest) with
     | error e =>
       rw [hval] at ih
       simp [Except.toOption] at ih
@@ -349,10 +345,11 @@ private theorem spec_elements : (items : List Value) → ∀ (fuel : Nat) (rest 
     rw [Value.itemsText_cons] at hlen ⊢
     simp only [List.length_append, List.length_cons] at hlen
     simp only [List.append_assoc, List.cons_append]
-    have ih := spec_write v f (',' :: (Value.itemsText (w :: ws) ++ ']' :: rest)) (restOk_close _ _ (by simp))
-      (by omega)
+    have ih := spec_write hnum v f (',' :: (Value.itemsText number (w :: ws) ++ ']' :: rest))
+      (restOk_close _ _ (by simp)) (by omega)
     rw [Rfc8259.elements.eq_2]
-    cases hval : Rfc8259.value f ((write v).toList ++ ',' :: (Value.itemsText (w :: ws) ++ ']' :: rest)) with
+    cases hval : Rfc8259.value f
+        ((writeWith number v).toList ++ ',' :: (Value.itemsText number (w :: ws) ++ ']' :: rest)) with
     | error e =>
       rw [hval] at ih
       simp [Except.toOption] at ih
@@ -361,19 +358,19 @@ private theorem spec_elements : (items : List Value) → ∀ (fuel : Nat) (rest 
       rw [hval] at ih
       simp only [Except.toOption, Option.some.injEq, Prod.mk.injEq] at ih
       obtain ⟨rfl, rfl⟩ := ih
-      obtain ⟨c, t, hct, hws, -⟩ := itemsText_head w ws
+      obtain ⟨c, t, hct, hws, -⟩ := itemsText_head hnum w ws
       simp only
       rw [skipWs_cons ',' _ (by decide)]
       simp only
-      rw [show Rfc8259.skipWs (Value.itemsText (w :: ws) ++ ']' :: rest) =
-          Value.itemsText (w :: ws) ++ ']' :: rest from by rw [hct, List.cons_append, skipWs_cons _ _ hws],
-        spec_elements (w :: ws) f rest (acc.push u) (by simp) hrest (by omega)]
+      rw [show Rfc8259.skipWs (Value.itemsText number (w :: ws) ++ ']' :: rest) =
+          Value.itemsText number (w :: ws) ++ ']' :: rest from by rw [hct, List.cons_append, skipWs_cons _ _ hws],
+        spec_elements hnum (w :: ws) f rest (acc.push u) (by simp) hrest (by omega)]
       simp
 
-private theorem spec_members {lo : Option String} : (members : Members lo) → ∀ (fuel : Nat) (rest : List Char)
-    (acc : Array (String × Value)), members ≠ .nil → RestOk rest →
-    (Value.membersText members.toList).length + 1 ≤ fuel →
-    (Rfc8259.members fuel (Value.membersText members.toList ++ '}' :: rest) acc).toOption =
+private theorem spec_members (hnum : Spells number) {lo : Option String} : (members : Members lo) → ∀ (fuel : Nat)
+    (rest : List Char) (acc : Array (String × Value)), members ≠ .nil → RestOk rest →
+    (Value.membersText number members.toList).length + 1 ≤ fuel →
+    (Rfc8259.members fuel (Value.membersText number members.toList ++ '}' :: rest) acc).toOption =
       (Rfc8259.table (acc.toList ++ members.toList)).toOption.map (·, rest)
   | .nil, _, _, _, hne, _, _ => absurd rfl hne
   | .cons .., 0, _, _, _, _, hlen => absurd hlen (by omega)
@@ -382,13 +379,13 @@ private theorem spec_members {lo : Option String} : (members : Members lo) → �
     rw [Value.membersText_singleton] at hlen ⊢
     simp only [Value.memberText, List.length_cons, List.length_append] at hlen
     simp only [Value.memberText, List.cons_append, List.append_assoc]
-    have ih := spec_write v f ('}' :: rest) (restOk_close _ _ (by simp)) (by omega)
+    have ih := spec_write hnum v f ('}' :: rest) (restOk_close _ _ (by simp)) (by omega)
     rw [Rfc8259.members.eq_2, spec_chars_escape]
     simp only [List.reverse_nil, List.nil_append]
     rw [skipWs_cons ':' _ (by decide)]
     simp only
-    rw [skipWs_write]
-    cases hval : Rfc8259.value f ((write v).toList ++ '}' :: rest) with
+    rw [skipWs_write hnum]
+    cases hval : Rfc8259.value f ((writeWith number v).toList ++ '}' :: rest) with
     | error e =>
       rw [hval] at ih
       simp [Except.toOption] at ih
@@ -406,15 +403,15 @@ private theorem spec_members {lo : Option String} : (members : Members lo) → �
     rw [Value.membersText_cons] at hlen ⊢
     simp only [Value.memberText, List.length_cons, List.length_append] at hlen
     simp only [Value.memberText, List.cons_append, List.append_assoc]
-    have ih := spec_write v f (',' :: (Value.membersText ((k', v') :: ms.toList) ++ '}' :: rest))
+    have ih := spec_write hnum v f (',' :: (Value.membersText number ((k', v') :: ms.toList) ++ '}' :: rest))
       (restOk_close _ _ (by simp)) (by omega)
     rw [Rfc8259.members.eq_2, spec_chars_escape]
     simp only [List.reverse_nil, List.nil_append]
     rw [skipWs_cons ':' _ (by decide)]
     simp only
-    rw [skipWs_write]
-    cases hval : Rfc8259.value f ((write v).toList ++ ',' ::
-        (Value.membersText ((k', v') :: ms.toList) ++ '}' :: rest)) with
+    rw [skipWs_write hnum]
+    cases hval : Rfc8259.value f ((writeWith number v).toList ++ ',' ::
+        (Value.membersText number ((k', v') :: ms.toList) ++ '}' :: rest)) with
     | error e =>
       rw [hval] at ih
       simp [Except.toOption] at ih
@@ -427,16 +424,17 @@ private theorem spec_members {lo : Option String} : (members : Members lo) → �
       rw [skipWs_cons ',' _ (by decide)]
       simp only
       obtain ⟨t, ht⟩ := membersText_head k' v' ms.toList
-      have ih' := spec_members (.cons k' h' v' ms) f rest (acc.push (k, w)) (by simp) hrest
+      have ih' := spec_members hnum (.cons k' h' v' ms) f rest (acc.push (k, w)) (by simp) hrest
         (by simp only [Members.toList]; omega)
       simp only [Members.toList] at ih'
-      rw [show Rfc8259.skipWs (Value.membersText ((k', v') :: ms.toList) ++ '}' :: rest) =
-            Value.membersText ((k', v') :: ms.toList) ++ '}' :: rest from by
+      rw [show Rfc8259.skipWs (Value.membersText number ((k', v') :: ms.toList) ++ '}' :: rest) =
+            Value.membersText number ((k', v') :: ms.toList) ++ '}' :: rest from by
               rw [ht, List.cons_append, skipWs_cons _ _ (by decide)],
           String.ofList_toList, ih']
       simp
 
 end
+
 private theorem length_ofList_le_utf8ByteSize (l : List Char) : l.length ≤ (String.ofList l).utf8ByteSize := by
   induction l with
   | nil => simp
@@ -450,18 +448,22 @@ theorem length_le_utf8ByteSize (s : String) : s.toList.length ≤ s.utf8ByteSize
   have := length_ofList_le_utf8ByteSize s.toList
   rwa [String.ofList_toList] at this
 
-theorem read?_write (v : Value) : Rfc8259.read? (write v) = some v := by
-  have hlen := length_le_utf8ByteSize (write v)
-  have h := spec_write v (2 * (write v).utf8ByteSize + 2) [] (.inl rfl) (by omega)
+theorem read?_writeWith (hnum : Spells number) (v : Value) : Rfc8259.read? (writeWith number v) = some v := by
+  have hlen := length_le_utf8ByteSize (writeWith number v)
+  have h := spec_write hnum v (2 * (writeWith number v).utf8ByteSize + 2) [] (.inl rfl) (by omega)
   rw [List.append_nil] at h
   unfold Rfc8259.read? Rfc8259.read
-  have hs : Rfc8259.skipWs (write v).toList = (write v).toList := by
-    have := skipWs_write v []
+  have hs : Rfc8259.skipWs (writeWith number v).toList = (writeWith number v).toList := by
+    have := skipWs_write hnum v []
     rwa [List.append_nil] at this
   rw [hs, toOption_eq_some.mp h]
   rfl
 
-theorem write_inj {v w : Value} : write v = write w ↔ v = w :=
-  ⟨fun h => Option.some.inj (by rw [← read?_write v, h, read?_write]), fun h => h ▸ rfl⟩
+theorem writeWith_inj (hnum : Spells number) {v w : Value} : writeWith number v = writeWith number w ↔ v = w :=
+  ⟨fun h => Option.some.inj (by rw [← read?_writeWith hnum v, h, read?_writeWith hnum]), fun h => h ▸ rfl⟩
+
+theorem read?_write (v : Value) : Rfc8259.read? (write v) = some v := read?_writeWith Decimal.text_spells v
+
+theorem write_inj {v w : Value} : write v = write w ↔ v = w := writeWith_inj Decimal.text_spells
 
 end ExactJSON

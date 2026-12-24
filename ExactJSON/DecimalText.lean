@@ -335,7 +335,8 @@ theorem plain_number (d : Decimal) :
       omega
     · simp only [Option.getD_none, List.length_drop, List.length_append, List.length_replicate]
       omega
-  · obtain ⟨a, ha⟩ : ∃ a, (1 - ((ds.length : Int) + d.exponent)).toNat = a + 1 := ⟨_, (Nat.succ_pred_eq_of_pos (by omega)).symm⟩
+  · obtain ⟨a, ha⟩ : ∃ a, (1 - ((ds.length : Int) + d.exponent)).toNat = a + 1 :=
+      ⟨_, (Nat.succ_pred_eq_of_pos (by omega)).symm⟩
     rw [ha, show (d.exponent + 1).toNat = 0 by have := List.length_pos_iff.mpr hne; omega, List.replicate_zero,
       List.append_nil, show (max ((ds.length : Int) + d.exponent) 1).toNat = 1 by omega]
     have hdig : ∀ c ∈ List.replicate a '0' ++ ds, c.isDigit = true := by
@@ -374,5 +375,7 @@ theorem decimal_number (d : Decimal) : Rfc8259.Number d.text.toList (.decimal d)
       rw [d.scaled_length, d.scientific_length, Decimal.point,
         show ((d.digitChars.length : Nat) : Int) + d.exponent - 1 = d.exponent by omega]
       omega
+
+theorem Decimal.text_spells : Spells Decimal.text := decimal_number
 
 end ExactJSON

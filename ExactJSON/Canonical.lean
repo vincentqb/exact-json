@@ -103,26 +103,30 @@ def stringText (s : String) : String := "\"" ++ String.join (s.toList.map escape
 
 mutual
 
-def write : Value → String
+def writeWith (number : Decimal → String) : Value → String
   | .null => "null"
   | .boolean b => if b then "true" else "false"
   | .integer n => toString n
-  | .decimal d => d.text
+  | .decimal d => number d
   | .string s => stringText s
-  | .array ⟨items⟩ => "[" ++ writeItems items ++ "]"
-  | .table members => "{" ++ writeMembers members ++ "}"
+  | .array ⟨items⟩ => "[" ++ writeItemsWith number items ++ "]"
+  | .table members => "{" ++ writeMembersWith number members ++ "}"
 
-def writeItems : List Value → String
+def writeItemsWith (number : Decimal → String) : List Value → String
   | [] => ""
-  | [v] => write v
-  | v :: vs => write v ++ "," ++ writeItems vs
+  | [v] => writeWith number v
+  | v :: vs => writeWith number v ++ "," ++ writeItemsWith number vs
 
-def writeMembers {lo : Option String} : Members lo → String
+def writeMembersWith (number : Decimal → String) {lo : Option String} : Members lo → String
   | .nil => ""
-  | .cons k _ v .nil => stringText k ++ ":" ++ write v
-  | .cons k _ v rest => stringText k ++ ":" ++ write v ++ "," ++ writeMembers rest
+  | .cons k _ v .nil => stringText k ++ ":" ++ writeWith number v
+  | .cons k _ v rest => stringText k ++ ":" ++ writeWith number v ++ "," ++ writeMembersWith number rest
 
 end
+
+abbrev write : Value → String := writeWith Decimal.text
+
+def Spells (number : Decimal → String) : Prop := ∀ d, Rfc8259.Number (number d).toList (.decimal d)
 
 def Holds (b : ByteArray) (v : Value) : Prop := ∃ s, String.fromUTF8? b = some s ∧ Rfc8259.Text s.toList v
 

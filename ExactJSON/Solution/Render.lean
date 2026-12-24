@@ -27,28 +27,32 @@ namespace Value
 
 mutual
 
-def renderTo (out : String) : Value → String
+@[specialize] def renderToWith (number : Decimal → String) (out : String) : Value → String
   | .null => out ++ "null"
   | .string s => pushString out s
   | .integer n => out ++ intText n
-  | .decimal d => out ++ decimalText d
+  | .decimal d => out ++ number d
   | .boolean b => out ++ if b then "true" else "false"
-  | .array ⟨items⟩ => (renderItems (out.push '[') items).push ']'
-  | .table members => (renderMembers (out.push '{') members).push '}'
+  | .array ⟨items⟩ => (renderItemsWith number (out.push '[') items).push ']'
+  | .table members => (renderMembersWith number (out.push '{') members).push '}'
 
-def renderItems (out : String) : List Value → String
+@[specialize] def renderItemsWith (number : Decimal → String) (out : String) : List Value → String
   | [] => out
-  | [v] => renderTo out v
-  | v :: rest => renderItems ((renderTo out v).push ',') rest
+  | [v] => renderToWith number out v
+  | v :: rest => renderItemsWith number ((renderToWith number out v).push ',') rest
 
-def renderMembers {lo : Option String} (out : String) : Members lo → String
+@[specialize] def renderMembersWith (number : Decimal → String) {lo : Option String} (out : String) :
+    Members lo → String
   | .nil => out
-  | .cons k _ v .nil => renderTo ((pushString out k).push ':') v
-  | .cons k _ v rest => renderMembers ((renderTo ((pushString out k).push ':') v).push ',') rest
+  | .cons k _ v .nil => renderToWith number ((pushString out k).push ':') v
+  | .cons k _ v rest =>
+    renderMembersWith number ((renderToWith number ((pushString out k).push ':') v).push ',') rest
 
 end
 
-def render (v : Value) : String := renderTo "" v
+@[specialize] def renderWith (number : Decimal → String) (v : Value) : String := renderToWith number "" v
+
+def render (v : Value) : String := renderWith decimalText v
 
 end Value
 

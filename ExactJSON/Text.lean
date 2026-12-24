@@ -19,57 +19,72 @@ theorem stringText_toList (s : String) : (stringText s).toList = '"' :: (escapeL
 
 namespace Value
 
-def itemsText (items : List Value) : List Char := (writeItems items).toList
+def itemsText (number : Decimal → String) (items : List Value) : List Char := (writeItemsWith number items).toList
 
-def memberText (key : String) (v : Value) : List Char :=
-  '"' :: (escapeList key.toList ++ '"' :: ':' :: (write v).toList)
+def memberText (number : Decimal → String) (key : String) (v : Value) : List Char :=
+  '"' :: (escapeList key.toList ++ '"' :: ':' :: (writeWith number v).toList)
 
-def membersText : List (String × Value) → List Char
+def membersText (number : Decimal → String) : List (String × Value) → List Char
   | [] => []
-  | [(k, v)] => memberText k v
-  | (k, v) :: rest => memberText k v ++ ',' :: membersText rest
+  | [(k, v)] => memberText number k v
+  | (k, v) :: rest => memberText number k v ++ ',' :: membersText number rest
 
-theorem membersText_singleton (key : String) (v : Value) : membersText [(key, v)] = memberText key v := rfl
+variable {number : Decimal → String}
+
+theorem membersText_singleton (key : String) (v : Value) : membersText number [(key, v)] = memberText number key v :=
+  rfl
 
 theorem membersText_cons (key : String) (v : Value) (m : String × Value) (rest : List (String × Value)) :
-    membersText ((key, v) :: m :: rest) = memberText key v ++ ',' :: membersText (m :: rest) := rfl
+    membersText number ((key, v) :: m :: rest) = memberText number key v ++ ',' :: membersText number (m :: rest) :=
+  rfl
 
 private theorem writeMembers_text {lo : Option String} : (members : Members lo) →
-    (writeMembers members).toList = membersText members.toList
-  | .nil => by simp [writeMembers, membersText, Members.toList]
+    (writeMembersWith number members).toList = membersText number members.toList
+  | .nil => by simp [writeMembersWith, membersText, Members.toList]
   | .cons k _ v .nil => by
     rw [Members.toList, Members.toList, membersText_singleton]
-    simp [memberText, writeMembers, String.toList_append, stringText_toList]
+    simp [memberText, writeMembersWith, String.toList_append, stringText_toList]
   | .cons k _ v (.cons k' h' v' rest) => by
     have ih := writeMembers_text (.cons k' h' v' rest)
     simp only [Members.toList] at ih ⊢
     rw [membersText_cons, ← ih]
-    simp [memberText, writeMembers, String.toList_append, stringText_toList]
+    simp [memberText, writeMembersWith, String.toList_append, stringText_toList]
 
-theorem text_null : (write .null).toList = ['n', 'u', 'l', 'l'] := by decide
+theorem text_null : (writeWith number .null).toList = ['n', 'u', 'l', 'l'] := by
+  simp only [writeWith]
+  decide
 
 theorem text_boolean (b : Bool) :
-    (write (.boolean b)).toList = if b then ['t', 'r', 'u', 'e'] else ['f', 'a', 'l', 's', 'e'] := by
-  cases b <;> decide
+    (writeWith number (.boolean b)).toList = if b then ['t', 'r', 'u', 'e'] else ['f', 'a', 'l', 's', 'e'] := by
+  cases b <;> simp only [writeWith] <;> decide
 
-theorem text_string (s : String) : (write (.string s)).toList = '"' :: (escapeList s.toList ++ ['"']) := by
-  simp only [write]
+theorem text_integer (n : Int) : (writeWith number (.integer n)).toList = (toString n).toList := by
+  simp only [writeWith]
+
+theorem text_decimal (d : Decimal) : (writeWith number (.decimal d)).toList = (number d).toList := by
+  simp only [writeWith]
+
+theorem text_string (s : String) : (writeWith number (.string s)).toList = '"' :: (escapeList s.toList ++ ['"']) := by
+  simp only [writeWith]
   exact stringText_toList s
 
 theorem text_array (items : List Value) :
-    (write (.array ⟨items⟩)).toList = '[' :: (itemsText items ++ [']']) := by
-  simp [write, itemsText, String.toList_append]
+    (writeWith number (.array ⟨items⟩)).toList = '[' :: (itemsText number items ++ [']']) := by
+  simp [writeWith, itemsText, String.toList_append]
 
 theorem text_table (members : Members none) :
-    (write (.table members)).toList = '{' :: (membersText members.toList ++ ['}']) := by
-  simp [write, writeMembers_text, String.toList_append]
+    (writeWith number (.table members)).toList = '{' :: (membersText number members.toList ++ ['}']) := by
+  simp [writeWith, writeMembers_text, String.toList_append]
 
-theorem itemsText_singleton (v : Value) : itemsText [v] = (write v).toList := by
-  simp [itemsText, writeItems]
+theorem itemsText_nil : itemsText number [] = [] := by
+  simp [itemsText, writeItemsWith]
+
+theorem itemsText_singleton (v : Value) : itemsText number [v] = (writeWith number v).toList := by
+  simp [itemsText, writeItemsWith]
 
 theorem itemsText_cons (v w : Value) (rest : List Value) :
-    itemsText (v :: w :: rest) = (write v).toList ++ ',' :: itemsText (w :: rest) := by
-  simp [itemsText, writeItems, String.toList_append]
+    itemsText number (v :: w :: rest) = (writeWith number v).toList ++ ',' :: itemsText number (w :: rest) := by
+  simp [itemsText, writeItemsWith, String.toList_append]
 
 end Value
 

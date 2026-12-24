@@ -94,57 +94,73 @@ private theorem cleanChar_of_numberChar {c : Char} (h : Rfc8259.isNumberChar c =
   · exact printable_of_isDigit h
   all_goals decide
 
-private theorem printable_decimalText (d : Decimal) : Printable d.text.toList := fun c hc =>
-  cleanChar_of_numberChar (Rfc8259.number_chars (decimal_number d) c hc)
+variable {number : Decimal → String}
+
+private theorem printable_number (hnum : Spells number) (d : Decimal) : Printable (number d).toList := fun c hc =>
+  cleanChar_of_numberChar (Rfc8259.number_chars (hnum d) c hc)
 
 mutual
 
-private theorem printable_write : (v : Value) → Printable (write v).toList
-  | .null => by decide
-  | .boolean b => by cases b <;> decide
+private theorem printable_write (hnum : Spells number) : (v : Value) → Printable (writeWith number v).toList
+  | .null => by
+    simp only [writeWith]
+    decide
+  | .boolean b => by cases b <;> simp only [writeWith] <;> decide
   | .integer n => by
-    simp only [write]
+    simp only [writeWith]
     exact printable_intToString n
   | .decimal d => by
-    simp only [write]
-    exact printable_decimalText d
+    simp only [writeWith]
+    exact printable_number hnum d
   | .string s => by
-    simp only [write]
+    simp only [writeWith]
     exact printable_stringText s
   | .array ⟨items⟩ => by
-    simp only [write]
-    exact printable_string_append (printable_string_append (by decide) (printable_writeItems items)) (by decide)
+    simp only [writeWith]
+    exact printable_string_append (printable_string_append (by decide) (printable_writeItems hnum items)) (by decide)
   | .table members => by
-    simp only [write]
-    exact printable_string_append (printable_string_append (by decide) (printable_writeMembers members)) (by decide)
+    simp only [writeWith]
+    exact printable_string_append (printable_string_append (by decide) (printable_writeMembers hnum members))
+      (by decide)
 
-private theorem printable_writeItems : (items : List Value) → Printable (writeItems items).toList
-  | [] => by decide
+private theorem printable_writeItems (hnum : Spells number) : (items : List Value) →
+    Printable (writeItemsWith number items).toList
+  | [] => by
+    simp only [writeItemsWith]
+    decide
   | [v] => by
-    simp only [writeItems]
-    exact printable_write v
+    simp only [writeItemsWith]
+    exact printable_write hnum v
   | v :: w :: rest => by
-    simp only [writeItems]
-    exact printable_string_append (printable_string_append (printable_write v) (by decide))
-      (printable_writeItems (w :: rest))
+    simp only [writeItemsWith]
+    exact printable_string_append (printable_string_append (printable_write hnum v) (by decide))
+      (printable_writeItems hnum (w :: rest))
 
-private theorem printable_writeMembers {lo : Option String} : (members : Members lo) →
-    Printable (writeMembers members).toList
+private theorem printable_writeMembers (hnum : Spells number) {lo : Option String} : (members : Members lo) →
+    Printable (writeMembersWith number members).toList
   | .nil => by
-    simp only [writeMembers]
+    simp only [writeMembersWith]
     decide
   | .cons k _ v .nil => by
-    simp only [writeMembers]
-    exact printable_string_append (printable_string_append (printable_stringText k) (by decide)) (printable_write v)
+    simp only [writeMembersWith]
+    exact printable_string_append (printable_string_append (printable_stringText k) (by decide))
+      (printable_write hnum v)
   | .cons k _ v (.cons k' h' v' rest) => by
-    simp only [writeMembers]
+    simp only [writeMembersWith]
     exact printable_string_append (printable_string_append (printable_string_append
-      (printable_string_append (printable_stringText k) (by decide)) (printable_write v)) (by decide))
-      (printable_writeMembers (.cons k' h' v' rest))
+      (printable_string_append (printable_stringText k) (by decide)) (printable_write hnum v)) (by decide))
+      (printable_writeMembers hnum (.cons k' h' v' rest))
 
 end
 
+theorem writeWith_printable (hnum : Spells number) (v : Value) : Printable (writeWith number v).toList :=
+  printable_write hnum v
+
+theorem writeWith_no_control (hnum : Spells number) (v : Value) :
+    ∀ c ∈ (writeWith number v).toList, mustEscape c = false :=
+  fun c hc => mustEscape_eq_false (printable_write hnum v c hc)
+
 theorem write_no_control (v : Value) : ∀ c ∈ (write v).toList, mustEscape c = false :=
-  fun c hc => mustEscape_eq_false (printable_write v c hc)
+  writeWith_no_control Decimal.text_spells v
 
 end ExactJSON

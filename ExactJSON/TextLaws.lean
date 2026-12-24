@@ -16,7 +16,10 @@ private theorem fromUTF8?_toUTF8 (s : String) : String.fromUTF8? s.toUTF8 = some
   simp only [String.fromUTF8?, String.toUTF8_eq_toByteArray, dite_eq_left s.isValidUTF8]
   rfl
 
-theorem holds_write (v : Value) : Holds (write v).toUTF8 v :=
-  ⟨write v, fromUTF8?_toUTF8 (write v), (Rfc8259.read?_iff_text _ _).mp (read?_write v)⟩
+theorem holds_writeWith {number : Decimal → String} (hnum : Spells number) (v : Value) :
+    Holds (writeWith number v).toUTF8 v :=
+  ⟨writeWith number v, fromUTF8?_toUTF8 _, (Rfc8259.read?_iff_text _ _).mp (read?_writeWith hnum v)⟩
+
+theorem holds_write (v : Value) : Holds (write v).toUTF8 v := holds_writeWith Decimal.text_spells v
 
 end ExactJSON
