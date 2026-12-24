@@ -44,6 +44,8 @@ def spelled (s canonical : String) : Bool :=
 
 def notJson (s : String) : Bool := !(readText s).isOk
 
+def ones (n : Nat) : String := String.ofList (List.replicate n '1')
+
 def gives {ε α : Type} [BEq α] (e : Except ε α) (x : α) : Bool :=
   match e with
   | .ok y => y == x
@@ -65,6 +67,13 @@ def errorOf {α : Type} (e : Except String α) : String :=
 #guard spelled "37.7749e0" "37.7749"
 #guard spelled "625e-4" "0.0625"
 #guard spelled "0.000625" "625e-6"
+#guard spelled "1e-2" "0.01"
+#guard spelled "21e0" "21.0"
+#guard spelled "10e9" "1e10"
+#guard spelled "1E5" "1e5"
+#guard spelled "1.5e-9" "15e-10"
+#guard spelled (ones 97 ++ "e-100") ("1." ++ ones 96 ++ "e-4")
+#guard spelled ("11." ++ ones 95 ++ "e-5") ("1." ++ ones 96 ++ "e-4")
 #guard ["0.1000000000000000055511151231257827", "9007199254740993.0", "1e400", "-1e-400",
   "12345678901234567890123456789e-5028"].all (check · == "ok")
 #guard spelled "-0" "0"
