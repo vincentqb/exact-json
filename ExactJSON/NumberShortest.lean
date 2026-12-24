@@ -472,6 +472,107 @@ private theorem decimal_lower {cs : List Char} {d : Decimal} (h : Rfc8259.Number
             · have h1 := int_length_anti (a := d.point - 1) (b := v) (by omega) (by omega)
               omega
 
+private theorem takeWhile_all {p : Char → Bool} {l : List Char} (hl : ∀ c ∈ l, p c = true) : l.takeWhile p = l := by
+  have h := List.takeWhile_append_of_pos (l₂ := []) hl
+  simp only [List.append_nil, List.takeWhile_nil] at h
+  exact h
+
+private theorem takeWhile_stop {p : Char → Bool} {l : List Char} (hl : ∀ c ∈ l, p c = true) (c : Char)
+    (hc : p c = false) (r : List Char) : (l ++ c :: r).takeWhile p = l := by
+  rw [List.takeWhile_append_of_pos hl, List.takeWhile_cons_of_neg (Bool.eq_false_iff.mp hc), List.append_nil]
+
+private theorem sign_holds {p : Char → Bool} (hp : p '-' = true) (b : Bool) :
+    ∀ c ∈ (if b then ['-'] else [] : List Char), p c = true := fun c hc => by
+  rw [sign_chars b c hc]
+  exact hp
+
+private theorem sign_count (b : Bool) : (if b then ['-'] else [] : List Char).countP Char.isDigit = 0 := by
+  cases b <;> rfl
+
+private theorem digits_count {ds : List Char} (h : ∀ c ∈ ds, c.isDigit = true) :
+    ds.countP Char.isDigit = ds.length :=
+  List.countP_eq_length.mpr h
+
+private theorem digit_marks {c : Char} (h : c.isDigit = true) :
+    (c != 'e') = true ∧ (c != 'E') = true ∧ (c != '.') = true := by
+  refine ⟨bne_iff_ne.mpr ?_, bne_iff_ne.mpr ?_, bne_iff_ne.mpr ?_⟩ <;> rintro rfl <;> exact absurd h (by decide)
+
+private theorem marker_stop {c : Char} (h : c = 'e' ∨ c = 'E') : (c != 'e' && c != 'E') = false := by
+  rcases h with rfl | rfl <;> decide
+
+private theorem digitChars_le {neg : Bool} {whole fd : List Char} {q : Int} {d : Decimal} (hw : Rfc8259.Whole whole)
+    (hfd : ∀ c ∈ fd, c.isDigit = true)
+    (hv : d = Decimal.normalize
+      (if neg then -(Rfc8259.digitsValue (whole ++ fd) : Int) else Rfc8259.digitsValue (whole ++ fd)) q) :
+    d.digitChars.length ≤ whole.length + fd.length := by
+  rcases value_facts hw hfd hv with h0 | ⟨j, -, -, h1, -, -⟩
+  · have hW : 0 < whole.length := List.length_pos_iff.mpr hw.1.1
+    have h1 : d.digitChars.length = 1 := by
+      rw [Decimal.digitChars, h0]
+      exact toDigits_length_small (by decide)
+    omega
+  · omega
+
+private theorem text_mantissa {d : Decimal} (he : 'e' ∈ d.text.toList) :
+    (d.text.toList.takeWhile (· != 'e')).countP Char.isDigit = d.digitChars.length := by
+  have hd : ∀ c ∈ d.digitChars, c.isDigit = true := d.digitChars_whole.1.2
+  have hs : ∀ c ∈ (if d.negative then ['-'] else [] : List Char), (c != 'e') = true := sign_holds (by decide) _
+  have hp : ∀ c : Char, c.isDigit = true → (c != 'e') = true := fun c hc => (digit_marks hc).1
+  rcases text_cases d with ⟨-, -, ht⟩ | ⟨-, -, ht⟩ | ⟨-, -, ht⟩
+  · rw [ht] at he
+    exact absurd he (exponent_not_mem_plain d)
+  · have hl : ∀ c ∈ (if d.negative then ['-'] else []) ++ d.digitChars, (c != 'e') = true :=
+      List.forall_mem_append.mpr ⟨hs, fun c hc => hp c (hd c hc)⟩
+    rw [ht, Decimal.scaled, Decimal.exponentChars, ← List.append_assoc, takeWhile_stop hl 'e' (by decide),
+      List.countP_append, sign_count, digits_count hd, Nat.zero_add]
+  · have hn := d.digitChars_pos
+    have h1 : ∀ c ∈ d.digitChars.take 1, c.isDigit = true := fun c hc => hd c (List.mem_of_mem_take hc)
+    have h2 : ∀ c ∈ d.digitChars.drop 1, c.isDigit = true := fun c hc => hd c (List.mem_of_mem_drop hc)
+    have hk : (if d.negative then ['-'] else []) ++ d.scientific =
+        (if d.negative then ['-'] else []) ++ (d.digitChars.take 1 ++ '.' :: d.digitChars.drop 1) ++
+          'e' :: (toString (d.point - 1)).toList := by
+      simp only [Decimal.scientific, Decimal.exponentChars, List.append_assoc, List.cons_append]
+    have hl : ∀ c ∈ (if d.negative then ['-'] else []) ++ (d.digitChars.take 1 ++ '.' :: d.digitChars.drop 1),
+        (c != 'e') = true :=
+      List.forall_mem_append.mpr ⟨hs, List.forall_mem_append.mpr ⟨fun c hc => hp c (h1 c hc),
+        List.forall_mem_cons.mpr ⟨by decide, fun c hc => hp c (h2 c hc)⟩⟩⟩
+    rw [ht, hk, takeWhile_stop hl 'e' (by decide), List.countP_append, List.countP_append, sign_count,
+      List.countP_cons_of_neg (p := Char.isDigit) (a := '.') (by decide), digits_count h1, digits_count h2,
+      List.length_take, List.length_drop]
+    omega
+
+private theorem number_mantissa {cs : List Char} {d : Decimal} (h : Rfc8259.Number cs (.decimal d)) :
+    d.digitChars.length ≤ (cs.takeWhile fun c => c != 'e' && c != 'E').countP Char.isDigit := by
+  obtain ⟨neg, whole, f, e, fraction, exponent, rfl, hw, hf, he, hv⟩ := h
+  have hp : ∀ c : Char, c.isDigit = true → (c != 'e' && c != 'E') = true := fun c hc =>
+    Bool.and_eq_true_iff.mpr ⟨(digit_marks hc).1, (digit_marks hc).2.1⟩
+  have hl : ∀ c ∈ (if neg then ['-'] else []) ++ whole, (c != 'e' && c != 'E') = true :=
+    List.forall_mem_append.mpr ⟨sign_holds (by decide) neg, fun c hc => hp c (hw.1.2 c hc)⟩
+  cases hf with
+  | none =>
+    rcases exponent_cases he with ⟨rfl, rfl⟩ | ⟨v, c, t, rfl, rfl, hc, -⟩
+    · simp [Rfc8259.numberOf] at hv
+    · simp only [Rfc8259.numberOf, Option.getD_some, Option.getD_none, Value.decimal.injEq] at hv
+      have hb : d.digitChars.length ≤ whole.length + 0 := digitChars_le hw (fd := []) (by simp) hv
+      rw [List.append_nil, takeWhile_stop hl c (marker_stop hc), List.countP_append, sign_count,
+        digits_count hw.1.2]
+      omega
+  | @some fd hfd =>
+    have hm : ∀ c ∈ (if neg then ['-'] else []) ++ whole ++ '.' :: fd, (c != 'e' && c != 'E') = true :=
+      List.forall_mem_append.mpr ⟨hl, List.forall_mem_cons.mpr ⟨by decide, fun c hc => hp c (hfd.2 c hc)⟩⟩
+    have hn : ((if neg then ['-'] else []) ++ whole ++ '.' :: fd).countP Char.isDigit =
+        whole.length + fd.length := by
+      rw [List.countP_append, List.countP_append, sign_count,
+        List.countP_cons_of_neg (p := Char.isDigit) (a := '.') (by decide), digits_count hw.1.2,
+        digits_count hfd.2, Nat.zero_add]
+    rcases exponent_cases he with ⟨rfl, rfl⟩ | ⟨v, c, t, rfl, rfl, hc, -⟩
+    · simp only [Rfc8259.numberOf, Option.getD_some, Option.getD_none, Value.decimal.injEq] at hv
+      rw [List.append_nil, takeWhile_all hm, hn]
+      exact digitChars_le hw hfd.2 hv
+    · simp only [Rfc8259.numberOf, Option.getD_some, Value.decimal.injEq] at hv
+      rw [takeWhile_stop hm c (marker_stop hc), hn]
+      exact digitChars_le hw hfd.2 hv
+
 theorem integer_shortest {cs : List Char} {n : Int} (h : Rfc8259.Number cs (.integer n)) :
     (toString n).length ≤ cs.length := by
   obtain ⟨neg, whole, f, e, fraction, exponent, rfl, hw, hf, he, hv⟩ := h
@@ -523,6 +624,27 @@ theorem text_chars (d : Decimal) : ∀ c ∈ d.text.toList, c.isDigit = true ∨
     · exact .inr (.inr (.inr h))
   · exact hsign hc
   · exact scientific_chars d c hc
+
+theorem text_digits {cs : List Char} {d : Decimal} (h : Rfc8259.Number cs (.decimal d)) (he : 'e' ∈ d.text.toList) :
+    (d.text.toList.takeWhile (· != 'e')).countP Char.isDigit ≤
+      (cs.takeWhile fun c => c != 'e' && c != 'E').countP Char.isDigit :=
+  Nat.le_trans (Nat.le_of_eq (text_mantissa he)) (number_mantissa h)
+
+theorem text_whole (d : Decimal) (hp : '.' ∈ d.text.toList) (he : 'e' ∈ d.text.toList) :
+    (d.text.toList.takeWhile (· != '.')).countP Char.isDigit = 1 := by
+  have hn := d.digitChars_pos
+  have hd : ∀ c ∈ d.digitChars.take 1, c.isDigit = true := fun c hc =>
+    d.digitChars_whole.1.2 c (List.mem_of_mem_take hc)
+  have hl : ∀ c ∈ (if d.negative then ['-'] else []) ++ d.digitChars.take 1, (c != '.') = true :=
+    List.forall_mem_append.mpr ⟨sign_holds (by decide) _, fun c hc => (digit_marks (hd c hc)).2.2⟩
+  rcases text_cases d with ⟨-, -, ht⟩ | ⟨-, -, ht⟩ | ⟨-, -, ht⟩
+  · rw [ht] at he
+    exact absurd he (exponent_not_mem_plain d)
+  · rw [ht] at hp
+    exact absurd hp (point_not_mem_scaled d)
+  · rw [ht, Decimal.scientific, ← List.append_assoc, takeWhile_stop hl '.' (by decide), List.countP_append,
+      sign_count, digits_count hd, List.length_take]
+    omega
 
 end Decimal
 
