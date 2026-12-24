@@ -461,4 +461,7 @@ theorem read?_write (v : Value) : Rfc8259.read? (write v) = some v := by
   rw [hs, toOption_eq_some.mp h]
   rfl
 
+theorem write_inj {v w : Value} : write v = write w ↔ v = w :=
+  ⟨fun h => Option.some.inj (by rw [← read?_write v, h, read?_write]), fun h => h ▸ rfl⟩
+
 end ExactJSON

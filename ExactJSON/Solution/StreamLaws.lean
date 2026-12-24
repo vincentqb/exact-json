@@ -525,6 +525,9 @@ theorem holds_render (v : Value) : Holds v.render.toUTF8 v :=
 theorem read_render {d : Nat} {v : Value} (hd : v.depth ≤ d) : (Value.reader d).run v.render.toUTF8 = .ok v :=
   (read_text d _ v).mpr ⟨holds_render v, hd⟩
 
+theorem Value.render_inj {v w : Value} : v.render = w.render ↔ v = w := by
+  rw [Value.render_eq_write, Value.render_eq_write, write_inj]
+
 theorem read_canonical (maxDepth : Nat) (b : ByteArray) :
     (∃ v, (Value.reader maxDepth).run b = .ok v ∧ (Value.render v).toUTF8 = b) ↔
       ∃ v, v.depth ≤ maxDepth ∧ b = (write v).toUTF8 := by
