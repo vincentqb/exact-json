@@ -5,6 +5,7 @@ public import ExactJSON.Float
 public import ExactJSON.Canonical
 public import ExactJSON.Printable
 public import ExactJSON.TextShortest
+public import ExactJSON.TextUnique
 public import ExactJSON.Codec
 public import ExactJSON.DateTime
 public import ExactJSON.Derive
