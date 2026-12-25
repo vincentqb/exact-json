@@ -385,7 +385,7 @@ end ProgramChecks
 open ProgramChecks in
 def main (args : List String) : IO UInt32 := do
   let [exe] := args | do
-    IO.eprintln "usage: lean --run Tests/Program.lean <exactjson>, as `lake test` does"
+    IO.eprintln "usage: lean --run ExactJSONTests/Program.lean <exactjson>"
     return 2
   let checks : List (String × (String → IO Unit)) := [("parts numbered", partsNumbered),
     ("large inputs", largeInputs), ("framed at scale", framedAtScale), ("YAML collections", yamlCollections),
